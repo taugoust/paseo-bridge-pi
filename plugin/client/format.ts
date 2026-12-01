@@ -66,3 +66,21 @@ export function errorMessage(error: unknown, fallback: string): string {
 export function memoryLabel(kind: "fact" | "lesson"): string {
   return kind === "fact" ? "Fact" : "Lesson";
 }
+
+/** The memory itself is what the user reads. Facts keep their key only as detail. */
+export function memoryText(entry: PiMemoryEntry): string {
+  return entry.body;
+}
+
+/** One short line of context: kind, then category and source when they say something. */
+export function memoryMeta(entry: PiMemoryEntry): string {
+  const parts = [memoryLabel(entry.kind)];
+  if (entry.category) parts.push(entry.category);
+  if (entry.source && entry.source !== "consolidation") parts.push(entry.source);
+  return parts.join(" · ");
+}
+
+/** A fact's key is useful when it is opened. Lessons have no separate name. */
+export function memoryDetail(entry: PiMemoryEntry): string | undefined {
+  return entry.kind === "fact" ? entry.title : undefined;
+}
