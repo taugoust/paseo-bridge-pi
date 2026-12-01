@@ -16,9 +16,27 @@
         "type": "github"
       }
     },
+    "pi-agent-extensions": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1796128502,
+        "narHash": "sha256-hCrLhq78JddYa/YxRQl5Tl//9fjomOWu6JGB2pP53Ak=",
+        "owner": "taugoust",
+        "repo": "pi-agent-extensions",
+        "rev": "f04c8b91c5f3c21a31420e07ab274ff626c189a3",
+        "type": "github"
+      },
+      "original": {
+        "owner": "taugoust",
+        "repo": "pi-agent-extensions",
+        "rev": "f04c8b91c5f3c21a31420e07ab274ff626c189a3",
+        "type": "github"
+      }
+    },
     "root": {
       "inputs": {
-        "nixpkgs": "nixpkgs"
+        "nixpkgs": "nixpkgs",
+        "pi-agent-extensions": "pi-agent-extensions"
       }
     }
   },

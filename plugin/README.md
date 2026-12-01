@@ -10,6 +10,21 @@ This plugin targets the `pi-integration` branch of `taugoust/paseo`. Its compile
 
 The pill is registered against each non-archived Pi agent's `agentId` and workspace. The daemon and Pi must run as the same Unix user; Windows daemon hosts are not supported. Changes apply to the selected agent and its children; underlying authorization and sandbox policy remain mandatory. Its label reports `On`, `Off`, `unavailable`, or a checking state. The popover reads current state, disables controls when state is stale/unavailable or an operation is busy, and sends explicit `enabled: true` or `enabled: false` requests. Status failures never imply a mode. No model prompt, chat message, abort, or slash command is used.
 
+## Pi memory pane
+
+The **Memory** workspace panel lists pending facts and lessons, accepted facts
+and lessons, and searches accepted memory only. Accept/reject sends the exact
+shown value or rule back to Pi's `MemoryStore` for transaction-protected stale
+review checks. Forget is restricted to accepted entries. The pane shares Pi's
+normal `$XDG_STATE_HOME/pi-memory/memory.db`; it creates no second memory store.
+
+The Nix package pins and loads `pi-agent-extensions/memory/store.ts` and
+`storage.ts` directly. Non-Nix installs must set
+`PASEO_PI_MEMORY_STORE_MODULE` to the matching checkout's `memory/store.ts`.
+The optional `PASEO_PI_MEMORY_DB_PATH` override must be an absolute path and is
+intended for isolated copies and tests. The database and SQLite sidecars are
+private, and upstream local-filesystem and symlink checks remain in force.
+
 ## Subagent provider choice
 
 The bridge relays Pi's subagent provider setting to Paseo. The choice itself is
