@@ -70,6 +70,7 @@ import { unknownRpcCommandError } from "./rpc-compat.js";
 import { buildSessionStats } from "./session-stats.js";
 import { compactWithResult } from "./compaction-command.js";
 import { buildProjectedHistory, projectedUserCaptures } from "./session-projection.js";
+import { resolveForkEntryId } from "./fork-entry-identity.js";
 import { handleSecurityModeRequest } from "./security-mode-operator.js";
 import { featureSnapshot, handleNativeFeatureRequest } from "./native-features.js";
 import { CanonicalNameSync } from "./canonical-name-sync.js";
@@ -653,18 +654,30 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
     }
   }
 
-  function emitEntryCapture(ctx: ExtensionContext | null, reason: string, requestId?: string): void {
+  function emitEntryCapture(
+    ctx: ExtensionContext | null,
+    reason: string,
+    requestId?: string,
+    reference?: unknown,
+  ): void {
     if (!ctx) return;
     try {
       const sm = ctx.sessionManager;
       const treeEntries = capturedUserEntries(ctx);
+      const forkEntryId = resolveForkEntryId(sm.getBranch(), reference);
       const history = buildProjectedHistory(sm.getEntries(), sm.getLeafId(), sessionManagerApi);
       const contextEntries = history.hasProjection
         ? projectedUserCaptures(history.projectedEntries)
         : sm.buildContextEntries()
           .filter((entry: any) => entry.type === "message" && entry.message?.role === "user")
           .map(toCapturedUserEntry);
-      notifyEvent(`${ENTRY_CAPTURE_MARKER} ${JSON.stringify({ reason, requestId, treeEntries, contextEntries })}`);
+      notifyEvent(`${ENTRY_CAPTURE_MARKER} ${JSON.stringify({
+        reason,
+        requestId,
+        forkEntryId,
+        treeEntries,
+        contextEntries,
+      })}`);
     } catch (err) {
       debugLog(`entry capture failed: ${String(err)}`);
     }
@@ -807,7 +820,12 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
     }
     if (message.startsWith(`/${CAPTURE_COMMAND}`)) {
       const payload = decodeCommandPayload(message.slice(CAPTURE_COMMAND.length + 1));
-      emitEntryCapture(latestCtx, "command", typeof payload?.requestId === "string" ? payload.requestId : undefined);
+      emitEntryCapture(
+        latestCtx,
+        "command",
+        typeof payload?.requestId === "string" ? payload.requestId : undefined,
+        payload?.reference,
+      );
       send(success(cmd.id, "prompt"));
       return;
     }
