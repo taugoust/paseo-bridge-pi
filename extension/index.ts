@@ -81,6 +81,7 @@ import { SubagentTaskProjection, projectSubagentMessages } from "./subagent-task
 import { TurnVisibilityProjection } from "./turn-visibility.js";
 import { resolvePaseoChildRuntimeLink } from "./read-only-runtime-link.js";
 import { bridgeSettingsFile, isAutoEnabled, isImportEnabled, isTitleGenerationEnabled, writeBridgeSettings, writeMutableJson } from "./bridge-settings.js";
+import { waitForSessionFile } from "./session-file-ready.ts";
 
 type QuestionnaireUiMetadata = { v: 1; toolCallId: string; index: number; input: boolean };
 type RemoteUiSelectOptions = { signal?: AbortSignal; paseoQuestionnaire?: QuestionnaireUiMetadata };
@@ -305,6 +306,7 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
   const pendingCommandReplies = new Map<symbol, (reason: string) => void>();
   let lifecycleClosed = false;
   let preflightAbortController = new AbortController();
+  let importWaitAbortController = new AbortController();
   let sessionEpoch = 0;
   // Stop cancels pending prompt admission without closing the bridge lifetime.
   let promptAbortController = new AbortController();
@@ -1866,40 +1868,46 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
         }
       });
     };
-    // Re-importing a session Paseo already knows creates a duplicate agent,
-    // so check the last known agent for this session file first.
-    const knownAgentId = readAgentMap()[agentMapKey(sessionFile)];
-    if (!knownAgentId) {
-      runImport();
-      return;
-    }
-    runPaseoCli(cli, ["inspect", knownAgentId, "--json", ...hostArgs], (code, output) => {
-      if (!isCurrent()) return;
-      let exists = false;
-      try {
-        if (code === 0) {
-          const jsonStart = output.indexOf("{");
-          const info = jsonStart === -1 ? null : JSON.parse(output.slice(jsonStart));
-          exists = Boolean(info) && info.Archived !== true;
-        }
-      } catch (err) {
-        debugLog(`inspect of known agent failed: ${String(err)}`);
-      }
-      if (!exists) {
+    void waitForSessionFile(sessionFile, importWaitAbortController.signal).then(ready => {
+      if (!ready || !isCurrent()) return;
+      // Re-importing a session Paseo already knows creates a duplicate agent,
+      // so check the last known agent for this session file first.
+      const knownAgentId = readAgentMap()[agentMapKey(sessionFile)];
+      if (!knownAgentId) {
         runImport();
         return;
       }
-      // The daemon's provider session for this agent died with the previous
-      // TUI process; reload restarts it so it reattaches to the new pipe.
-      runPaseoCli(cli, ["agent", "reload", knownAgentId, "--json", ...hostArgs], (reloadCode, reloadOutput) => {
+      runPaseoCli(cli, ["inspect", knownAgentId, "--json", ...hostArgs], (code, output) => {
         if (!isCurrent()) return;
-        debugLog(`paseo agent reload exited ${reloadCode}: ${reloadOutput.slice(0, 200)}`);
-        if (reloadCode === 0) {
-          adoptAgent(knownAgentId, true);
-        } else {
-          runImport();
+        let exists = false;
+        try {
+          if (code === 0) {
+            const jsonStart = output.indexOf("{");
+            const info = jsonStart === -1 ? null : JSON.parse(output.slice(jsonStart));
+            exists = Boolean(info) && info.Archived !== true;
+          }
+        } catch (err) {
+          debugLog(`inspect of known agent failed: ${String(err)}`);
         }
+        if (!exists) {
+          runImport();
+          return;
+        }
+        // The daemon's provider session for this agent died with the previous
+        // TUI process; reload restarts it so it reattaches to the new pipe.
+        runPaseoCli(cli, ["agent", "reload", knownAgentId, "--json", ...hostArgs],
+          (reloadCode, reloadOutput) => {
+            if (!isCurrent()) return;
+            debugLog(`paseo agent reload exited ${reloadCode}: ${reloadOutput.slice(0, 200)}`);
+            if (reloadCode === 0) {
+              adoptAgent(knownAgentId, true);
+            } else {
+              runImport();
+            }
+          });
       });
+    }).catch(error => {
+      if (isCurrent()) debugLog(`session file wait failed: ${String(error)}`);
     });
   }
 
@@ -1907,6 +1915,8 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
     const file = ctx.sessionManager.getSessionFile();
     if (!file) return "This session is ephemeral (--no-session); nothing to bridge.";
     if (file !== currentSessionFile) {
+      importWaitAbortController.abort();
+      importWaitAbortController = new AbortController();
       stopServer();
       startServer(file);
     }
@@ -1989,6 +1999,7 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
         : "Pi session closed before the command completed; its outcome is unknown.");
     }
     lifecycleClosed = true;
+    importWaitAbortController.abort();
     stopCanonicalNameSync();
     preflightAbortController.abort();
     latestCtx = null;
