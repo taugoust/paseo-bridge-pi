@@ -100,7 +100,10 @@ test("resolveForkPlan maps same-workspace forks to panes", () => {
   try {
     const source = createSourceSession(root);
     const agentMapFile = path.join(root, "agents.json");
-    fs.writeFileSync(agentMapFile, JSON.stringify({ [source.sessionFile]: "source-agent" }));
+    fs.writeFileSync(agentMapFile, JSON.stringify({
+      [source.sessionFile]: "source-agent",
+      [path.join(root, "removed-session.jsonl")]: "stale-unrelated-agent",
+    }));
     const command = {
       type: "prompt",
       message: `<chat-history-summary>
@@ -209,8 +212,140 @@ function forkFixture(root: string) {
     agents: [{ id: "source", cwd: source.cwd }, { id: "target", cwd: source.cwd }],
     readSnapshot: () => ({ leafId: source.manager.getLeafId(), messages: source.manager.buildSessionContext().messages }),
   })!;
-  return { ...source, assistant, result, resolve };
+  const resolveIdentity = (entryId: string, overrides: Record<string, unknown> = {}) => {
+    const lines = [
+      "<chat-history-summary>",
+      "Chat history from a previous Paseo agent.",
+      "Source agent: Renamed source",
+      "Source directory: /elsewhere",
+      "Source agent ID: source",
+      `Source Pi session ID: ${source.manager.getSessionId()}`,
+      `Source Pi entry ID: ${entryId}`,
+      "",
+      "[Assistant] Context was compacted and does not match disk text",
+      "</chat-history-summary>",
+    ];
+    return resolveForkPlan({
+      command: { message: lines.join("\n") },
+      targetAgentId: "target",
+      agentMapFile,
+      agents: [
+        {
+          id: "source",
+          name: "Different current title",
+          cwd: "/different",
+          workspaceId: "source-workspace",
+        },
+        { id: "target", cwd: source.cwd },
+      ],
+      readSnapshot: () => ({
+        sessionFile: source.sessionFile,
+        leafId: source.manager.getLeafId(),
+        messages: source.manager.buildSessionContext().messages,
+      }),
+      ...overrides,
+    })!;
+  };
+  return { ...source, assistant, result, resolve, resolveIdentity };
 }
+
+test("identity fork selects exact renamed agent and entry despite compacted text", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "fork-identity-"));
+  try {
+    const f = forkFixture(root);
+    f.assistant("", ["pre-compaction-pending"]);
+    const compactionId = f.manager.appendCustomEntry(
+      "compaction", { summary: "compacted context" },
+    );
+    const selected = f.assistant("Native text differs from the attached summary");
+    f.assistant("Later context that must not leak");
+    const plan = f.resolveIdentity(selected, {
+      agentMapFile: path.join(root, "agents.json"),
+    });
+    assert.equal(plan.sourceAgentId, "source");
+    assert.equal(plan.sourceEntryId, selected);
+    assert.equal(plan.sourceSnapshot.entries.some((entry: any) => entry.id === selected), true);
+    assert.equal(f.resolveIdentity(compactionId).sourceEntryId, compactionId);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test("identity fork accepts an exact tool-only boundary without crossing it", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "fork-identity-tool-"));
+  try {
+    const f = forkFixture(root);
+    f.assistant("Tool boundary", ["tool-call"]);
+    const selected = f.result("tool-call");
+    const plan = f.resolveIdentity(selected);
+    assert.equal(plan.sourceEntryId, selected);
+    const forkFile = createForkedSession(f.sessionFile, plan.sourceEntryId, plan.sourceSnapshot);
+    const fork = SessionManager.open(forkFile);
+    assert.equal(fork.getLeafId(), selected);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test("identity fork fails closed for malformed, incomplete, missing and stale identities", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "fork-identity-errors-"));
+  try {
+    const f = forkFixture(root);
+    const identityLines = [
+      "<chat-history-summary>",
+      "Chat history from a previous Paseo agent.",
+      "Source agent ID: source",
+      `Source Pi session ID: ${f.manager.getSessionId()}`,
+      `Source Pi entry ID: ${f.assistantId}`,
+      "",
+      "[Assistant] unrelated text",
+      "</chat-history-summary>",
+    ];
+    const good = identityLines.join("\n");
+    const resolve = (summary: string, agents?: any[], map = path.join(root, "agents.json")) => {
+      return resolveForkPlan({
+        command: { message: summary },
+        targetAgentId: "target",
+        agentMapFile: map,
+        agents: agents ?? [{ id: "source" }, { id: "target" }],
+        readSnapshot: () => ({
+          sessionFile: f.sessionFile,
+          leafId: f.manager.getLeafId(),
+          messages: f.manager.buildSessionContext().messages,
+        }),
+      });
+    };
+    assert.throws(
+      () => resolve(good.replace("Source Pi entry ID:", "Source Pi entry ID")),
+      /incomplete/,
+    );
+    const noText = good.replace("[Assistant] unrelated text", "[Tool] only");
+    assert.equal(resolve(noText)?.sourceEntryId, f.assistantId);
+    assert.throws(
+      () => resolve(good.replace(f.manager.getSessionId(), "not-a-session")),
+      /malformed/,
+    );
+    assert.throws(
+      () => resolve(good.replace(f.assistantId, "missing-entry")),
+      /entry identity is stale or missing/,
+    );
+    assert.throws(() => resolve(good, [{ id: "target" }]), /agent is stale or unattached/);
+    const staleMap = path.join(root, "stale-agents.json");
+    fs.writeFileSync(staleMap, JSON.stringify({ [path.join(root, "removed.jsonl")]: "source" }));
+    assert.throws(() => resolve(good, undefined, staleMap), /session file is missing/);
+    const wrongSessionMap = path.join(root, "wrong-session.json");
+    fs.writeFileSync(wrongSessionMap, JSON.stringify({ [f.sessionFile]: "source" }));
+    const otherSessionId = "00000000-0000-4000-8000-000000000001";
+    assert.throws(() => resolve(good.replace(f.manager.getSessionId(), otherSessionId), undefined,
+      wrongSessionMap), /session ID does not match/);
+    const corruptSession = path.join(root, "corrupt.jsonl");
+    fs.writeFileSync(corruptSession, "not-json\n");
+    const corruptMap = path.join(root, "corrupt-map.json");
+    fs.writeFileSync(corruptMap, JSON.stringify({ [corruptSession]: "source" }));
+    assert.throws(() => resolve(good, undefined, corruptMap), /session file is corrupt/);
+    const duplicate = good.replace(
+      "Source Pi entry ID:",
+      `Source Pi entry ID: ${f.assistantId}\nSource Pi entry ID:`,
+    );
+    assert.throws(() => resolve(duplicate), /duplicate fields/);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
 
 test("whole-agent trailing tools snapshot current native head, preserve complete tool turns and source bytes", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "fork-tools-"));

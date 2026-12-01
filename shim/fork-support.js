@@ -41,6 +41,9 @@ export function parseForkPrompt(message) {
 
   let agentTitle = null;
   let cwd = null;
+  const identity = {};
+  const identityFields = new Set();
+  let identityError = null;
   let bodyStart = 1;
   for (; bodyStart < lines.length; bodyStart += 1) {
     const line = lines[bodyStart];
@@ -50,6 +53,20 @@ export function parseForkPrompt(message) {
     }
     if (line.startsWith("Source agent: ")) agentTitle = line.slice("Source agent: ".length).trim() || null;
     else if (line.startsWith("Source directory: ")) cwd = line.slice("Source directory: ".length).trim() || null;
+    else {
+      const fields = [
+        ["Source agent ID", "agentId"],
+        ["Source Pi session ID", "sessionId"],
+        ["Source Pi entry ID", "entryId"],
+      ];
+      const field = fields.find(([label]) => line.startsWith(label));
+      if (field) {
+        const [label, key] = field;
+        if (identityFields.has(key)) identityError = "fork identity contains duplicate fields";
+        identityFields.add(key);
+        identity[key] = line.startsWith(`${label}: `) ? line.slice(label.length + 2).trim() : "";
+      }
+    }
   }
 
   const body = lines.slice(bodyStart).join("\n").trim();
@@ -58,13 +75,14 @@ export function parseForkPrompt(message) {
   const boundaryText = assistantStart === -1
     ? body.startsWith(assistantMarker) ? body.slice(assistantMarker.length).trim() : null
     : body.slice(assistantStart + 1 + assistantMarker.length).trim();
-  if (!boundaryText) return null;
+  if (!boundaryText && identityFields.size === 0) return null;
 
   const before = message.slice(0, start).trim();
   const after = message.slice(end).trim();
   return {
     agentTitle,
     cwd,
+    ...(identityFields.size ? { identity, identityError } : {}),
     body,
     boundaryText,
     nextPrompt: [before, after].filter(Boolean).join("\n\n"),
@@ -104,6 +122,66 @@ function matchingSourceAgents(fork, targetAgentId, agents) {
     if (expectedCwd && normalizePath(agent.cwd) !== expectedCwd) return false;
     return true;
   });
+}
+
+function resolveIdentitySource(fork, targetAgentId, agents, agentMap) {
+  if (fork.identityError) throw new Error(fork.identityError);
+  const identity = fork.identity;
+  if (!identity) return null;
+  if (["agentId", "sessionId", "entryId"].some((key) => !identity[key])) {
+    throw new Error("fork identity is incomplete");
+  }
+  if (/[\s\x00-\x1f\x7f]/.test(identity.agentId)
+    || /[\s\x00-\x1f\x7f]/.test(identity.entryId)
+    || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(identity.sessionId)) {
+    throw new Error("fork identity is malformed");
+  }
+  if (identity.agentId === targetAgentId) throw new Error("fork source agent is the target agent");
+  const sourceAgents = agents.filter((agent) => agent?.id === identity.agentId);
+  if (!sourceAgents.length) throw new Error("fork source agent is stale or unattached");
+  if (sourceAgents.length > 1) throw new Error("fork source agent identity is ambiguous");
+  const sourceAgent = sourceAgents[0];
+  const candidates = Object.entries(agentMap).filter(([, agentId]) => agentId === identity.agentId);
+  if (!candidates.length) throw new Error("fork source session is not mapped");
+  let missingFile = false;
+  let corruptFile = false;
+  let wrongSessionId = false;
+  let sessionMatch = null;
+  for (const [sessionFile] of candidates) {
+    if (!fs.existsSync(sessionFile)) {
+      missingFile = true;
+      continue;
+    }
+    let session;
+    try { session = readSession(sessionFile); } catch {
+      corruptFile = true;
+      continue;
+    }
+    if (session.header.id !== identity.sessionId) {
+      wrongSessionId = true;
+      continue;
+    }
+    if (sessionMatch) throw new Error("fork source session identity is ambiguous");
+    sessionMatch = { sessionFile, session };
+  }
+  if (!sessionMatch) {
+    if (wrongSessionId) throw new Error("fork source session ID does not match");
+    if (corruptFile) throw new Error("fork source session file is corrupt");
+    if (missingFile) throw new Error("fork source session file is missing");
+    throw new Error("fork source session identity is stale");
+  }
+  const entry = sessionMatch.session.entries.find(
+    (candidate) => candidate?.id === identity.entryId,
+  );
+  if (!entry) throw new Error("fork source entry identity is stale or missing");
+  return {
+    sourceAgent,
+    sourceAgentId: identity.agentId,
+    sourceSessionFile: sessionMatch.sessionFile,
+    sourceEntryId: identity.entryId,
+    sourceWorkspaceId: sourceAgent.workspaceId ?? null,
+    sourceSnapshot: sessionMatch.session,
+  };
 }
 
 function readSession(sessionFile) {
@@ -208,6 +286,51 @@ function validateToolContext(messages) {
 export function resolveForkSource(input) {
   const agentMapFile = input.agentMapFile ?? path.join(os.homedir(), ".pi", "paseo-bridge", "agents.json");
   const agentMap = readAgentMap(agentMapFile);
+  const identityMatch = resolveIdentitySource(
+    input.fork, input.targetAgentId, input.agents, agentMap,
+  );
+  if (identityMatch) {
+    const manifest = (input.readSnapshot ?? readLiveForkSnapshot)(identityMatch.sourceSessionFile);
+    if (manifest.sessionFile !== path.resolve(identityMatch.sourceSessionFile)) {
+      throw new Error("fork source snapshot belongs to a different session");
+    }
+    const snapshot = { ...identityMatch.sourceSnapshot, ...manifest };
+    if (snapshot.header?.id !== input.fork.identity.sessionId) {
+      throw new Error("fork source snapshot has a different session ID");
+    }
+    if (!Array.isArray(snapshot.entries)) {
+      throw new Error("fork source snapshot has no native entries");
+    }
+    const branch = branchEntries(snapshot.entries, snapshot.leafId);
+    const boundary = branch.findIndex((entry) => entry.id === identityMatch.sourceEntryId);
+    if (boundary === -1) throw new Error("fork source entry is not on the current native branch");
+    const selectedBranch = branch.slice(0, boundary + 1);
+    const lastCompaction = selectedBranch.findLastIndex((entry) =>
+      entry.type === "compaction"
+      || (entry.type === "custom" && entry.customType === "compaction"));
+    const effectiveBranch = selectedBranch.slice(lastCompaction + 1);
+    const context = effectiveBranch
+      .filter((entry) => entry.type === "message")
+      .map((entry) => entry.message);
+    const unfinished = validateToolContext(context);
+    if (unfinished) {
+      const callIds = unfinished.content
+        .filter((block) => block.type === "toolCall")
+        .map((block) => block.id);
+      const index = effectiveBranch.findIndex((entry) => entry.type === "message"
+        && entry.message.role === "assistant"
+        && entry.message.content?.some((block) => block.type === "toolCall"
+          && callIds.includes(block.id)));
+      if (index < 1 || !effectiveBranch.slice(0, index).some((entry) =>
+        entry.type === "message" && entry.message.role === "assistant")) {
+        throw new Error("cannot safely trim unfinished tools to a completed native checkpoint");
+      }
+      identityMatch.sourceEntryId = effectiveBranch[index - 1].id;
+      identityMatch.trimmedIncompleteTools = true;
+    }
+    identityMatch.sourceSnapshot = { header: snapshot.header, entries: snapshot.entries };
+    return identityMatch;
+  }
   const agentsById = new Map(input.agents.map((agent) => [agent.id, agent]));
   const sourceAgents = matchingSourceAgents(input.fork, input.targetAgentId, input.agents);
   const sourceIds = new Set(sourceAgents.map((agent) => agent.id));
