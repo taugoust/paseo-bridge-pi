@@ -249,23 +249,42 @@ function forkFixture(root: string) {
   return { ...source, assistant, result, resolve, resolveIdentity };
 }
 
-test("identity fork selects exact renamed agent and entry despite compacted text", () => {
+test("identity fork preserves an older exact entry in a compacted session", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "fork-identity-"));
   try {
     const f = forkFixture(root);
-    f.assistant("", ["pre-compaction-pending"]);
-    const compactionId = f.manager.appendCustomEntry(
-      "compaction", { summary: "compacted context" },
-    );
-    const selected = f.assistant("Native text differs from the attached summary");
-    f.assistant("Later context that must not leak");
-    const plan = f.resolveIdentity(selected, {
-      agentMapFile: path.join(root, "agents.json"),
-    });
+    const selected = f.assistant("Older selected context");
+    const compactionId = f.manager.appendCompaction("genuine summary", f.assistantId, 1000);
+    f.assistant("Later context", ["pending-after-boundary"]);
+    const currentMessages = f.manager.buildSessionContext().messages;
+    assert.ok(JSON.stringify(currentMessages).includes("pending-after-boundary"));
+    assert.ok(JSON.stringify(currentMessages).includes("genuine summary"));
+    const plan = f.resolveIdentity(selected);
     assert.equal(plan.sourceAgentId, "source");
     assert.equal(plan.sourceEntryId, selected);
-    assert.equal(plan.sourceSnapshot.entries.some((entry: any) => entry.id === selected), true);
-    assert.equal(f.resolveIdentity(compactionId).sourceEntryId, compactionId);
+    assert.equal(plan.sourceSnapshot.entries.some((entry: any) => entry.id === compactionId), true);
+    const forkFile = createForkedSession(f.sessionFile, plan.sourceEntryId, plan.sourceSnapshot);
+    const fork = SessionManager.open(forkFile);
+    assert.equal(fork.getLeafId(), selected);
+    assert.ok(!JSON.stringify(fork.getBranch()).includes("Later context"));
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test("identity fork safely trims a genuine pending tool call retained by compaction", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "fork-identity-pending-"));
+  try {
+    const f = forkFixture(root);
+    f.assistant("Pending tool call", ["retained-pending"]);
+    const compactionId = f.manager.appendCompaction("retained context", f.assistantId, 1000);
+    const snapshotMessages = f.manager.buildSessionContext().messages;
+    assert.ok(JSON.stringify(snapshotMessages).includes("retained-pending"));
+    const plan = f.resolveIdentity(compactionId);
+    assert.equal(plan.trimmedIncompleteTools, true);
+    assert.equal(plan.sourceEntryId, f.assistantId);
+    const forkFile = createForkedSession(f.sessionFile, plan.sourceEntryId, plan.sourceSnapshot);
+    const fork = SessionManager.open(forkFile);
+    assert.equal(fork.getLeafId(), f.assistantId);
+    assert.ok(!JSON.stringify(fork.getBranch()).includes("retained-pending"));
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
@@ -326,6 +345,11 @@ test("identity fork fails closed for malformed, incomplete, missing and stale id
       /entry identity is stale or missing/,
     );
     assert.throws(() => resolve(good, [{ id: "target" }]), /agent is stale or unattached/);
+    const missingMap = path.join(root, "missing-agents.json");
+    assert.throws(() => resolve(good, undefined, missingMap), /map file is missing/);
+    const invalidMap = path.join(root, "invalid-agents.json");
+    fs.writeFileSync(invalidMap, "{\n");
+    assert.throws(() => resolve(good, undefined, invalidMap), /map file is invalid/);
     const staleMap = path.join(root, "stale-agents.json");
     fs.writeFileSync(staleMap, JSON.stringify({ [path.join(root, "removed.jsonl")]: "source" }));
     assert.throws(() => resolve(good, undefined, staleMap), /session file is missing/);

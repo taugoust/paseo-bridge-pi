@@ -92,9 +92,18 @@ export function parseForkPrompt(message) {
 function readAgentMap(agentMapFile) {
   try {
     const parsed = JSON.parse(fs.readFileSync(agentMapFile, "utf8"));
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
-  } catch {
-    return {};
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return { map: {}, error: "fork source map file is invalid" };
+    }
+    return { map: parsed, error: null };
+  } catch (error) {
+    if (error?.code === "ENOENT") {
+      return { map: {}, error: "fork source map file is missing" };
+    }
+    if (error instanceof SyntaxError) {
+      return { map: {}, error: "fork source map file is invalid" };
+    }
+    return { map: {}, error: "fork source map file is unreadable" };
   }
 }
 
@@ -124,7 +133,7 @@ function matchingSourceAgents(fork, targetAgentId, agents) {
   });
 }
 
-function resolveIdentitySource(fork, targetAgentId, agents, agentMap) {
+function resolveIdentitySource(fork, targetAgentId, agents, agentMap, agentMapError) {
   if (fork.identityError) throw new Error(fork.identityError);
   const identity = fork.identity;
   if (!identity) return null;
@@ -141,6 +150,7 @@ function resolveIdentitySource(fork, targetAgentId, agents, agentMap) {
   if (!sourceAgents.length) throw new Error("fork source agent is stale or unattached");
   if (sourceAgents.length > 1) throw new Error("fork source agent identity is ambiguous");
   const sourceAgent = sourceAgents[0];
+  if (agentMapError) throw new Error(agentMapError);
   const candidates = Object.entries(agentMap).filter(([, agentId]) => agentId === identity.agentId);
   if (!candidates.length) throw new Error("fork source session is not mapped");
   let missingFile = false;
@@ -263,6 +273,24 @@ function branchEntries(entries, leafId) {
   return branch.reverse();
 }
 
+function effectiveForkBranch(branch) {
+  const compactionIndex = branch.findLastIndex((entry) => entry.type === "compaction");
+  if (compactionIndex === -1) return branch;
+  const compaction = branch[compactionIndex];
+  const firstKeptId = compaction.firstKeptEntryId;
+  if (firstKeptId === compaction.id) {
+    return [compaction, ...branch.slice(compactionIndex + 1)];
+  }
+  const firstKeptIndex = branch.findIndex((entry, index) =>
+    index < compactionIndex && entry.id === firstKeptId);
+  if (firstKeptIndex === -1) throw new Error("invalid native compaction checkpoint");
+  return [
+    compaction,
+    ...branch.slice(firstKeptIndex, compactionIndex),
+    ...branch.slice(compactionIndex + 1),
+  ];
+}
+
 function validateToolContext(messages) {
   const pending = new Set();
   let batch = null;
@@ -285,9 +313,13 @@ function validateToolContext(messages) {
 
 export function resolveForkSource(input) {
   const agentMapFile = input.agentMapFile ?? path.join(os.homedir(), ".pi", "paseo-bridge", "agents.json");
-  const agentMap = readAgentMap(agentMapFile);
+  const agentMapState = readAgentMap(agentMapFile);
   const identityMatch = resolveIdentitySource(
-    input.fork, input.targetAgentId, input.agents, agentMap,
+    input.fork,
+    input.targetAgentId,
+    input.agents,
+    agentMapState.map,
+    agentMapState.error,
   );
   if (identityMatch) {
     const manifest = (input.readSnapshot ?? readLiveForkSnapshot)(identityMatch.sourceSessionFile);
@@ -305,13 +337,18 @@ export function resolveForkSource(input) {
     const boundary = branch.findIndex((entry) => entry.id === identityMatch.sourceEntryId);
     if (boundary === -1) throw new Error("fork source entry is not on the current native branch");
     const selectedBranch = branch.slice(0, boundary + 1);
-    const lastCompaction = selectedBranch.findLastIndex((entry) =>
-      entry.type === "compaction"
-      || (entry.type === "custom" && entry.customType === "compaction"));
-    const effectiveBranch = selectedBranch.slice(lastCompaction + 1);
-    const context = effectiveBranch
-      .filter((entry) => entry.type === "message")
-      .map((entry) => entry.message);
+    const effectiveBranch = effectiveForkBranch(selectedBranch);
+    let context;
+    if (identityMatch.sourceEntryId === snapshot.leafId) {
+      if (!Array.isArray(snapshot.messages)) {
+        throw new Error("missing native session context in fork snapshot");
+      }
+      context = snapshot.messages;
+    } else {
+      context = effectiveBranch
+        .filter((entry) => entry.type === "message")
+        .map((entry) => entry.message);
+    }
     const unfinished = validateToolContext(context);
     if (unfinished) {
       const callIds = unfinished.content
@@ -331,6 +368,7 @@ export function resolveForkSource(input) {
     identityMatch.sourceSnapshot = { header: snapshot.header, entries: snapshot.entries };
     return identityMatch;
   }
+  const agentMap = agentMapState.map;
   const agentsById = new Map(input.agents.map((agent) => [agent.id, agent]));
   const sourceAgents = matchingSourceAgents(input.fork, input.targetAgentId, input.agents);
   const sourceIds = new Set(sourceAgents.map((agent) => agent.id));
