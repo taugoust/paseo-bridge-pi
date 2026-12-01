@@ -2,16 +2,16 @@ import { defineRpc } from "@getpaseo/plugin";
 import { z } from "zod";
 
 const workspaceId = z.string().min(1).max(256);
-const memoryId = z.string().min(1).max(512);
+const memoryId = z.string();
 const memoryEntry = z.object({
   kind: z.enum(["fact", "lesson"]),
   id: memoryId,
-  title: z.string().max(2000),
-  body: z.string().max(16_000),
-  createdAt: z.string().max(100).optional(),
-  source: z.string().max(2000).optional(),
-  category: z.string().max(2000).optional(),
-  project: z.string().max(2000).optional(),
+  title: z.string(),
+  body: z.string(),
+  createdAt: z.string().optional(),
+  source: z.string().optional(),
+  category: z.string().optional(),
+  project: z.string().optional(),
 }).strict();
 const memoryRequest = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("list") }).strict(),
@@ -19,17 +19,17 @@ const memoryRequest = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("accept"),
     id: memoryId,
-    expected: z.string().max(16_000),
+    expected: z.string(),
   }).strict(),
   z.object({
     kind: z.literal("reject"),
     id: memoryId,
-    expected: z.string().max(16_000),
+    expected: z.string(),
   }).strict(),
   z.object({
     kind: z.literal("forget"),
     id: memoryId,
-    expected: z.string().max(16_000),
+    expected: z.string(),
   }).strict(),
 ]);
 const response = z.object({
