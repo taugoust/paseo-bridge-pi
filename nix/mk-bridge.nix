@@ -1,7 +1,12 @@
-# No flake inputs are needed when called directly with the consumer's pkgs.
+# The flake wrapper supplies pi-agent-extensions; direct imports may pass the
+# source input or a prebuilt package explicitly.
 {
   pkgs,
-  package ? pkgs.callPackage ./package.nix { src = ../.; },
+  pi-agent-extensions ? null,
+  package ? pkgs.callPackage ./package.nix {
+    src = ../.;
+    inherit pi-agent-extensions;
+  },
   nodejs ? pkgs.nodejs_22,
   paseoPackage,
   host ? null,

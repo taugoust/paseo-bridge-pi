@@ -17,6 +17,8 @@ import { createWorkflowsHandlers } from "./server/workflows";
 import { workflowsStatusRpc, workflowsControlRpc, workflowsReviewRpc } from "./shared/workflows";
 import { btwStatusRpc, btwControlRpc } from "./shared/btw";
 import { accountControlsStatusRpc, accountControlsSwitchRpc } from "./shared/account-controls";
+import { piMemoryRpc } from "./shared/memory";
+import { createMemoryHandlers } from "./server/memory";
 
 export default function contribute(server: PluginServerContext) {
   server.registerSettings(workSourceSettings);
@@ -47,5 +49,6 @@ export default function contribute(server: PluginServerContext) {
   const accountControls = createAccountControlsHandlers();
   server.handle(accountControlsStatusRpc, accountControls.status);
   server.handle(accountControlsSwitchRpc, accountControls.switch);
+  server.handle(piMemoryRpc, createMemoryHandlers());
   return registerIndependentAgents(server);
 }

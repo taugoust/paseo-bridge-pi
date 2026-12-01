@@ -3,9 +3,11 @@
 Use one input, following your existing package set:
 
 ```nix
+inputs.pi-agent-extensions.url = "github:taugoust/pi-agent-extensions";
 inputs.paseo-bridge-pi = {
   url = "github:taugoust/paseo-bridge-pi";
   inputs.nixpkgs.follows = "nixpkgs";
+  inputs.pi-agent-extensions.follows = "pi-agent-extensions";
 };
 ```
 
@@ -16,9 +18,38 @@ Exports:
 - `nixosModules.default` and `homeManagerModules.default`: same options under
   `programs.paseo-bridge-pi`; install RPC/shim wrappers and session variables.
 - `lib.mkBridge { pkgs, ... }`: the same artifacts without module side effects.
-  Direct imports of `nix/mk-bridge.nix` also work, with no flake inputs.
+  It packages the flake's pinned Pi memory source by default. Direct imports of
+  `nix/mk-bridge.nix` should pass `pi-agent-extensions` or an explicit package.
 - `pkgs.callPackage ./nix/package.nix { src = bridgeSource; }`: source package.
+  The flake package pins pi-agent-extensions at `f04c8b9` and bakes the exact
+  upstream memory store module path into the plugin. Direct package calls may
+  provide `pi-agent-extensions` explicitly.
   Pass `src` explicitly (some nixpkgs versions have an unrelated `pkgs.src`).
+
+## Pi memory pane
+
+The plugin reuses `MemoryStore` and `storage.ts` from the pinned
+pi-agent-extensions input. It does not duplicate SQLite schema or review rules.
+The store preflight accepts legacy schema 0 and current schema 1, and refuses a
+newer database before the bridge changes file permissions or opens it writable.
+The bridge creates a private `pi-memory` directory and mode-600 database; WAL
+and SHM files inherit private mode. The upstream storage guard rejects symlinks
+and non-local filesystems.
+
+The default database is the upstream `$XDG_STATE_HOME/pi-memory/memory.db`
+location (or `~/.local/state/pi-memory/memory.db`). `PASEO_PI_MEMORY_DB_PATH`
+is an explicit absolute-path override for isolated copies and tests. The Nix
+package loads the pinned module by its immutable store path, independent of the
+Paseo compiler's generated cache location. For non-Nix plugin installs, set
+`PASEO_PI_MEMORY_STORE_MODULE` to the `memory/store.ts` in the matching
+pi-agent-extensions checkout; its adjacent `storage.ts` is loaded automatically.
+
+When both flakes are inputs in `nix-config`, set the bridge input to follow
+the shared extension input with this exact line:
+
+```nix
+paseo-bridge-pi.inputs.pi-agent-extensions.follows = "pi-agent-extensions";
+```
 
 ## Module configuration
 

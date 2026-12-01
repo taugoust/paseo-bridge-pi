@@ -21,9 +21,11 @@ Add the optional plugin for Goals, jobs, agents and accounts.
 ## 🚀 Start with Nix
 
 ```nix
+inputs.pi-agent-extensions.url = "github:taugoust/pi-agent-extensions";
 inputs.paseo-bridge-pi = {
   url = "github:taugoust/paseo-bridge-pi";
   inputs.nixpkgs.follows = "nixpkgs";
+  inputs.pi-agent-extensions.follows = "pi-agent-extensions";
 };
 ```
 
