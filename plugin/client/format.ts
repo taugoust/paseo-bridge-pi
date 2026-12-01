@@ -6,7 +6,6 @@ export function memoryActionRequest(
   action: "accept" | "reject" | "forget",
   entry: PiMemoryEntry,
 ): PiMemoryRequest {
-  if (action === "forget") return { kind: "forget", id: entry.id };
   return { kind: action, id: entry.id, expected: entry.body };
 }
 

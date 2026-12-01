@@ -26,6 +26,7 @@ test("forget targets only the selected accepted entry", () => {
   assert.deepEqual(memoryActionRequest("forget", entry), {
     kind: "forget",
     id: "fact:editor",
+    expected: "Use the local editor",
   });
 });
 
