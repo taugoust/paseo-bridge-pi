@@ -31,6 +31,12 @@ const memoryRequest = z.discriminatedUnion("kind", [
     id: memoryId,
     expected: z.string(),
   }).strict(),
+  z.object({
+    kind: z.literal("edit"),
+    id: memoryId,
+    expected: z.string(),
+    value: z.string().trim().min(1).max(8000),
+  }).strict(),
 ]);
 const response = z.object({
   protocol: z.literal(1),

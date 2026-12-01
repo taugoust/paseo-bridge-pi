@@ -122,6 +122,33 @@ test("accept and reject pass the exact displayed body to the store CAS", async (
   assert.equal(store.listLessons("rejected").length, 1);
 });
 
+test("edit changes only the text that was shown and marks it accepted", async (t) => {
+  const root = await temporary(t);
+  const path = join(root, "memory.db");
+  const store = new upstream.MemoryStore(path);
+  t.after(() => store.close());
+  store.addSemantic("accepted.fact", "old accepted fact");
+  store.setSemanticStatus("accepted.fact", "accepted", "old accepted fact");
+  store.addSemantic("pending.fact", "old pending fact");
+  const lesson = store.addLesson("Old lesson", "memory");
+  store.setLessonStatus(lesson.id!, "accepted", "Old lesson");
+  const api = handlers(store, path);
+  const edit = (id: string, expected: string, value: string) =>
+    api({ workspaceId: "workspace", request: { kind: "edit", id, expected, value } } as any, context);
+
+  await assert.rejects(edit("fact:accepted.fact", "stale text", "new text"));
+  assert.equal(store.getSemantic("accepted.fact")?.value, "old accepted fact");
+
+  const afterFact = await edit("fact:accepted.fact", "old accepted fact", "new accepted fact");
+  assert.ok(afterFact.facts.some((entry: any) => entry.body === "new accepted fact"));
+  await edit(`lesson:${lesson.id}`, "Old lesson", "New lesson");
+  assert.equal(store.listLessons("accepted")[0].rule, "New lesson");
+
+  const afterPending = await edit("fact:pending.fact", "old pending fact", "edited pending fact");
+  assert.ok(!afterPending.pending.some((entry: any) => entry.id === "fact:pending.fact"));
+  assert.equal(store.getSemantic("pending.fact")?.status, "accepted");
+});
+
 test("forget removes accepted entries but preserves pending and rejected entries", async (t) => {
   const root = await temporary(t);
   const path = join(root, "memory.db");

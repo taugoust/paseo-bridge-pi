@@ -21,7 +21,7 @@ Exports:
   It packages the flake's pinned Pi memory source by default. Direct imports of
   `nix/mk-bridge.nix` should pass `pi-agent-extensions` or an explicit package.
 - `pkgs.callPackage ./nix/package.nix { src = bridgeSource; }`: source package.
-  The flake package pins pi-agent-extensions at `f04c8b9` and bakes the exact
+  The flake package pins pi-agent-extensions at `46e88ac` and bakes the exact
   upstream memory store module path into the plugin. Direct package calls may
   provide `pi-agent-extensions` explicitly.
   Pass `src` explicitly (some nixpkgs versions have an unrelated `pkgs.src`).

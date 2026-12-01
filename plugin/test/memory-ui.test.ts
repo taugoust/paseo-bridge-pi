@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   memoryActionRequest,
   memoryDetail,
+  memoryEditRequest,
   memoryMeta,
   memorySearchRequest,
   memoryText,
@@ -66,4 +67,13 @@ test("meta keeps the kind and drops the default source", () => {
 test("only facts have a separate key to show when opened", () => {
   assert.equal(memoryDetail(entry), "Editor");
   assert.equal(memoryDetail(lesson), undefined);
+});
+
+test("edit sends the shown text as the compare value and the trimmed new text", () => {
+  assert.deepEqual(memoryEditRequest(entry, "  Use the remote editor  "), {
+    kind: "edit",
+    id: "fact:editor",
+    expected: "Use the local editor",
+    value: "Use the remote editor",
+  });
 });

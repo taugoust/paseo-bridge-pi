@@ -21,6 +21,8 @@ type MemoryStore = {
   getSemantic(key: string): any;
   forgetAcceptedSemantic(key: string, expectedValue: string): boolean;
   forgetAcceptedLesson(id: string, expectedRule: string): boolean;
+  reviseSemantic?(key: string, expectedValue: string, value: string): boolean;
+  reviseLesson?(id: string, expectedRule: string, rule: string): boolean;
   close(): void;
 };
 type StoreModule = {
@@ -260,6 +262,20 @@ export function createMemoryHandlers(openStore = getStore) {
     return list();
   }
 
+  async function edit(request: Extract<PiMemoryRequest, { kind: "edit" }>) {
+    const target = parseId(request.id);
+    const changed = await run((store) => {
+      if (typeof store.reviseSemantic !== "function" || typeof store.reviseLesson !== "function") {
+        throw new Error("This Pi memory store can't edit memories. Update pi-agent-extensions.");
+      }
+      return target.kind === "fact"
+        ? store.reviseSemantic(target.key, request.expected, request.value)
+        : store.reviseLesson(target.key, request.expected, request.value);
+    });
+    if (!changed) throw new Error("Memory changed. Refresh before editing.");
+    return list();
+  }
+
   return async (input: RpcInput<typeof piMemoryRpc>, context: PluginHandlerContext) => {
     await validateWorkspace(input.workspaceId, context);
     try {
@@ -269,9 +285,10 @@ export function createMemoryHandlers(openStore = getStore) {
         case "accept":
         case "reject": return await review(input.request);
         case "forget": return await forget(input.request);
+        case "edit": return await edit(input.request);
       }
     } catch (error) {
-      if (["accept", "reject", "forget"].includes(input.request.kind)) throw error;
+      if (["accept", "reject", "forget", "edit"].includes(input.request.kind)) throw error;
       const message = error instanceof Error ? error.message : "";
       if (/database schema \d+ is newer than supported schema \d+/i.test(message)) {
         return unavailable(message);

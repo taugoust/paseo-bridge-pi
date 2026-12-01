@@ -452,6 +452,26 @@ test("compiled Pi memory pane renders and drives its real bridge actions", async
 
     findButton(tree, "Open lesson Testing").props.onPress();
     tree = render();
+    findButton(tree, `Edit ${lesson.id}`).props.onPress();
+    tree = render();
+    const editor = nodes(tree).find((node) => node.type === "TextInput"
+      && node.props.accessibilityLabel === `Edit text of ${lesson.id}`);
+    assert.ok(editor, "editing shows the memory text in an input");
+    assert.equal(editor.props.value, lesson.body);
+    assert.equal(findButton(tree, `Save ${lesson.id}`).props.disabled, true,
+      "saving unchanged text is disabled");
+    editor.props.onChangeText("Run the focused tests first");
+    tree = render();
+    await findButton(tree, `Save ${lesson.id}`).props.onPress();
+    tree = render();
+    assert.deepEqual(callsFor("edit").at(-1).input.request, {
+      kind: "edit",
+      id: lesson.id,
+      expected: lesson.body,
+      value: "Run the focused tests first",
+    });
+    assert.ok(findButton(tree, "Close lesson Testing"), "the row stays open after saving");
+    tree = render();
     app.setNextMutationError(new Error("Memory changed. Refresh and retry."));
     await assert.rejects(
       findButton(tree, `Forget ${lesson.id}`).props.onPress(),

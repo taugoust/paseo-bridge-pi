@@ -9,6 +9,10 @@ export function memoryActionRequest(
   return { kind: action, id: entry.id, expected: entry.body };
 }
 
+export function memoryEditRequest(entry: PiMemoryEntry, value: string): PiMemoryRequest {
+  return { kind: "edit", id: entry.id, expected: entry.body, value: value.trim() };
+}
+
 export function memorySearchRequest(query: string): PiMemoryRequest {
   return { kind: "search", query: query.trim() };
 }

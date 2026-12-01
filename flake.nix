@@ -4,7 +4,7 @@
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
     pi-agent-extensions = {
-      url = "github:taugoust/pi-agent-extensions/f04c8b91c5f3c21a31420e07ab274ff626c189a3";
+      url = "github:taugoust/pi-agent-extensions/46e88ac70ced11596de3ddf03b04a4dffabe2596";
       flake = false;
     };
   };
