@@ -13,6 +13,7 @@ import { ChangeRow, MemoryRow } from "./change-row";
 import {
   errorMessage,
   memoryActionRequest,
+  memoryEditRequest,
   memorySearchRequest,
 } from "./format";
 
@@ -224,6 +225,8 @@ export function MemoryPanel({ theme, layout, workspaceId }: PluginWorkspacePanel
     mutate(memoryActionRequest("accept", entry));
   const reject = (entry: PiMemoryEntry) =>
     mutate(memoryActionRequest("reject", entry));
+  const edit = (entry: PiMemoryEntry, value: string) =>
+    mutate(memoryEditRequest(entry, value));
   const renderEntry = (entry: PiMemoryEntry) => (
     <MemoryRow
       key={`${entry.kind}:${entry.id}`}
@@ -232,6 +235,7 @@ export function MemoryPanel({ theme, layout, workspaceId }: PluginWorkspacePanel
       theme={theme}
       busy={busy}
       onForget={() => forget(entry)}
+      onEdit={(value) => edit(entry, value)}
     />
   );
 
@@ -274,6 +278,7 @@ export function MemoryPanel({ theme, layout, workspaceId }: PluginWorkspacePanel
                   theme={theme}
                   busy={busy}
                   onAccept={() => accept(entry)}
+                  onEdit={(value) => edit(entry, value)}
                   onReject={() => reject(entry)}
                 />
               ))}

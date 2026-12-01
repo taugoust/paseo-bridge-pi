@@ -1,6 +1,6 @@
 import { type PiMemoryEntry } from "../shared/memory";
 import { memoryDetail, memoryMeta, memoryText } from "./format";
-import { Icon } from "@getpaseo/plugin/client/ui";
+import { Icon, TextInput } from "@getpaseo/plugin/client/ui";
 import { useState } from "react";
 import {
   Pressable,
@@ -37,6 +37,7 @@ export type MemoryRowStyles = {
   entryTitle: StyleProp<TextStyle>;
   expanded: StyleProp<ViewStyle>;
   meta: StyleProp<TextStyle>;
+  input: StyleProp<TextStyle>;
 };
 
 function ActionButton({
@@ -77,6 +78,58 @@ function ActionButton({
   );
 }
 
+function MemoryEditor({
+  entry,
+  styles,
+  theme,
+  busy,
+  onSave,
+  onCancel,
+}: {
+  entry: PiMemoryEntry;
+  styles: MemoryRowStyles;
+  theme: MemoryTheme;
+  busy: boolean;
+  onSave: (value: string) => void;
+  onCancel: () => void;
+}) {
+  const [value, setValue] = useState(memoryText(entry));
+  const unchanged = value.trim() === memoryText(entry).trim();
+  return (
+    <View style={{ gap: 6 }}>
+      <TextInput
+        accessibilityLabel={`Edit text of ${entry.id}`}
+        value={value}
+        onChangeText={setValue}
+        multiline
+        maxLength={8000}
+        placeholderTextColor={theme.colors.foregroundMuted}
+        style={[styles.input, { minHeight: 72, textAlignVertical: "top" }]}
+      />
+      <View style={styles.actions}>
+        <ActionButton
+          styles={styles}
+          theme={theme}
+          icon="Check"
+          label="Save"
+          accessibilityLabel={`Save ${entry.id}`}
+          disabled={busy || !value.trim() || unchanged}
+          onPress={() => onSave(value)}
+        />
+        <ActionButton
+          styles={styles}
+          theme={theme}
+          icon="X"
+          label="Cancel"
+          accessibilityLabel={`Cancel editing ${entry.id}`}
+          disabled={false}
+          onPress={onCancel}
+        />
+      </View>
+    </View>
+  );
+}
+
 export function ChangeRow({
   entry,
   styles,
@@ -84,6 +137,7 @@ export function ChangeRow({
   busy,
   onAccept,
   onReject,
+  onEdit,
 }: {
   entry: PiMemoryEntry;
   styles: MemoryRowStyles;
@@ -91,7 +145,26 @@ export function ChangeRow({
   busy: boolean;
   onAccept: () => void;
   onReject: () => void;
+  onEdit: (value: string) => void;
 }) {
+  const [editing, setEditing] = useState(false);
+  if (editing) {
+    return (
+      <View style={styles.reviewItem}>
+        <MemoryEditor
+          entry={entry}
+          styles={styles}
+          theme={theme}
+          busy={busy}
+          onSave={(value) => {
+            setEditing(false);
+            onEdit(value);
+          }}
+          onCancel={() => setEditing(false)}
+        />
+      </View>
+    );
+  }
   return (
     <View style={styles.reviewItem}>
       <Text style={styles.entryTitle} selectable>{memoryText(entry)}</Text>
@@ -116,6 +189,15 @@ export function ChangeRow({
           danger
           onPress={onReject}
         />
+        <ActionButton
+          styles={styles}
+          theme={theme}
+          icon="Pencil"
+          label="Edit"
+          accessibilityLabel={`Edit ${entry.id}`}
+          disabled={busy}
+          onPress={() => setEditing(true)}
+        />
       </View>
     </View>
   );
@@ -127,15 +209,36 @@ export function MemoryRow({
   theme,
   busy,
   onForget,
+  onEdit,
 }: {
   entry: PiMemoryEntry;
   styles: MemoryRowStyles;
   theme: MemoryTheme;
   busy: boolean;
   onForget: () => void;
+  onEdit: (value: string) => void;
 }) {
   const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
   const detail = memoryDetail(entry);
+  if (editing) {
+    return (
+      <View style={[styles.entry, styles.expanded]}>
+        {detail ? <Text style={styles.meta} selectable>{detail}</Text> : null}
+        <MemoryEditor
+          entry={entry}
+          styles={styles}
+          theme={theme}
+          busy={busy}
+          onSave={(value) => {
+            setEditing(false);
+            onEdit(value);
+          }}
+          onCancel={() => setEditing(false)}
+        />
+      </View>
+    );
+  }
   return (
     <View style={styles.entry}>
       <Pressable
@@ -163,6 +266,15 @@ export function MemoryRow({
         <View style={styles.expanded}>
           {detail ? <Text style={styles.meta} selectable>{detail}</Text> : null}
           <View style={styles.actions}>
+            <ActionButton
+              styles={styles}
+              theme={theme}
+              icon="Pencil"
+              label="Edit"
+              accessibilityLabel={`Edit ${entry.id}`}
+              disabled={busy}
+              onPress={() => setEditing(true)}
+            />
             <ActionButton
               styles={styles}
               theme={theme}
