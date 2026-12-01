@@ -24,9 +24,18 @@ function register(client: PluginClientContext) {
 			id: "pi-memory",
 			title: "Memory",
 			icon: "BookOpen",
-			context: "agent",
-			locations: ["workspace"],
+			locations: ["workspace", "explorer"],
 			Component: MemoryPanel,
+		}));
+		stops.push(client.addCommandCenterItem({
+			id: "open-pi-memory",
+			title: "Open Pi memory",
+			icon: "BookOpen",
+			keywords: ["memory", "facts", "lessons", "review"],
+			context: "workspace",
+			onSelect({ openPanel }) {
+				openPanel("pi-memory");
+			},
 		}));
 		return cleanup;
 	} catch (error) {
