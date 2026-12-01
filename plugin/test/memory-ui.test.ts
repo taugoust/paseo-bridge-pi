@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { memoryActionRequest, memorySearchRequest } from "../client/format.ts";
+import {
+  memoryActionRequest,
+  memoryDetail,
+  memoryMeta,
+  memorySearchRequest,
+  memoryText,
+} from "../client/format.ts";
 
 const entry = {
   kind: "fact" as const,
@@ -35,4 +41,29 @@ test("search sends a trimmed query through the Pi memory RPC", () => {
     kind: "search",
     query: "editor setup",
   });
+});
+
+const lesson = {
+  kind: "lesson" as const,
+  id: "lesson:0b1f",
+  title: "Run tests before pushing",
+  body: "Run tests before pushing",
+  source: "consolidation",
+};
+
+test("rows show the memory text, not its key or id", () => {
+  assert.equal(memoryText(entry), "Use the local editor");
+  assert.equal(memoryText(lesson), "Run tests before pushing");
+  assert.doesNotMatch(memoryMeta(entry), /fact:editor/);
+  assert.doesNotMatch(memoryMeta(lesson), /0b1f/);
+});
+
+test("meta keeps the kind and drops the default source", () => {
+  assert.equal(memoryMeta(lesson), "Lesson");
+  assert.equal(memoryMeta({ ...entry, category: "tools", source: "user" }), "Fact · tools · user");
+});
+
+test("only facts have a separate key to show when opened", () => {
+  assert.equal(memoryDetail(entry), "Editor");
+  assert.equal(memoryDetail(lesson), undefined);
 });

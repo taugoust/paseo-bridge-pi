@@ -134,6 +134,7 @@ const response = (overrides = {}) => ({
 function fixture(clientBundle) {
   const ui = renderer();
   const panels = [];
+  const commands = [];
   const calls = [];
   const invalidations = [];
   const queryOptions = new Map();
@@ -278,6 +279,10 @@ function fixture(clientBundle) {
       panels.push(panel);
       return () => {};
     },
+    addCommandCenterItem: (item) => {
+      commands.push(item);
+      return () => {};
+    },
     addHeaderButton: () => ({ update() {}, remove() {} }),
     addComposerPill: () => ({ update() {}, remove() {} }),
     openPanel() {},
@@ -286,6 +291,7 @@ function fixture(clientBundle) {
   return {
     ui,
     panels,
+    commands,
     calls,
     invalidations,
     cleanup,
@@ -320,9 +326,15 @@ test("compiled Pi memory pane renders and drives its real bridge actions", async
   };
   const panel = app.panels.find((item) => item.id === "pi-memory");
   assert.ok(panel, "the client registers the Pi memory workspace pane");
-  assert.equal(panel.context, "agent");
-  assert.deepEqual(panel.locations, ["workspace"]);
+  assert.deepEqual(panel.locations, ["workspace", "explorer"]);
+  const opened = [];
+  const command = app.commands.find((item) => item.id === "open-pi-memory");
+  assert.ok(command, "the Command Center can open the Pi memory pane");
+  command.onSelect({ openPanel: (id) => opened.push(id) });
+  assert.deepEqual(opened, ["pi-memory"]);
   const render = (overrides = {}) => app.ui.render(panel.Component, { ...props, ...overrides });
+  const findButtonOrNull = (tree, label) => nodes(tree).find((item) => item.type === "Pressable"
+    && item.props.accessibilityLabel === label);
   const findButton = (tree, label) => {
     const node = nodes(tree).find((item) => item.type === "Pressable"
       && item.props.accessibilityLabel === label);
@@ -341,8 +353,10 @@ test("compiled Pi memory pane renders and drives its real bridge actions", async
     let tree = render();
     assert.match(text(tree), /Prefer the local editor/);
     assert.match(text(tree), /Test a behavior, not a label/);
-    assert.match(text(tree), /Editor/);
-    assert.match(text(tree), /Testing/);
+    assert.match(text(tree), /Use the local editor/);
+    assert.match(text(tree), /Run focused tests first/);
+    assert.ok(!text(tree).includes(fact.id), "rows don't show internal ids");
+    assert.ok(!text(tree).includes(fact.title), "collapsed facts show their text, not their key");
     assertNoIrrelevantActions(tree);
     assert.ok(!/Decision|budget|Undo|\[\[/.test(text(tree)),
       "the Pi pane omits decisions, budgets, Undo and link controls");
@@ -386,7 +400,7 @@ test("compiled Pi memory pane renders and drives its real bridge actions", async
         expected: pendingFact.body,
       },
     });
-    assert.ok(!text(tree).includes(pendingFact.body));
+    assert.ok(!findButtonOrNull(tree, `Accept ${pendingFact.id}`), "accepted entries leave review");
 
     tree = render();
     await findButton(tree, `Reject ${pendingLesson.id}`).props.onPress();
@@ -402,6 +416,7 @@ test("compiled Pi memory pane renders and drives its real bridge actions", async
     factToggle.props.onPress();
     tree = render();
     assert.ok(text(tree).includes(fact.body), "expanded accepted facts show their body");
+    assert.ok(text(tree).includes(fact.title), "expanded facts show their key");
     assert.ok(nodes(tree).some((node) => node.type === "Icon"
       && node.props.name === "ChevronDown"));
     await findButton(tree, `Forget ${fact.id}`).props.onPress();
@@ -424,7 +439,7 @@ test("compiled Pi memory pane renders and drives its real bridge actions", async
       kind: "search",
       query: "editor setup",
     });
-    assert.ok(text(tree).includes("Editor"));
+    assert.ok(text(tree).includes("Editor search result"));
     findButton(tree, "Open fact Editor").props.onPress();
     tree = render();
     assert.ok(findButton(tree, "Close fact Editor"), text(tree));

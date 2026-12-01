@@ -1,5 +1,6 @@
 import { type PiMemoryEntry } from "../shared/memory";
-import { Icon, Markdown } from "@getpaseo/plugin/client/ui";
+import { memoryDetail, memoryMeta, memoryText } from "./format";
+import { Icon } from "@getpaseo/plugin/client/ui";
 import { useState } from "react";
 import {
   Pressable,
@@ -93,10 +94,8 @@ export function ChangeRow({
 }) {
   return (
     <View style={styles.reviewItem}>
-      <Text style={styles.entryTitle}>{entry.title}</Text>
-      <Text style={styles.meta}>{entry.kind} · {entry.id}</Text>
-      <Text style={styles.reviewBody} selectable>{entry.body}</Text>
-      {entry.source ? <Text style={styles.meta}>{entry.source}</Text> : null}
+      <Text style={styles.entryTitle} selectable>{memoryText(entry)}</Text>
+      <Text style={styles.meta}>{memoryMeta(entry)}</Text>
       <View style={styles.actions}>
         <ActionButton
           styles={styles}
@@ -136,6 +135,7 @@ export function MemoryRow({
   onForget: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  const detail = memoryDetail(entry);
   return (
     <View style={styles.entry}>
       <Pressable
@@ -153,14 +153,15 @@ export function MemoryRow({
           />
         </View>
         <View style={styles.entryHeadBody}>
-          <Text style={styles.entryTitle}>{entry.title}</Text>
-          <Text style={styles.meta}>{entry.kind} · {entry.id}</Text>
+          <Text style={styles.entryTitle} numberOfLines={open ? undefined : 2}>
+            {memoryText(entry)}
+          </Text>
+          <Text style={styles.meta}>{memoryMeta(entry)}</Text>
         </View>
       </Pressable>
       {open ? (
         <View style={styles.expanded}>
-          <Markdown>{entry.body}</Markdown>
-          {entry.source ? <Text style={styles.meta}>{entry.source}</Text> : null}
+          {detail ? <Text style={styles.meta} selectable>{detail}</Text> : null}
           <View style={styles.actions}>
             <ActionButton
               styles={styles}
