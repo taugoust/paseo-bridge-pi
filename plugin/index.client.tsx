@@ -4,6 +4,7 @@ import { contributeClient } from "./client/main";
 import { contributeHarness } from "./client/harness";
 import { contributeBtw } from "./client/btw";
 import { contributeWorkflows } from "./client/workflows";
+import { MemoryPanel } from "./client/memory-panel";
 
 export default function contribute(client: PluginClientContext) {
 	return retainContribution(client, "bridge", () => register(client));
@@ -19,6 +20,14 @@ function register(client: PluginClientContext) {
 		stops.push(contributeHarness(client));
 		stops.push(contributeBtw(client));
 		stops.push(contributeWorkflows(client));
+		stops.push(client.addWorkspacePanel({
+			id: "pi-memory",
+			title: "Memory",
+			icon: "BookOpen",
+			context: "agent",
+			locations: ["workspace"],
+			Component: MemoryPanel,
+		}));
 		return cleanup;
 	} catch (error) {
 		cleanup();
