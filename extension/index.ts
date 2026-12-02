@@ -82,6 +82,7 @@ import { TurnVisibilityProjection } from "./turn-visibility.js";
 import { resolvePaseoChildRuntimeLink } from "./read-only-runtime-link.js";
 import { bridgeSettingsFile, isAutoEnabled, isImportEnabled, isTitleGenerationEnabled, writeBridgeSettings, writeMutableJson } from "./bridge-settings.js";
 import { waitForSessionFile } from "./session-file-ready.ts";
+import { turnEndFrame } from "./turn-end-frame.ts";
 
 type QuestionnaireUiMetadata = { v: 1; toolCallId: string; index: number; input: boolean };
 type RemoteUiSelectOptions = { signal?: AbortSignal; paseoQuestionnaire?: QuestionnaireUiMetadata };
@@ -2133,7 +2134,7 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
 
   pi.on("turn_end", async (event, ctx) => {
     latestCtx = ctx;
-    send(event);
+    send(turnEndFrame(event));
     emitSubmittedUserEntries(ctx);
     emitEntryCapture(ctx, "turn_end");
     void maybeGenerateSessionTitle(ctx);
