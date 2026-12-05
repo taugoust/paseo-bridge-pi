@@ -900,6 +900,7 @@ function HarnessPanel({
   const [selected, select] = useState<{
     id: string;
     attemptIdentity?: string;
+    launching?: boolean;
     session: string;
     epoch: string;
   } | null>(null);
@@ -974,13 +975,19 @@ function HarnessPanel({
       (row): row is Extract<typeof row, { childId: string }> => "childId" in row,
     ),
   );
+  const latestAttempt = selected ? attemptGroups.get(selected.id)?.[0] : undefined;
+  const selectedIdentity = latestAttempt
+    ? attemptIdentity(
+        selected?.launching && latestAttempt.runtimeId
+          ? { ...latestAttempt, runtimeId: null }
+          : latestAttempt,
+      )
+    : undefined;
   const selectedId =
     selected &&
     selected.session === session &&
     selected.epoch === epoch &&
-    (kind !== "subagents" ||
-      (!!attemptGroups.get(selected.id)?.[0] &&
-        attemptIdentity(attemptGroups.get(selected.id)![0]) === selected.attemptIdentity)) &&
+    (kind !== "subagents" || (!!latestAttempt && selectedIdentity === selected.attemptIdentity)) &&
     (kind === "subagents" ||
       viewMode === "all" ||
       list.data?.items.some(
@@ -991,6 +998,10 @@ function HarnessPanel({
       ? selected.id
       : undefined;
   const selectedAttempt = selectedId ? attemptGroups.get(selectedId)?.[0] : undefined;
+  useEffect(() => {
+    if (selectedId && selected?.launching && selectedAttempt?.runtimeId)
+      select({ ...selected, attemptIdentity: attemptIdentity(selectedAttempt), launching: false });
+  }, [selectedId, selected, selectedAttempt]);
   const detailBound = selectedAttempt?.source
     ? {
         agentId: selectedAttempt.source.agentId,
@@ -1134,12 +1145,7 @@ function HarnessPanel({
   type WorkerRow = Extract<(typeof rows)[number], { childId: string }>;
   const selectedWorker =
     kind === "subagents" && openConversation
-      ? rows.find(
-          (row): row is WorkerRow =>
-            "childId" in row &&
-            taskGroupKey(row) === selectedId &&
-            attemptIdentity(row) === selected?.attemptIdentity,
-        )
+      ? rows.find((row): row is WorkerRow => "childId" in row && taskGroupKey(row) === selectedId)
       : undefined;
   const workerTitle = (row: ChildTitleRow) =>
     resolveChildTitle?.(row) ?? nativeChildTitle(row, () => undefined);
@@ -1155,6 +1161,7 @@ function HarnessPanel({
     attempt: row.attempt,
     runtimeId: row.runtimeId,
     title: workerTitle(row),
+    launching: ["pending", "starting", "launching"].includes(row.status),
   });
   const openWorker = (row: WorkerRow) => {
     if (!openConversation || opening.current) return;
@@ -1254,7 +1261,11 @@ function HarnessPanel({
           <NativeButton
             colors={theme.colors}
             label="Open chat"
-            disabled={!!openingId}
+            disabled={
+              !!openingId ||
+              !selectedWorker.runtimeId ||
+              conversationTarget(selectedWorker).launching
+            }
             onPress={() => openWorker(selectedWorker)}
             style={{ alignSelf: "flex-start", paddingVertical: 4, paddingHorizontal: 10 }}
           />
@@ -1474,7 +1485,11 @@ function HarnessPanel({
                                   session: session!,
                                   epoch: epoch!,
                                   ...("childId" in row
-                                    ? { attemptIdentity: attemptIdentity(row) }
+                                    ? {
+                                        attemptIdentity: attemptIdentity(row),
+                                        launching:
+                                          !row.runtimeId && conversationTarget(row).launching,
+                                      }
                                     : {}),
                                 },
                           );

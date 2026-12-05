@@ -39,6 +39,7 @@ export type AgentConversationTarget = {
   runtimeId: string | null;
   runtimeEpoch: string;
   title: string;
+  launching?: boolean;
 };
 
 export function WorkerConversation({
@@ -62,7 +63,9 @@ export function WorkerConversation({
     following.current = false;
     setExpanded((current) => ({ ...current, [id]: !current[id] }));
   };
+  const waitingForRuntime = target.launching === true && !target.runtimeId;
   const conversation = useQuery({
+    enabled: !waitingForRuntime,
     queryKey: [
       "worker-conversation",
       target.hostId,
@@ -123,6 +126,12 @@ export function WorkerConversation({
     item?.messages.at(-1)?.text,
     item?.liveEvents?.length,
   ]);
+  if (waitingForRuntime)
+    return (
+      <View testID="work-agent-conversation">
+        <Metadata colors={colors}>Nothing yet</Metadata>
+      </View>
+    );
   return (
     <View testID="work-agent-conversation" style={{ gap: 8 }}>
       {conversation.isPending ? <Metadata colors={colors}>Loading conversation…</Metadata> : null}
@@ -307,7 +316,7 @@ export function WorkerConversation({
               <NativeRunningTurnFooter color={colors.foreground} />
             ) : null}
             {!item.messages.length && !item.liveText ? (
-              <Metadata colors={colors}>No messages recorded yet.</Metadata>
+              <Metadata colors={colors}>Nothing yet</Metadata>
             ) : null}
           </ScrollView>
         </View>
@@ -441,8 +450,7 @@ export function createAgentConversationTabs(client: PluginClientContext) {
       const existing = pending.get(key);
       if (existing) return existing;
       const operation = (async () => {
-        if (!target.runtimeId)
-          throw new Error("No existing live child conversation is registered.");
+        if (!target.runtimeId || target.launching) return;
         const route = await client.rpc(harnessSubagentRouteRpc, {
           agentId: target.agentId,
           workspaceId: target.workspaceId,
