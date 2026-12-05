@@ -25,94 +25,97 @@ type Theme = PluginWorkspacePanelProps["theme"];
 
 function useStyles(theme: Theme, compact: boolean) {
   const pad = compact ? 12 : 16;
-  return useMemo(() => ({
-    screen: { flex: 1, backgroundColor: theme.colors.surface0 },
-    header: {
-      flexDirection: "row" as const,
-      alignItems: "center" as const,
-      gap: 8,
-      paddingHorizontal: pad,
-      paddingVertical: 10,
-      borderBottomWidth: 1,
-      borderBottomColor: theme.colors.border,
-    },
-    headerBody: { flex: 1, gap: 2 },
-    headerTitle: { color: theme.colors.foreground, fontSize: 14, fontWeight: "600" as const },
-    iconButton: { padding: compact ? 10 : 6, borderRadius: 6 },
-    content: { paddingBottom: pad },
-    review: {
-      marginHorizontal: pad,
-      marginTop: 12,
-      borderRadius: 8,
-      borderWidth: 1,
-      borderColor: theme.colors.border,
-      backgroundColor: theme.colors.surface1,
-      paddingVertical: 4,
-    },
-    reviewTitle: {
-      color: theme.colors.foreground,
-      fontSize: 13,
-      fontWeight: "600" as const,
-      paddingHorizontal: compact ? 10 : 12,
-      paddingTop: 8,
-    },
-    reviewItem: {
-      paddingHorizontal: compact ? 10 : 12,
-      paddingVertical: 8,
-      gap: 2,
-    },
-    reviewBody: { color: theme.colors.foregroundMuted, fontSize: 13, lineHeight: 19 },
-    chevron: { paddingTop: 2 },
-    sectionTitle: {
-      color: theme.colors.foregroundMuted,
-      fontSize: 11,
-      fontWeight: "600" as const,
-      textTransform: "uppercase" as const,
-      letterSpacing: 0.5,
-      paddingHorizontal: pad,
-      paddingTop: 14,
-      paddingBottom: 4,
-    },
-    entry: { paddingHorizontal: pad, paddingVertical: 8, gap: 2 },
-    entryHead: { flexDirection: "row" as const, alignItems: "flex-start" as const, gap: 6 },
-    entryHeadBody: { flex: 1, gap: 2 },
-    entryTitle: {
-      color: theme.colors.foreground,
-      fontSize: 13,
-      lineHeight: 18,
-      fontWeight: "500" as const,
-    },
-    meta: { color: theme.colors.foregroundMuted, fontSize: 12, lineHeight: 17 },
-    expanded: { paddingLeft: 20, paddingTop: 4, gap: 6 },
-    actions: { flexDirection: "row" as const, flexWrap: "wrap" as const, gap: 6, marginTop: 4 },
-    button: {
-      flexDirection: "row" as const,
-      alignItems: "center" as const,
-      gap: 4,
-      paddingHorizontal: compact ? 10 : 8,
-      paddingVertical: compact ? 7 : 4,
-      borderRadius: 6,
-      borderWidth: 1,
-      borderColor: theme.colors.border,
-      backgroundColor: theme.colors.surface1,
-    },
-    buttonText: { color: theme.colors.foreground, fontSize: 12 },
-    dangerText: { color: theme.colors.statusDanger, fontSize: 12 },
-    input: {
-      color: theme.colors.foreground,
-      fontSize: 13,
-      borderWidth: 1,
-      borderColor: theme.colors.border,
-      borderRadius: 6,
-      paddingHorizontal: 8,
-      paddingVertical: compact ? 8 : 6,
-      backgroundColor: theme.colors.surface1,
-    },
-    search: { flexDirection: "row" as const, gap: 8, padding: pad },
-    error: { color: theme.colors.statusDanger, fontSize: 13, padding: pad },
-    notice: { color: theme.colors.foregroundMuted, fontSize: 12, padding: pad },
-    empty: { color: theme.colors.foregroundMuted, fontSize: 13, padding: pad },
-  }), [theme, compact, pad]);
+  return useMemo(
+    () => ({
+      screen: { flex: 1, backgroundColor: theme.colors.surface0 },
+      header: {
+        flexDirection: "row" as const,
+        alignItems: "center" as const,
+        gap: 8,
+        paddingHorizontal: pad,
+        paddingVertical: 10,
+        borderBottomWidth: 1,
+        borderBottomColor: theme.colors.border,
+      },
+      headerBody: { flex: 1, gap: 2 },
+      headerTitle: { color: theme.colors.foreground, fontSize: 14, fontWeight: "600" as const },
+      iconButton: { padding: compact ? 10 : 6, borderRadius: 6 },
+      content: { paddingBottom: pad },
+      review: {
+        marginHorizontal: pad,
+        marginTop: 12,
+        borderRadius: 8,
+        borderWidth: 1,
+        borderColor: theme.colors.border,
+        backgroundColor: theme.colors.surface1,
+        paddingVertical: 4,
+      },
+      reviewTitle: {
+        color: theme.colors.foreground,
+        fontSize: 13,
+        fontWeight: "600" as const,
+        paddingHorizontal: compact ? 10 : 12,
+        paddingTop: 8,
+      },
+      reviewItem: {
+        paddingHorizontal: compact ? 10 : 12,
+        paddingVertical: 8,
+        gap: 2,
+      },
+      reviewBody: { color: theme.colors.foregroundMuted, fontSize: 13, lineHeight: 19 },
+      chevron: { paddingTop: 2 },
+      sectionTitle: {
+        color: theme.colors.foregroundMuted,
+        fontSize: 11,
+        fontWeight: "600" as const,
+        textTransform: "uppercase" as const,
+        letterSpacing: 0.5,
+        paddingHorizontal: pad,
+        paddingTop: 14,
+        paddingBottom: 4,
+      },
+      entry: { paddingHorizontal: pad, paddingVertical: 8, gap: 2 },
+      entryHead: { flexDirection: "row" as const, alignItems: "flex-start" as const, gap: 6 },
+      entryHeadBody: { flex: 1, gap: 2 },
+      entryTitle: {
+        color: theme.colors.foreground,
+        fontSize: 13,
+        lineHeight: 18,
+        fontWeight: "500" as const,
+      },
+      meta: { color: theme.colors.foregroundMuted, fontSize: 12, lineHeight: 17 },
+      expanded: { paddingLeft: 20, paddingTop: 4, gap: 6 },
+      actions: { flexDirection: "row" as const, flexWrap: "wrap" as const, gap: 6, marginTop: 4 },
+      button: {
+        flexDirection: "row" as const,
+        alignItems: "center" as const,
+        gap: 4,
+        paddingHorizontal: compact ? 10 : 8,
+        paddingVertical: compact ? 7 : 4,
+        borderRadius: 6,
+        borderWidth: 1,
+        borderColor: theme.colors.border,
+        backgroundColor: theme.colors.surface1,
+      },
+      buttonText: { color: theme.colors.foreground, fontSize: 12 },
+      dangerText: { color: theme.colors.statusDanger, fontSize: 12 },
+      input: {
+        color: theme.colors.foreground,
+        fontSize: 13,
+        borderWidth: 1,
+        borderColor: theme.colors.border,
+        borderRadius: 6,
+        paddingHorizontal: 8,
+        paddingVertical: compact ? 8 : 6,
+        backgroundColor: theme.colors.surface1,
+      },
+      search: { flexDirection: "row" as const, gap: 8, padding: pad },
+      error: { color: theme.colors.statusDanger, fontSize: 13, padding: pad },
+      notice: { color: theme.colors.foregroundMuted, fontSize: 12, padding: pad },
+      empty: { color: theme.colors.foregroundMuted, fontSize: 13, padding: pad },
+    }),
+    [theme, compact, pad],
+  );
 }
 
 type Styles = ReturnType<typeof useStyles>;
@@ -155,10 +158,7 @@ export function MemoryPanel({ theme, layout, workspaceId }: PluginWorkspacePanel
     const term = query.trim();
     if (results === null || !term) return;
     try {
-      const response = await call(snapshotRequest(
-        workspaceId,
-        memorySearchRequest(term),
-      ));
+      const response = await call(snapshotRequest(workspaceId, memorySearchRequest(term)));
       setResults(response.results ?? []);
       if (response.state === "unavailable") {
         setError(response.message ?? "Memory is unavailable.");
@@ -193,16 +193,14 @@ export function MemoryPanel({ theme, layout, workspaceId }: PluginWorkspacePanel
     },
   });
   const search = useMutation({
-    mutationFn: ({ term, scope }: { term: string; scope: string }) => call(snapshotRequest(
-      scope,
-      memorySearchRequest(term),
-    )),
+    mutationFn: ({ term, scope }: { term: string; scope: string }) =>
+      call(snapshotRequest(scope, memorySearchRequest(term))),
     onSuccess: (response: PiMemoryResponse, variables) => {
       if (variables.scope !== activeWorkspace.current) return;
-      setError(response.state === "unavailable"
-        ? response.message ?? "Memory is unavailable."
-        : null);
-      setResults(response.state === "ready" ? response.results ?? [] : null);
+      setError(
+        response.state === "unavailable" ? (response.message ?? "Memory is unavailable.") : null,
+      );
+      setResults(response.state === "ready" ? (response.results ?? []) : null);
     },
     onError: (cause, variables) => {
       if (variables.scope !== activeWorkspace.current) return;
@@ -217,16 +215,11 @@ export function MemoryPanel({ theme, layout, workspaceId }: PluginWorkspacePanel
   };
   const data = memoryQuery.data;
   const busy = action.isPending;
-  const mutate = (request: PiMemoryRequest) =>
-    action.mutate({ request, scope: workspaceId });
-  const forget = (entry: PiMemoryEntry) =>
-    mutate(memoryActionRequest("forget", entry));
-  const accept = (entry: PiMemoryEntry) =>
-    mutate(memoryActionRequest("accept", entry));
-  const reject = (entry: PiMemoryEntry) =>
-    mutate(memoryActionRequest("reject", entry));
-  const edit = (entry: PiMemoryEntry, value: string) =>
-    mutate(memoryEditRequest(entry, value));
+  const mutate = (request: PiMemoryRequest) => action.mutate({ request, scope: workspaceId });
+  const forget = (entry: PiMemoryEntry) => mutate(memoryActionRequest("forget", entry));
+  const accept = (entry: PiMemoryEntry) => mutate(memoryActionRequest("accept", entry));
+  const reject = (entry: PiMemoryEntry) => mutate(memoryActionRequest("reject", entry));
+  const edit = (entry: PiMemoryEntry, value: string) => mutate(memoryEditRequest(entry, value));
   const renderEntry = (entry: PiMemoryEntry) => (
     <MemoryRow
       key={`${entry.kind}:${entry.id}`}
@@ -243,7 +236,9 @@ export function MemoryPanel({ theme, layout, workspaceId }: PluginWorkspacePanel
     <View style={styles.screen}>
       <View style={styles.header}>
         <View style={styles.headerBody}>
-          <Text style={styles.headerTitle} numberOfLines={1}>Pi memory</Text>
+          <Text style={styles.headerTitle} numberOfLines={1}>
+            Pi memory
+          </Text>
           <Text style={styles.meta}>Pending changes, facts and lessons</Text>
         </View>
         <Pressable
@@ -269,7 +264,9 @@ export function MemoryPanel({ theme, layout, workspaceId }: PluginWorkspacePanel
           {error ? <Text style={styles.error}>{error}</Text> : null}
           {data.pending.length ? (
             <View style={styles.review}>
-              <Text style={styles.reviewTitle} accessibilityRole="header">Review</Text>
+              <Text style={styles.reviewTitle} accessibilityRole="header">
+                Review
+              </Text>
               {data.pending.map((entry) => (
                 <ChangeRow
                   key={`${entry.kind}:${entry.id}`}
@@ -317,7 +314,7 @@ export function MemoryPanel({ theme, layout, workspaceId }: PluginWorkspacePanel
               accessibilityState={{ disabled: !query.trim() || search.isPending }}
               disabled={!query.trim() || search.isPending}
               onPress={runSearch}
-              style={[styles.button, (!query.trim() || search.isPending) ? { opacity: 0.5 } : null]}
+              style={[styles.button, !query.trim() || search.isPending ? { opacity: 0.5 } : null]}
             >
               <Icon name="Search" size={12} color={theme.colors.foreground} />
               <Text style={styles.buttonText}>Search</Text>

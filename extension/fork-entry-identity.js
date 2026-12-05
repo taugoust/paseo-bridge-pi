@@ -19,13 +19,18 @@ export function resolveForkEntryId(branch, reference) {
 
   const callId = typeof reference.callId === "string" ? reference.callId : null;
   if (!callId) return null;
-  const results = matchingEntries(branch, (entry) =>
-    entry.message?.role === "toolResult" && entry.message.toolCallId === callId);
+  const results = matchingEntries(
+    branch,
+    (entry) => entry.message?.role === "toolResult" && entry.message.toolCallId === callId,
+  );
   if (results.length) return results.at(-1).id;
 
-  const calls = matchingEntries(branch, (entry) =>
-    entry.message?.role === "assistant"
-    && Array.isArray(entry.message.content)
-    && entry.message.content.some((block) => block?.type === "toolCall" && block.id === callId));
+  const calls = matchingEntries(
+    branch,
+    (entry) =>
+      entry.message?.role === "assistant" &&
+      Array.isArray(entry.message.content) &&
+      entry.message.content.some((block) => block?.type === "toolCall" && block.id === callId),
+  );
   return calls.at(-1)?.id ?? null;
 }

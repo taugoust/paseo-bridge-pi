@@ -14,7 +14,12 @@ export interface PaseoSocket {
 export function createPaseoWsConnection(
   ws: PaseoSocket,
   hello: Record<string, unknown>,
-  { timeoutMs = 5000, log = (_message: string) => {}, onSession = (_message: any) => {}, onFailure = (_error: Error) => {} } = {},
+  {
+    timeoutMs = 5000,
+    log = (_message: string) => {},
+    onSession = (_message: any) => {},
+    onFailure = (_error: Error) => {},
+  } = {},
 ) {
   let failure: Error | undefined;
   let admitted = false;
@@ -26,11 +31,14 @@ export function createPaseoWsConnection(
   });
   // Connections may close before their first request.
   void ready.catch(() => {});
-  const pending = new Map<string, {
-    resolve: (payload: any) => void;
-    reject: (error: Error) => void;
-    timer: ReturnType<typeof setTimeout>;
-  }>();
+  const pending = new Map<
+    string,
+    {
+      resolve: (payload: any) => void;
+      reject: (error: Error) => void;
+      timer: ReturnType<typeof setTimeout>;
+    }
+  >();
   const handshakeTimer = setTimeout(() => fail(new Error("Paseo hello timeout")), timeoutMs);
 
   function fail(error: Error) {
@@ -43,21 +51,36 @@ export function createPaseoWsConnection(
       request.reject(error);
     }
     pending.clear();
-    try { onFailure(error); } catch { /* Subscription cleanup cannot disrupt pending rejection. */ }
-    try { ws.close(); } catch { /* already closed */ }
+    try {
+      onFailure(error);
+    } catch {
+      /* Subscription cleanup cannot disrupt pending rejection. */
+    }
+    try {
+      ws.close();
+    } catch {
+      /* already closed */
+    }
   }
 
   ws.onopen = () => {
     if (failure) return;
-    try { ws.send(JSON.stringify(hello)); }
-    catch (error) { fail(error instanceof Error ? error : new Error(String(error))); }
+    try {
+      ws.send(JSON.stringify(hello));
+    } catch (error) {
+      fail(error instanceof Error ? error : new Error(String(error)));
+    }
   };
   ws.onerror = () => fail(new Error("Paseo connection error"));
   ws.onclose = () => fail(new Error("Paseo connection closed"));
   ws.onmessage = (event) => {
     if (failure) return;
     let msg: any;
-    try { msg = JSON.parse(String(event.data)); } catch { return; }
+    try {
+      msg = JSON.parse(String(event.data));
+    } catch {
+      return;
+    }
     if (msg?.type === "hello.rejected") {
       fail(new Error("Paseo hello rejected"));
       return;
@@ -71,7 +94,11 @@ export function createPaseoWsConnection(
       return;
     }
     if (!admitted) return;
-    try { onSession(msg.message); } catch (error) { log(`paseo subscription handler failed: ${String(error)}`); }
+    try {
+      onSession(msg.message);
+    } catch (error) {
+      log(`paseo subscription handler failed: ${String(error)}`);
+    }
     const request = pending.get(payload?.requestId);
     if (!request) return;
     pending.delete(payload.requestId);
@@ -104,6 +131,8 @@ export function createPaseoWsConnection(
       return requestWithId(requestId, build(requestId));
     },
     requestWithId,
-    close() { fail(new Error("Paseo connection closed")); },
+    close() {
+      fail(new Error("Paseo connection closed"));
+    },
   };
 }

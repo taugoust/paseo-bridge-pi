@@ -1,6 +1,7 @@
 # Native OpenAI account controls and usage behavior
 
 ## Status
+
 Superseded: account controls and usage now cover only the `openai-codex` provider. The built-in `openai` provider has no managed accounts.
 
 Phase 2 implementation is deployed and tested. Accounts controls are native header controls, not part of Activity. Visibility of the Accounts header button on the user's device remains unresolved and is not device-verified. Native Usage behavior is unchanged.
@@ -12,4 +13,5 @@ Account mutations require explicit native confirmation and use a separate capabi
 The native account popup displays account/auth controls. Numerical token/cache metrics remain in the separate Cache section; native Usage behavior is unchanged.
 
 ## Validation
+
 Bridge regression tests and typecheck passed. Compiled UI tests cover confirmation/cancel, double-confirm suppression, preflight close/reopen, busy/stale state, safe activation errors and uncertain-outcome reconciliation. Contract tests use the real core snapshot shape. The opt-in `compiled-account-runtime.test.mjs` joins the actual Pi SDK account service, compiled plugin backend and private transport using fake credentials and blocked networking; switching preserves model context and makes no model call. Installed UI/transport match local source and the plugin is running. Real account/login has not been performed. User-visible Accounts header-button availability on device remains unresolved; no device verification is claimed.

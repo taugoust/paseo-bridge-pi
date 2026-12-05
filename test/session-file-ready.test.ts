@@ -5,7 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { waitForSessionFile } from "../extension/session-file-ready.ts";
 
-const tick = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+const tick = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 test("waits for the first session write and imports once after a long delay", async () => {
   const dir = await mkdtemp(join(tmpdir(), "session-file-ready-"));
@@ -15,7 +15,7 @@ test("waits for the first session write and imports once after a long delay", as
   let imports = 0;
   try {
     await writeFile(file, "");
-    const pending = waitForSessionFile(file, controller.signal).then(ready => {
+    const pending = waitForSessionFile(file, controller.signal).then((ready) => {
       if (ready && attempted.has(file)) imports += 1;
     });
     await tick(2200);
@@ -38,7 +38,7 @@ test("cancels the pending file wait on shutdown or session change", async () => 
   let imports = 0;
   try {
     const pending = waitForSessionFile(file, controller.signal);
-    const completion = pending.then(ready => {
+    const completion = pending.then((ready) => {
       if (ready) imports += 1;
     });
     controller.abort();

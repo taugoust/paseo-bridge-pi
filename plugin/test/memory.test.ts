@@ -51,14 +51,18 @@ test("lists pending candidates and accepted facts and lessons from MemoryStore",
     { workspaceId: "workspace", request: { kind: "list" } } as any,
     context,
   );
-  assert.deepEqual(result.pending.map((entry: any) => entry.id), [
-    "fact:pref.editor",
-    `lesson:${pendingLesson.id}`,
-  ]);
-  assert.deepEqual(result.facts.map((entry: any) => entry.id), ["fact:pref.language"]);
-  assert.deepEqual(result.lessons.map((entry: any) => entry.id), [
-    `lesson:${acceptedLesson.id}`,
-  ]);
+  assert.deepEqual(
+    result.pending.map((entry: any) => entry.id),
+    ["fact:pref.editor", `lesson:${pendingLesson.id}`],
+  );
+  assert.deepEqual(
+    result.facts.map((entry: any) => entry.id),
+    ["fact:pref.language"],
+  );
+  assert.deepEqual(
+    result.lessons.map((entry: any) => entry.id),
+    [`lesson:${acceptedLesson.id}`],
+  );
   assert.equal(result.facts[0].body, "TypeScript");
   assert.equal(result.lessons[0].title, "Keep database files local");
 });
@@ -80,10 +84,10 @@ test("search uses accepted-only MemoryStore search for facts and lessons", async
     { workspaceId: "workspace", request: { kind: "search", query: "database" } } as any,
     context,
   );
-  assert.deepEqual(result.results.map((entry: any) => entry.id), [
-    "fact:accepted.database",
-    `lesson:${accepted.id}`,
-  ]);
+  assert.deepEqual(
+    result.results.map((entry: any) => entry.id),
+    ["fact:accepted.database", `lesson:${accepted.id}`],
+  );
 });
 
 test("accept and reject pass the exact displayed body to the store CAS", async (t) => {
@@ -98,27 +102,47 @@ test("accept and reject pass the exact displayed body to the store CAS", async (
   store.editSemantic("pref.editor", "vim");
   store.editLesson(lesson.id, "Keep database updates local");
 
-  await assert.rejects(api({
-    workspaceId: "workspace",
-    request: { kind: "reject", id: "fact:pref.editor", expected: "helix" },
-  } as any, context));
-  const accepted = await api({
-    workspaceId: "workspace",
-    request: { kind: "accept", id: "fact:pref.editor", expected: "vim" },
-  } as any, context);
+  await assert.rejects(
+    api(
+      {
+        workspaceId: "workspace",
+        request: { kind: "reject", id: "fact:pref.editor", expected: "helix" },
+      } as any,
+      context,
+    ),
+  );
+  const accepted = await api(
+    {
+      workspaceId: "workspace",
+      request: { kind: "accept", id: "fact:pref.editor", expected: "vim" },
+    } as any,
+    context,
+  );
   assert.equal(accepted.facts[0].body, "vim");
-  await assert.rejects(api({
-    workspaceId: "workspace",
-    request: {
-      kind: "reject", id: `lesson:${lesson.id}`, expected: "Keep database files local",
-    },
-  } as any, context));
-  await api({
-    workspaceId: "workspace",
-    request: {
-      kind: "reject", id: `lesson:${lesson.id}`, expected: "Keep database updates local",
-    },
-  } as any, context);
+  await assert.rejects(
+    api(
+      {
+        workspaceId: "workspace",
+        request: {
+          kind: "reject",
+          id: `lesson:${lesson.id}`,
+          expected: "Keep database files local",
+        },
+      } as any,
+      context,
+    ),
+  );
+  await api(
+    {
+      workspaceId: "workspace",
+      request: {
+        kind: "reject",
+        id: `lesson:${lesson.id}`,
+        expected: "Keep database updates local",
+      },
+    } as any,
+    context,
+  );
   assert.equal(store.listLessons("rejected").length, 1);
 });
 
@@ -134,7 +158,10 @@ test("edit changes only the text that was shown and marks it accepted", async (t
   store.setLessonStatus(lesson.id!, "accepted", "Old lesson");
   const api = handlers(store, path);
   const edit = (id: string, expected: string, value: string) =>
-    api({ workspaceId: "workspace", request: { kind: "edit", id, expected, value } } as any, context);
+    api(
+      { workspaceId: "workspace", request: { kind: "edit", id, expected, value } } as any,
+      context,
+    );
 
   await assert.rejects(edit("fact:accepted.fact", "stale text", "new text"));
   assert.equal(store.getSemantic("accepted.fact")?.value, "old accepted fact");
@@ -167,25 +194,67 @@ test("forget removes accepted entries but preserves pending and rejected entries
   store.setLessonStatus(rejectedLesson.id!, "rejected", "Keep this rejected lesson");
   const api = handlers(store, path);
 
-  await assert.rejects(api({ workspaceId: "workspace", request: {
-    kind: "forget", id: "fact:accepted.fact", expected: "stale displayed fact",
-  } } as any, context));
-  await assert.rejects(api({ workspaceId: "workspace", request: {
-    kind: "forget", id: `lesson:${acceptedLesson.id}`,
-    expected: "stale displayed lesson",
-  } } as any, context));
+  await assert.rejects(
+    api(
+      {
+        workspaceId: "workspace",
+        request: {
+          kind: "forget",
+          id: "fact:accepted.fact",
+          expected: "stale displayed fact",
+        },
+      } as any,
+      context,
+    ),
+  );
+  await assert.rejects(
+    api(
+      {
+        workspaceId: "workspace",
+        request: {
+          kind: "forget",
+          id: `lesson:${acceptedLesson.id}`,
+          expected: "stale displayed lesson",
+        },
+      } as any,
+      context,
+    ),
+  );
   assert.equal(store.getSemantic("accepted.fact")?.status, "accepted");
   assert.equal(store.listLessons("accepted")[0].id, acceptedLesson.id);
-  await api({ workspaceId: "workspace", request: {
-    kind: "forget", id: "fact:accepted.fact", expected: "forget this accepted fact",
-  } } as any, context);
-  await api({ workspaceId: "workspace", request: {
-    kind: "forget", id: `lesson:${acceptedLesson.id}`,
-    expected: "Forget this accepted lesson",
-  } } as any, context);
+  await api(
+    {
+      workspaceId: "workspace",
+      request: {
+        kind: "forget",
+        id: "fact:accepted.fact",
+        expected: "forget this accepted fact",
+      },
+    } as any,
+    context,
+  );
+  await api(
+    {
+      workspaceId: "workspace",
+      request: {
+        kind: "forget",
+        id: `lesson:${acceptedLesson.id}`,
+        expected: "Forget this accepted lesson",
+      },
+    } as any,
+    context,
+  );
   const listed = await api({ workspaceId: "workspace", request: { kind: "list" } } as any, context);
-  const searched = await api({ workspaceId: "workspace", request: {
-    kind: "search", query: "forget this" } } as any, context);
+  const searched = await api(
+    {
+      workspaceId: "workspace",
+      request: {
+        kind: "search",
+        query: "forget this",
+      },
+    } as any,
+    context,
+  );
   assert.equal(listed.facts.length, 0);
   assert.equal(listed.lessons.length, 0);
   assert.equal(searched.results.length, 0);
@@ -194,10 +263,15 @@ test("forget removes accepted entries but preserves pending and rejected entries
   assert.equal(store.listLessons("pending")[0].id, pendingLesson.id);
   assert.equal(store.listLessons("rejected")[0].id, rejectedLesson.id);
   for (const id of ["fact:pending.fact", "fact:rejected.fact", "fact:missing"]) {
-    await assert.rejects(api({
-      workspaceId: "workspace",
-      request: { kind: "forget", id, expected: "unchanged body" },
-    } as any, context));
+    await assert.rejects(
+      api(
+        {
+          workspaceId: "workspace",
+          request: { kind: "forget", id, expected: "unchanged body" },
+        } as any,
+        context,
+      ),
+    );
   }
 });
 
@@ -209,9 +283,13 @@ test("unconfigured non-Nix installs receive a safe store-source setup message", 
   delete process.env.PASEO_PI_MEMORY_STORE_MODULE;
   process.env.PASEO_PI_MEMORY_DB_PATH = database;
   try {
-    const result = await createMemoryHandlers()({
-      workspaceId: "workspace", request: { kind: "list" },
-    } as any, context);
+    const result = await createMemoryHandlers()(
+      {
+        workspaceId: "workspace",
+        request: { kind: "list" },
+      } as any,
+      context,
+    );
     assert.equal(result.state, "unavailable");
     assert.match(result.message, /Configure PASEO_PI_MEMORY_STORE_MODULE/);
     await assert.rejects(stat(database), { code: "ENOENT" });
@@ -232,9 +310,15 @@ test("missing workspaces are rejected before the memory database is opened", asy
   const missing = {
     paseo: { workspaces: { ref: () => ({ refresh: async () => null }) } },
   } as any;
-  await assert.rejects(api({
-    workspaceId: "missing", request: { kind: "list" },
-  } as any, missing));
+  await assert.rejects(
+    api(
+      {
+        workspaceId: "missing",
+        request: { kind: "list" },
+      } as any,
+      missing,
+    ),
+  );
   assert.equal(opens, 0);
 });
 
@@ -243,18 +327,27 @@ test("two open store handles safely share WAL and stale review permits one mutat
   const path = join(root, "memory.db");
   const first = new upstream.MemoryStore(path);
   const second = new upstream.MemoryStore(path);
-  t.after(() => { first.close(); second.close(); });
+  t.after(() => {
+    first.close();
+    second.close();
+  });
   first.addSemantic("shared.key", "the original");
   const api = handlers(second, path);
   const reviews = await Promise.allSettled([
-    api({
-      workspaceId: "workspace",
-      request: { kind: "accept", id: "fact:shared.key", expected: "the original" },
-    } as any, context),
-    api({
-      workspaceId: "workspace",
-      request: { kind: "reject", id: "fact:shared.key", expected: "the original" },
-    } as any, context),
+    api(
+      {
+        workspaceId: "workspace",
+        request: { kind: "accept", id: "fact:shared.key", expected: "the original" },
+      } as any,
+      context,
+    ),
+    api(
+      {
+        workspaceId: "workspace",
+        request: { kind: "reject", id: "fact:shared.key", expected: "the original" },
+      } as any,
+      context,
+    ),
   ]);
   assert.equal(reviews.filter((result) => result.status === "fulfilled").length, 1);
   assert.equal(reviews.filter((result) => result.status === "rejected").length, 1);
@@ -325,12 +418,20 @@ test("list and search preserve the actual newer-schema compatibility error", asy
   process.env.PASEO_PI_MEMORY_DB_PATH = path;
   try {
     const api = createMemoryHandlers();
-    const listed = await api({
-      workspaceId: "workspace", request: { kind: "list" },
-    } as any, context);
-    const searched = await api({
-      workspaceId: "workspace", request: { kind: "search", query: "safe" },
-    } as any, context);
+    const listed = await api(
+      {
+        workspaceId: "workspace",
+        request: { kind: "list" },
+      } as any,
+      context,
+    );
+    const searched = await api(
+      {
+        workspaceId: "workspace",
+        request: { kind: "search", query: "safe" },
+      } as any,
+      context,
+    );
     for (const result of [listed, searched]) {
       assert.equal(result.state, "unavailable");
       assert.match(result.message, /Database schema 2 is newer than supported schema 1/);
@@ -349,16 +450,19 @@ test("local filesystem preflight runs before bridge privacy changes", async (t) 
   db.close();
   await chmod(path, 0o644);
   const fixture = join(root, "reject-network.mjs");
-  await writeFile(fixture, [
-    "export function preflightSchemaCompatibility() {\n" +
-      "  throw new Error('network filesystem refused');\n" +
+  await writeFile(
+    fixture,
+    [
+      "export function preflightSchemaCompatibility() {\n" +
+        "  throw new Error('network filesystem refused');\n" +
+        "}",
+      "export class MemoryStore {",
+      "  forgetAcceptedSemantic() {}",
+      "  forgetAcceptedLesson() {}",
+      "  constructor() { throw new Error('store should not open'); }",
       "}",
-    "export class MemoryStore {",
-    "  forgetAcceptedSemantic() {}",
-    "  forgetAcceptedLesson() {}",
-    "  constructor() { throw new Error('store should not open'); }",
-    "}",
-  ].join("\n"));
+    ].join("\n"),
+  );
   await assert.rejects(openMemoryStore(path, fixture), /network filesystem refused/);
   assert.equal((await stat(path)).mode & 0o777, 0o644);
 });

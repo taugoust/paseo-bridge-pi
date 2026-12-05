@@ -26,7 +26,10 @@ export const getNativeSpinnerStep = getSpinnerStep;
 export const getNativeSpinnerOpacity = getSpinnerDotOpacity;
 
 export function isNativeScrollViewNearBottom(input: {
-  offsetY: number; contentHeight: number; viewportHeight: number; threshold: number;
+  offsetY: number;
+  contentHeight: number;
+  viewportHeight: number;
+  threshold: number;
 }): boolean {
   return Math.max(0, input.contentHeight - input.viewportHeight - input.offsetY) <= input.threshold;
 }

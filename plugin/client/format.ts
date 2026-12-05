@@ -36,17 +36,9 @@ export function formatWhen(iso: string, now: number = Date.now()): string {
 export function daysSince(date: string, now: number = Date.now()): number | null {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
   if (!match) return null;
-  const then = new Date(
-    Number(match[1]),
-    Number(match[2]) - 1,
-    Number(match[3]),
-  ).getTime();
+  const then = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3])).getTime();
   const today = new Date(now);
-  const todayStart = new Date(
-    today.getFullYear(),
-    today.getMonth(),
-    today.getDate(),
-  ).getTime();
+  const todayStart = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
   return Math.max(0, Math.round((todayStart - then) / DAY_MS));
 }
 

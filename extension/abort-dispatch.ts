@@ -29,7 +29,8 @@ export async function abortAndWaitForIdle(
   context: AbortContext | null | undefined,
   options: AbortWaitOptions = {},
 ): Promise<void> {
-  if (!context) throw new Error("Pi session context is unavailable; cancellation was not dispatched");
+  if (!context)
+    throw new Error("Pi session context is unavailable; cancellation was not dispatched");
 
   const signal = options.signal;
   const requireLive = () => {

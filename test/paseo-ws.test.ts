@@ -9,12 +9,27 @@ class Socket implements PaseoSocket {
   onmessage: PaseoSocket["onmessage"] = null;
   sent: any[] = [];
   closed = false;
-  send(data: string) { this.sent.push(JSON.parse(data)); }
-  close() { this.closed = true; this.onclose?.({}); }
-  message(message: unknown) { this.onmessage?.({ data: JSON.stringify(message) }); }
-  ack() { this.message({ type: "session", message: { type: "status", payload: { status: "server_info" } } }); }
+  send(data: string) {
+    this.sent.push(JSON.parse(data));
+  }
+  close() {
+    this.closed = true;
+    this.onclose?.({});
+  }
+  message(message: unknown) {
+    this.onmessage?.({ data: JSON.stringify(message) });
+  }
+  ack() {
+    this.message({
+      type: "session",
+      message: { type: "status", payload: { status: "server_info" } },
+    });
+  }
   response(requestId: string, extra = {}) {
-    this.message({ type: "session", message: { type: "response", payload: { requestId, ...extra } } });
+    this.message({
+      type: "session",
+      message: { type: "response", payload: { requestId, ...extra } },
+    });
   }
 }
 const hello = { type: "hello", clientId: "test", protocolVersion: 1 };
@@ -25,18 +40,38 @@ function fixture(timeoutMs = 1000) {
 }
 
 test("admitted subscription events preserve RPC correlation and close notification is one-shot", async () => {
-  const socket = new Socket(), events: any[] = [], failures: Error[] = [];
-  const conn = createPaseoWsConnection(socket, hello, { onSession: message => events.push(message), onFailure: error => failures.push(error) });
-  socket.message({ type: "session", message: { type: "agent_update", payload: { kind: "upsert" } } });
+  const socket = new Socket(),
+    events: any[] = [],
+    failures: Error[] = [];
+  const conn = createPaseoWsConnection(socket, hello, {
+    onSession: (message) => events.push(message),
+    onFailure: (error) => failures.push(error),
+  });
+  socket.message({
+    type: "session",
+    message: { type: "agent_update", payload: { kind: "upsert" } },
+  });
   assert.equal(events.length, 0);
-  socket.onopen?.(); socket.ack();
-  const pending = conn.requestWithId("subscribed", { type: "fetch_agents_request", requestId: "subscribed", subscribe: {} });
+  socket.onopen?.();
+  socket.ack();
+  const pending = conn.requestWithId("subscribed", {
+    type: "fetch_agents_request",
+    requestId: "subscribed",
+    subscribe: {},
+  });
   await tick();
-  socket.message({ type: "session", message: { type: "agent_update", payload: { kind: "upsert", agent: { id: "exact-child", title: "Human Name" } } } });
+  socket.message({
+    type: "session",
+    message: {
+      type: "agent_update",
+      payload: { kind: "upsert", agent: { id: "exact-child", title: "Human Name" } },
+    },
+  });
   socket.response("subscribed", { accepted: true });
   assert.equal((await pending).accepted, true);
   assert.equal(events[0].payload.agent.id, "exact-child");
-  conn.close(); conn.close();
+  conn.close();
+  conn.close();
   assert.equal(failures.length, 1);
 });
 
@@ -63,9 +98,13 @@ test("session requests wait for actual server_info admission, not socket open", 
 
 test("correlates concurrent replies out of order, ignores unrelated frames", async () => {
   const { socket, conn } = fixture();
-  socket.onopen?.(); socket.ack();
+  socket.onopen?.();
+  socket.ack();
   let generatedId = "";
-  const first = conn.request((requestId) => { generatedId = requestId; return { type: "first", requestId }; });
+  const first = conn.request((requestId) => {
+    generatedId = requestId;
+    return { type: "first", requestId };
+  });
   const second = conn.requestWithId("second", { type: "second", requestId: "second" });
   await tick();
   socket.response("unrelated");
@@ -88,11 +127,13 @@ test("hello timeout rejects waiting requests and closes without sending a sessio
 
 test("request timeout removes correlation and later requests still work", async () => {
   const { socket, conn } = fixture(10);
-  socket.onopen?.(); socket.ack();
+  socket.onopen?.();
+  socket.ack();
   await assert.rejects(conn.requestWithId("one", {}), /request timeout/);
   socket.response("one");
   const next = conn.requestWithId("two", {});
-  await tick(); socket.response("two");
+  await tick();
+  socket.response("two");
   assert.equal((await next).requestId, "two");
   conn.close();
 });
@@ -120,11 +161,14 @@ for (const stage of ["before", "after"] as const) {
 
 test("synchronous send failure rejects every pending request", async () => {
   const { socket, conn } = fixture();
-  socket.onopen?.(); socket.ack();
+  socket.onopen?.();
+  socket.ack();
   const first = conn.requestWithId("one", {});
   const failedFirst = assert.rejects(first, /send failed/);
   await tick();
-  socket.send = () => { throw new Error("send failed"); };
+  socket.send = () => {
+    throw new Error("send failed");
+  };
   await assert.rejects(conn.requestWithId("two", {}), /send failed/);
   await failedFirst;
   assert.equal(socket.closed, true);

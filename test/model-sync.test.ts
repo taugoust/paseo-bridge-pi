@@ -8,9 +8,14 @@ function fixture() {
   // Execute the pinned Pi's real setModel and setThinkingLevel without auth,
   // network, resource discovery, or persistent user settings.
   const session = Object.assign(Object.create(AgentSession.prototype), {
-    agent: { state: { model: { provider: "openai-codex", id: "gpt-6-luna" }, thinkingLevel: "high" } },
+    agent: {
+      state: { model: { provider: "openai-codex", id: "gpt-6-luna" }, thinkingLevel: "high" },
+    },
     _modelRuntime: { checkAuth: async () => true },
-    settingsManager: { getModelThinkingLevel: () => undefined, getDefaultThinkingLevel: () => "low" },
+    settingsManager: {
+      getModelThinkingLevel: () => undefined,
+      getDefaultThinkingLevel: () => "low",
+    },
     sessionManager: {
       appendModelChange: (...args: unknown[]) => changes.push(["model", ...args]),
       appendThinkingLevelChange: (level: string) => changes.push(["thinking", level]),
@@ -21,7 +26,11 @@ function fixture() {
     _emitModelSelect: async () => {},
   });
   let calls = 0;
-  const apply = async (model: any) => { calls++; await session.setModel(model); return true; };
+  const apply = async (model: any) => {
+    calls++;
+    await session.setModel(model);
+    return true;
+  };
   return { session, changes, apply, calls: () => calls };
 }
 
@@ -44,18 +53,29 @@ test("same-model import/reattach echo preserves explicit thinking with real Pi s
 });
 
 test("different model or provider preserves Pi's intentional switch semantics", async () => {
-  for (const model of [{ provider: "openai-codex", id: "gpt-6-astra" }, { provider: "other", id: "gpt-6-luna" }]) {
+  for (const model of [
+    { provider: "openai-codex", id: "gpt-6-astra" },
+    { provider: "other", id: "gpt-6-luna" },
+  ]) {
     const f = fixture();
     assert.equal(await applyRemoteModel(f.session.model, model, f.apply), true);
     assert.equal(f.calls(), 1);
     assert.deepEqual(f.session.model, model);
     assert.equal(f.session.thinkingLevel, "low");
-    assert.deepEqual(f.changes, [["model", model.provider, model.id], ["thinking", "low"]]);
+    assert.deepEqual(f.changes, [
+      ["model", model.provider, model.id],
+      ["thinking", "low"],
+    ]);
   }
 });
 
 test("unknown current model still applies; setter failures propagate", async () => {
   const model = { provider: "p", id: "m" };
   assert.equal(await applyRemoteModel(undefined, model, async () => false), false);
-  await assert.rejects(applyRemoteModel(undefined, model, async () => { throw new Error("auth"); }), /auth/);
+  await assert.rejects(
+    applyRemoteModel(undefined, model, async () => {
+      throw new Error("auth");
+    }),
+    /auth/,
+  );
 });

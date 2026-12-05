@@ -1,9 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {
-  dispatchPaseoPrompt,
-  PromptAdmissionError,
-} from "../extension/prompt-dispatch.ts";
+import { dispatchPaseoPrompt, PromptAdmissionError } from "../extension/prompt-dispatch.ts";
 import {
   promptRecoveryMessage,
   reportRejectedPrompt,
@@ -47,8 +44,10 @@ function fixture() {
     sessionEpoch,
     controller: new AbortController(),
   };
-  const isCurrent = () => context.sessionId === lease.sessionId &&
-    sessionEpoch === lease.sessionEpoch && currentCapability === lease.capability;
+  const isCurrent = () =>
+    context.sessionId === lease.sessionId &&
+    sessionEpoch === lease.sessionEpoch &&
+    currentCapability === lease.capability;
   return {
     lease,
     isCurrent,
@@ -74,8 +73,8 @@ test("async admission rejection after session switch never retains into either s
     submitUserMessage: () => admission.promise,
   };
   let response: string | undefined;
-  const pending = dispatchPaseoPrompt(pi, "original text", "original text", false)
-    .catch(error => {
+  const pending = dispatchPaseoPrompt(pi, "original text", "original text", false).catch(
+    (error) => {
       assert.ok(error instanceof PromptAdmissionError);
       return reportRejectedPrompt({
         reason: safePromptError(error.cause ?? error),
@@ -84,9 +83,12 @@ test("async admission rejection after session switch never retains into either s
         payload: { text: "original text" },
         signal: state.lease.controller.signal,
         isCurrent: state.isCurrent,
-        sendFailure: message => { response = message; },
+        sendFailure: (message) => {
+          response = message;
+        },
       });
-    });
+    },
+  );
   state.setCurrentSession("replacement");
   admission.reject(new Error("request was aborted before admission"));
   assert.equal(await pending, true);
@@ -104,19 +106,20 @@ test("abort during admission rejection remains cancellation and skips retention"
     submitUserMessage: () => admission.promise,
   };
   let response: string | undefined;
-  const pending = dispatchPaseoPrompt(pi, "prompt", "prompt", false)
-    .catch(error => {
-      assert.ok(error instanceof PromptAdmissionError);
-      return reportRejectedPrompt({
-        reason: safePromptError(error.cause ?? error),
-        cancelledMessage: IDLE_PROMPT_CANCELLED,
-        capability: state.lease.capability,
-        payload: { text: "prompt" },
-        signal: state.lease.controller.signal,
-        isCurrent: state.isCurrent,
-        sendFailure: message => { response = message; },
-      });
+  const pending = dispatchPaseoPrompt(pi, "prompt", "prompt", false).catch((error) => {
+    assert.ok(error instanceof PromptAdmissionError);
+    return reportRejectedPrompt({
+      reason: safePromptError(error.cause ?? error),
+      cancelledMessage: IDLE_PROMPT_CANCELLED,
+      capability: state.lease.capability,
+      payload: { text: "prompt" },
+      signal: state.lease.controller.signal,
+      isCurrent: state.isCurrent,
+      sendFailure: (message) => {
+        response = message;
+      },
     });
+  });
   state.lease.controller.abort();
   admission.reject(new Error("request was aborted before admission"));
   assert.equal(await pending, true);
@@ -160,25 +163,33 @@ test("rejected admission reports a real failure, retains exact text, and never r
       return true;
     },
   };
-  const pending = dispatchPaseoPrompt(pi, "keep this exact text", "keep this exact text", false)
-    .catch(error => {
-      assert.ok(error instanceof PromptAdmissionError);
-      return reportRejectedPrompt({
-        reason: safePromptError(error.cause ?? error),
-        cancelledMessage: IDLE_PROMPT_CANCELLED,
-        capability,
-        payload: { text: "keep this exact text" },
-        signal: new AbortController().signal,
-        isCurrent: () => true,
-        sendFailure: message => { response = message; },
-      });
+  const pending = dispatchPaseoPrompt(
+    pi,
+    "keep this exact text",
+    "keep this exact text",
+    false,
+  ).catch((error) => {
+    assert.ok(error instanceof PromptAdmissionError);
+    return reportRejectedPrompt({
+      reason: safePromptError(error.cause ?? error),
+      cancelledMessage: IDLE_PROMPT_CANCELLED,
+      capability,
+      payload: { text: "keep this exact text" },
+      signal: new AbortController().signal,
+      isCurrent: () => true,
+      sendFailure: (message) => {
+        response = message;
+      },
     });
+  });
   assert.equal(await pending, true);
   assert.equal(calls, 1);
   assert.deepEqual(retained, [{ text: "keep this exact text" }]);
-  assert.equal(response,
+  assert.equal(
+    response,
     "Prompt not sent: request was interrupted before admission. " +
-    promptRecoveryMessage({ text: "keep this exact text" }, true));
+      promptRecoveryMessage({ text: "keep this exact text" }, true),
+  );
 });
 
 test("fresh event contexts in the same session keep admission lease current", async () => {

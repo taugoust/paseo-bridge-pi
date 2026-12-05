@@ -5,5 +5,15 @@ export function isActiveAgent(row: { status: string; reaped?: boolean }): boolea
 }
 
 export function isActiveWorkStatus(status: string): boolean {
-  return ["running", "pending", "starting", "launching", "waiting-input", "waiting-permission", "waiting", "blocked", "needs_input"].includes(status);
+  return [
+    "running",
+    "pending",
+    "starting",
+    "launching",
+    "waiting-input",
+    "waiting-permission",
+    "waiting",
+    "blocked",
+    "needs_input",
+  ].includes(status);
 }

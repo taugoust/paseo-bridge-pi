@@ -76,12 +76,15 @@ test("requests map onto the service", async () => {
   assert.deepEqual(providers, ["alpha", "zeta"]);
   assert.deepEqual(calls, [
     ["snapshot", { sessionId: "session" }],
-    ["set", {
-      expectedSessionId: "session",
-      expectedServiceEpoch: "epoch",
-      expectedRevision: 3,
-      selection,
-    }],
+    [
+      "set",
+      {
+        expectedSessionId: "session",
+        expectedServiceEpoch: "epoch",
+        expectedRevision: 3,
+        selection,
+      },
+    ],
   ]);
   await assert.rejects(runSubagentRouting(service as any, ctx, { operation: "other" } as any));
 });

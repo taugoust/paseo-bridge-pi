@@ -17,13 +17,20 @@ type PromptApi = {
   getCommands(): Array<{ name: string; source: string }>;
   events?: { emit(event: string, data: unknown): void };
   sendUserMessage(content: PromptContent, options?: PromptOptions): void | Promise<void>;
-  submitUserMessage?(content: PromptContent, options?: PromptOptions): Promise<{
+  submitUserMessage?(
+    content: PromptContent,
+    options?: PromptOptions,
+  ): Promise<{
     disposition: "handled" | "queued" | "started";
   }>;
-  dispatchExtensionCommand?(name: string, args?: string, options?: {
-    onNotify?: (message: string, type: NotificationType) => void;
-    allowDialogs?: boolean;
-  }): Promise<CommandResult>;
+  dispatchExtensionCommand?(
+    name: string,
+    args?: string,
+    options?: {
+      onNotify?: (message: string, type: NotificationType) => void;
+      allowDialogs?: boolean;
+    },
+  ): Promise<CommandResult>;
 };
 
 function commandParts(message: string): { name: string; args: string } | null {
@@ -36,8 +43,11 @@ function commandParts(message: string): { name: string; args: string } | null {
 
 export function isExtensionCommand(pi: PromptApi, message: string): boolean {
   const parts = commandParts(message);
-  return parts !== null && pi.getCommands().some(
-    command => command.source === "extension" && command.name === parts.name,
+  return (
+    parts !== null &&
+    pi
+      .getCommands()
+      .some((command) => command.source === "extension" && command.name === parts.name)
   );
 }
 
@@ -51,12 +61,19 @@ function commandOutcome<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T
     const cleanup = () => signal.removeEventListener("abort", aborted);
     const aborted = () => {
       cleanup();
-      reject(new Error(
-        "Command wait aborted; its work may still be running in the terminal.",
-      ));
+      reject(new Error("Command wait aborted; its work may still be running in the terminal."));
     };
     signal.addEventListener("abort", aborted, { once: true });
-    promise.then(value => { cleanup(); resolve(value); }, error => { cleanup(); reject(error); });
+    promise.then(
+      (value) => {
+        cleanup();
+        resolve(value);
+      },
+      (error) => {
+        cleanup();
+        reject(error);
+      },
+    );
     if (signal.aborted) aborted();
   });
 }
@@ -72,7 +89,7 @@ export async function dispatchPaseoPrompt(
   signal?: AbortSignal,
 ): Promise<{ agentInvoked?: boolean }> {
   if (isExtensionCommand(pi, message)) {
-    if (Array.isArray(content) && content.some(block => block.type === "image")) {
+    if (Array.isArray(content) && content.some((block) => block.type === "image")) {
       throw new Error(
         "Extension commands do not accept image attachments. Send images as an ordinary prompt.",
       );
@@ -80,27 +97,38 @@ export async function dispatchPaseoPrompt(
     if (typeof pi.dispatchExtensionCommand !== "function") {
       throw new Error(
         "This Pi runtime cannot report extension command outcomes. " +
-        "This command has no explicit remote route; use the terminal.",
+          "This command has no explicit remote route; use the terminal.",
       );
     }
     signal?.throwIfAborted();
     const parts = commandParts(message)!;
     let observing = true;
     try {
-      const result = await commandOutcome(pi.dispatchExtensionCommand(parts.name, parts.args, {
-        onNotify: (text, type) => { if (observing) onNotify(text, type); }, allowDialogs: false,
-      }), signal);
+      const result = await commandOutcome(
+        pi.dispatchExtensionCommand(parts.name, parts.args, {
+          onNotify: (text, type) => {
+            if (observing) onNotify(text, type);
+          },
+          allowDialogs: false,
+        }),
+        signal,
+      );
       if (result.status === "failed") throw new Error(result.error.message);
       if (result.status !== "completed") {
         throw new Error(`Extension command is no longer available: /${parts.name}`);
       }
       return { agentInvoked: false };
-    } finally { observing = false; }
+    } finally {
+      observing = false;
+    }
   }
 
-  const options: PromptOptions = delivery ? { deliverAs: delivery } : {
-    ...(streaming ? { deliverAs: "followUp" as const } : {}), expandPromptTemplates: true,
-  };
+  const options: PromptOptions = delivery
+    ? { deliverAs: delivery }
+    : {
+        ...(streaming ? { deliverAs: "followUp" as const } : {}),
+        expandPromptTemplates: true,
+      };
   if (typeof pi.submitUserMessage === "function") {
     let submission: Promise<{ disposition: "handled" | "queued" | "started" }>;
     try {

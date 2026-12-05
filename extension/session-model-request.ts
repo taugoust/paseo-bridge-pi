@@ -14,16 +14,29 @@ type RoutingApi = {
 };
 
 /** Use the owning session's request/account gate, including physical guard roles. */
-export async function completeWithSessionModel(ctx: Context, context: any, options?: any): Promise<any> {
-  const value = (globalThis as typeof globalThis & { __paeSessionRoutingV1?: RoutingApi }).__paeSessionRoutingV1;
+export async function completeWithSessionModel(
+  ctx: Context,
+  context: any,
+  options?: any,
+): Promise<any> {
+  const value = (globalThis as typeof globalThis & { __paeSessionRoutingV1?: RoutingApi })
+    .__paeSessionRoutingV1;
   let model = ctx.model;
   if (value !== undefined) {
-    if (value.protocol !== 1 || typeof value.prepareRequest !== "function" || typeof value.physicalModelReference !== "function" || typeof value.bindModelRequest !== "function") {
-      throw new Error("Session routing integration is incompatible; refusing provider/account fallback");
+    if (
+      value.protocol !== 1 ||
+      typeof value.prepareRequest !== "function" ||
+      typeof value.physicalModelReference !== "function" ||
+      typeof value.bindModelRequest !== "function"
+    ) {
+      throw new Error(
+        "Session routing integration is incompatible; refusing provider/account fallback",
+      );
     }
     const profile = await value.prepareRequest(ctx);
     const reference = value.physicalModelReference(ctx, profile);
-    if (!reference || typeof reference.provider !== "string" || typeof reference.id !== "string") throw new Error("Invalid physical session model reference");
+    if (!reference || typeof reference.provider !== "string" || typeof reference.id !== "string")
+      throw new Error("Invalid physical session model reference");
     model = ctx.modelRegistry.find(reference.provider, reference.id);
     if (!model) throw new Error(`Unavailable session model: ${reference.provider}/${reference.id}`);
     if (profile) model = value.bindModelRequest(model, profile);

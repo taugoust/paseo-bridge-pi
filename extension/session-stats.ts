@@ -1,7 +1,9 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 /** Match Pi's AgentSession.getSessionStats() using the public extension API. */
-export function buildSessionStats(ctx: Pick<ExtensionContext, "sessionManager" | "getContextUsage"> | null) {
+export function buildSessionStats(
+  ctx: Pick<ExtensionContext, "sessionManager" | "getContextUsage"> | null,
+) {
   const tokens = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 };
   let cost = 0;
   let userMessages = 0;
@@ -24,7 +26,8 @@ export function buildSessionStats(ctx: Pick<ExtensionContext, "sessionManager" |
       else if (message.role === "assistant") {
         assistantMessages++;
         toolCalls += Array.isArray(message.content)
-          ? message.content.filter((block) => block.type === "toolCall").length : 0;
+          ? message.content.filter((block) => block.type === "toolCall").length
+          : 0;
         usage = message.usage;
       } else if (message.role === "toolResult") {
         toolResults++;
@@ -44,8 +47,13 @@ export function buildSessionStats(ctx: Pick<ExtensionContext, "sessionManager" |
   return {
     sessionFile: ctx?.sessionManager.getSessionFile(),
     sessionId: ctx?.sessionManager.getSessionId(),
-    userMessages, assistantMessages, toolCalls, toolResults, totalMessages,
-    tokens, cost,
+    userMessages,
+    assistantMessages,
+    toolCalls,
+    toolResults,
+    totalMessages,
+    tokens,
+    cost,
     contextUsage: ctx?.getContextUsage(),
   };
 }

@@ -1,8 +1,8 @@
 type LinkKeyEvent = {
-	key: string;
-	repeat?: boolean;
-	preventDefault(): void;
-	stopPropagation(): void;
+  key: string;
+  repeat?: boolean;
+  preventDefault(): void;
+  stopPropagation(): void;
 };
 
 /**
@@ -11,12 +11,14 @@ type LinkKeyEvent = {
  * Use Pressable's public web onKeyDown hook; native hosts receive no web props.
  */
 export function worktreeLinkKeyboardProps(platform: string, disabled: boolean, open: () => void) {
-	return platform === "web" ? {
-		onKeyDown(event: LinkKeyEvent) {
-			if (disabled || event.key !== "Enter" || event.repeat) return;
-			event.preventDefault();
-			event.stopPropagation();
-			open();
-		},
-	} : {};
+  return platform === "web"
+    ? {
+        onKeyDown(event: LinkKeyEvent) {
+          if (disabled || event.key !== "Enter" || event.repeat) return;
+          event.preventDefault();
+          event.stopPropagation();
+          open();
+        },
+      }
+    : {};
 }

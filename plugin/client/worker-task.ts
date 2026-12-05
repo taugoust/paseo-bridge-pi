@@ -5,11 +5,13 @@
  * criteria are worth showing. Any other message, or one that doesn't parse, returns undefined
  * and is shown as is. */
 export function workerTask(text: string): { task: string; acceptance: string[] } | undefined {
-  const match = /^(?:Parent instructions:\n)?Task: ([\s\S]*?)\n\nAcceptance criteria: (\[.*\])\n/.exec(text);
+  const match =
+    /^(?:Parent instructions:\n)?Task: ([\s\S]*?)\n\nAcceptance criteria: (\[.*\])\n/.exec(text);
   if (!match) return undefined;
   try {
     const acceptance: unknown = JSON.parse(match[2]);
-    if (!Array.isArray(acceptance) || !acceptance.every(item => typeof item === "string")) return undefined;
+    if (!Array.isArray(acceptance) || !acceptance.every((item) => typeof item === "string"))
+      return undefined;
     return { task: match[1].trim(), acceptance };
   } catch {
     return undefined;

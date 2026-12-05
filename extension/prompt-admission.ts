@@ -51,8 +51,12 @@ export async function retainPromptIfCurrent(input: {
   isCurrent(): boolean;
 }): Promise<PromptRetentionResult> {
   if (input.signal.aborted || !input.isCurrent()) return "stale";
-  if (typeof input.capability !== "object" || input.capability === null ||
-    !("retainPrompt" in input.capability)) return "unavailable";
+  if (
+    typeof input.capability !== "object" ||
+    input.capability === null ||
+    !("retainPrompt" in input.capability)
+  )
+    return "unavailable";
   const retainPrompt = input.capability.retainPrompt;
   if (typeof retainPrompt !== "function") return "unavailable";
   try {
