@@ -58,7 +58,7 @@ pkgs.runCommand "paseo-bridge-pi-pure-helpers" { nativeBuildInputs = [ nodejs ];
   export BRIDGE_CHECK_RPC=${bridge.rpcPackage}/bin/pi-paseo
   node --experimental-strip-types --test --test-timeout=30000 \
     test/bridge-settings.test.ts test/abort-dispatch.test.ts \
-    test/canonical-name-sync.test.ts test/paseo-ws.test.ts \
+    test/canonical-name-sync.test.ts test/paseo-ws.test.ts test/harness-parent.test.ts \
     test/idle-preflight.test.ts test/packaging-check.test.mjs \
     test/compaction-command.test.ts test/remote-user-content.test.ts \
     test/session-projection.test.ts test/prompt-admission.test.ts \

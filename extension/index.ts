@@ -130,6 +130,7 @@ import {
 } from "./bridge-settings.js";
 import { waitForSessionFile } from "./session-file-ready.ts";
 import { turnEndFrame } from "./turn-end-frame.ts";
+import { harnessParentAgentId } from "./harness-parent.ts";
 
 type QuestionnaireUiMetadata = { v: 1; toolCallId: string; index: number; input: boolean };
 type RemoteUiSelectOptions = { signal?: AbortSignal; paseoQuestionnaire?: QuestionnaireUiMetadata };
@@ -2500,7 +2501,7 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
   });
 
   /** The Paseo agent of the session that launched this harness worker, if it has one. */
-  function harnessParentAgentId(): string | null {
+  function readHarnessParentAgentId(): string | null {
     const parentSessionId = process.env.PI_HARNESS_PARENT_SESSION_ID?.trim();
     if (!parentSessionId) return null;
     let files: string[];
@@ -2509,18 +2510,16 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
     } catch {
       return null;
     }
+    const records: unknown[] = [];
     for (const file of files) {
       if (!file.endsWith(".json")) continue;
       try {
-        const record = JSON.parse(fs.readFileSync(path.join(runtimeRegistryDir, file), "utf8"));
-        const sessionName = path.basename(String(record.sessionFile ?? ""));
-        const isParent = sessionName.includes(parentSessionId) && record.lifecycle === "active";
-        if (isParent && typeof record.agentId === "string") return record.agentId;
+        records.push(JSON.parse(fs.readFileSync(path.join(runtimeRegistryDir, file), "utf8")));
       } catch {
         // Skip records that are being rewritten.
       }
     }
-    return null;
+    return harnessParentAgentId(parentSessionId, records);
   }
 
   let labelledParentFor: string | null = null;
@@ -2528,7 +2527,7 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
   /** Shows a harness worker as a child of its parent chat in Paseo's subagent pill. */
   function labelHarnessParent(agentId: string): void {
     if (labelledParentFor === agentId) return;
-    const parentAgentId = harnessParentAgentId();
+    const parentAgentId = readHarnessParentAgentId();
     if (!parentAgentId || parentAgentId === agentId) return;
     const cli = resolvePaseoCli();
     if (!cli) return;
