@@ -475,7 +475,10 @@ function SubagentsPanel(props: PluginAgentPanelProps) {
   return <HarnessPanel {...props} kind="subagents" />;
 }
 type JobScope = { agentId: string; workspaceId: string; host: { id: string } };
-function useWorkSummary({ agentId, workspaceId, host }: JobScope) {
+function useWorkSummary(
+  { agentId, workspaceId, host }: JobScope,
+  options: { includeAgents?: boolean } = {},
+) {
   const statusCall = useRpc(harnessStatusRpc),
     jobsCall = useRpc(harnessJobsListRpc),
     agentsCall = useRpc(harnessSubagentsListRpc),
@@ -505,7 +508,7 @@ function useWorkSummary({ agentId, workspaceId, host }: JobScope) {
   });
   const agents = useQuery({
     queryKey: ["harness-list", "subagents", agentId, workspaceId, session, epoch, host.id],
-    enabled: ready,
+    enabled: ready && options.includeAgents !== false,
     queryFn: () =>
       readSubagents((cursor) =>
         agentsCall({
@@ -580,23 +583,14 @@ function MountedWorkIndicator(
     report(label: string): void;
   },
 ) {
-  const summary = useWorkSummary(props);
+  const summary = useWorkSummary(props, { includeAgents: false });
   const runningJobs = summary.jobs.runningCount + summary.foreground.runningCount;
-  const agents = summary.agents.runningCount,
-    jobs = runningJobs || summary.jobs.active + summary.foreground.active;
+  const jobs = runningJobs || summary.jobs.active + summary.foreground.active;
   // Retain waiting tasks in Work without advertising idle-only work as spinning.
   const count =
-    agents ||
-    runningJobs ||
-    Math.max(0, jobs - summary.jobs.waitingCount - summary.foreground.waitingCount);
-  const attention = agents
-    ? summary.agents.attention
-    : summary.jobs.attention || summary.foreground.attention;
-  const label = agents
-    ? `${agents} working`
-    : jobs
-      ? `${jobs} ${jobs === 1 ? "job" : "jobs"}`
-      : "Work";
+    runningJobs || Math.max(0, jobs - summary.jobs.waitingCount - summary.foreground.waitingCount);
+  const attention = summary.jobs.attention || summary.foreground.attention;
+  const label = jobs ? `${jobs} ${jobs === 1 ? "job" : "jobs"}` : "Work";
   useEffect(() => {
     props.report(label);
   }, [label, props.report]);

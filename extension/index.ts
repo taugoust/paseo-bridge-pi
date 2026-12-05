@@ -130,6 +130,7 @@ import {
 } from "./bridge-settings.js";
 import { waitForSessionFile } from "./session-file-ready.ts";
 import { turnEndFrame } from "./turn-end-frame.ts";
+import { harnessParentAgentId } from "./harness-parent.ts";
 
 type QuestionnaireUiMetadata = { v: 1; toolCallId: string; index: number; input: boolean };
 type RemoteUiSelectOptions = { signal?: AbortSignal; paseoQuestionnaire?: QuestionnaireUiMetadata };
@@ -2499,6 +2500,47 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
     canonicalNameSync?.changed();
   });
 
+  /** The Paseo agent of the session that launched this harness worker, if it has one. */
+  function readHarnessParentAgentId(): string | null {
+    const parentSessionId = process.env.PI_HARNESS_PARENT_SESSION_ID?.trim();
+    if (!parentSessionId) return null;
+    let files: string[];
+    try {
+      files = fs.readdirSync(runtimeRegistryDir);
+    } catch {
+      return null;
+    }
+    const records: unknown[] = [];
+    for (const file of files) {
+      if (!file.endsWith(".json")) continue;
+      try {
+        records.push(JSON.parse(fs.readFileSync(path.join(runtimeRegistryDir, file), "utf8")));
+      } catch {
+        // Skip records that are being rewritten.
+      }
+    }
+    return harnessParentAgentId(parentSessionId, records);
+  }
+
+  let labelledParentFor: string | null = null;
+
+  /** Shows a harness worker as a child of its parent chat in Paseo's subagent pill. */
+  function labelHarnessParent(agentId: string): void {
+    if (labelledParentFor === agentId) return;
+    const parentAgentId = readHarnessParentAgentId();
+    if (!parentAgentId || parentAgentId === agentId) return;
+    const cli = resolvePaseoCli();
+    if (!cli) return;
+    labelledParentFor = agentId;
+    const label = `paseo.parent-agent-id=${parentAgentId}`;
+    const hostArgs = process.env.PASEO_HOST ? ["--host", process.env.PASEO_HOST] : [];
+    const args = ["agent", "update", agentId, "--label", label, "--json", ...hostArgs];
+    runPaseoCli(cli, args, (code, output) => {
+      debugLog(`parent label for ${agentId} exited ${code}: ${output.slice(0, 200)}`);
+      if (code !== 0) labelledParentFor = null;
+    });
+  }
+
   function adoptAgent(agentId: string, reused: boolean): void {
     if (currentAgentId && currentAgentId !== agentId && transport) {
       removePermissionGateOperatorDescriptor(
@@ -2519,6 +2561,7 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
     publishHarnessReadOnlyDescriptor();
     tagAgentPane();
     if (currentSessionFile && latestCtx) writeRuntimeRecord(currentSessionFile, latestCtx.cwd);
+    labelHarnessParent(agentId);
     debugLog(`paseo agent id: ${agentId}${reused ? " (reused)" : ""}`);
     // Align Paseo's cached model/thinking with the TUI's live values. The
     // import-time descriptor scan can be stale or empty.

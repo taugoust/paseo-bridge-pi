@@ -438,10 +438,16 @@ test("compiled Work uses one workspace tab, source-scoped persistent UI, and UI-
     let indicator = ui.render(icon, iconProps);
     assert.equal(
       pillUpdates.at(-1).label,
-      "1 working",
-      "spinner counts only running agents, not four retained idle agents",
+      "Work",
+      "running agents do not change the Jobs-only Work pill",
     );
-    assert.ok(!nodes(indicator).some((n) => n.props?.accessibilityLabel === "Idle agents"));
+    assert.ok(!nodes(indicator).some((n) => n.type === "AnimatedView"), "agents never spin Work");
+    assert.equal(
+      queries.find((q) => q.queryKey[0] === "harness-list" && q.queryKey[1] === "subagents")
+        .enabled,
+      false,
+      "the Work pill does not poll agent inventories",
+    );
     workAgents[0].status = "completed";
     indicator = ui.render(icon, iconProps);
     assert.equal(pillUpdates.at(-1).label, "Work", "idle agents do not advertise execution");
@@ -451,7 +457,7 @@ test("compiled Work uses one workspace tab, source-scoped persistent UI, and UI-
       { id: "job-done", status: "completed" },
     ];
     indicator = ui.render(icon, iconProps);
-    assert.equal(pillUpdates.at(-1).label, "1 job", "running job outranks five idle subagents");
+    assert.equal(pillUpdates.at(-1).label, "1 job", "running jobs count independently of agents");
     workJobs.push({ jobId: "grandchild-indicator", status: "running", fromSubagent: true });
     ui.render(icon, iconProps);
     assert.equal(
@@ -467,7 +473,7 @@ test("compiled Work uses one workspace tab, source-scoped persistent UI, and UI-
     workAgents[0].status = "pending";
     workAgents[1].status = "starting";
     ui.render(icon, iconProps);
-    assert.equal(pillUpdates.at(-1).label, "2 working", "running subagents outrank running jobs");
+    assert.equal(pillUpdates.at(-1).label, "2 jobs", "running agents do not replace the job count");
     workAgents[0].status = "completed";
     workAgents[1].status = "completed";
     workJobs = [];
@@ -705,6 +711,12 @@ test("compiled Work uses one workspace tab, source-scoped persistent UI, and UI-
     workAgents = [];
     tree = render();
     assert.match(text(tree), /No agents running/, "an idle Agents section shows its empty state");
+    assert.ok(
+      queries.some(
+        (q) => q.queryKey[0] === "harness-list" && q.queryKey[1] === "subagents" && q.enabled,
+      ),
+      "the Agents tab still polls its own inventory",
+    );
     assert.equal(completedHeading(tree), undefined);
     workAgents = [
       ...Array.from({ length: 5 }, (_, i) => ({
