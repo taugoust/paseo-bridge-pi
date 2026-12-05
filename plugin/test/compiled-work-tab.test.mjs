@@ -738,69 +738,67 @@ test("compiled Work uses one workspace tab, source-scoped persistent UI, and UI-
     const completedRows = (tree) =>
       rows(tree).filter((n) => finishedLabel.test(n.props.accessibilityLabel));
     assert.equal(rows(tree).length, 5);
-    {
-      const originalRows = workAgents;
-      for (const status of ["pending", "starting", "launching"]) {
-        workAgents = [{ ...originalRows[0], status, runtimeId: null }];
+    await t.test(
+      "a launching agent shows Nothing yet and opens its conversation once started",
+      async () => {
+        const originalRows = workAgents;
+        for (const status of ["pending", "starting", "launching"]) {
+          workAgents = [{ ...originalRows[0], status, runtimeId: null }];
+          tree = render();
+          rows(tree)[0].props.onPress();
+          conversationError = true;
+          tree = render();
+          assert.match(text(tree), /Nothing yet/);
+          assert.doesNotMatch(text(tree), /unavailable|Worker transcript evidence/i);
+          assert.equal(queries.find((q) => q.queryKey[0] === "worker-conversation").enabled, false);
+          assert.equal(
+            nodes(tree).find((n) => n.props?.accessibilityLabel === "Open chat").props.disabled,
+            true,
+          );
+          const callsBefore = calls.length;
+          await ui.componentProps
+            .get("WorkOverview")
+            .openConversation(ui.componentProps.get("WorkerConversation").target);
+          assert.equal(calls.length, callsBefore);
+          assert.equal(first.screens.length, 0);
+          conversationError = false;
+          workAgents[0] = { ...workAgents[0], status: "running", runtimeId: "launched-runtime" };
+          tree = render();
+          assert.match(text(tree), /Worker transcript evidence/);
+          assert.doesNotMatch(text(tree), /Nothing yet/);
+          assert.equal(queries.find((q) => q.queryKey[0] === "worker-conversation").enabled, true);
+          assert.equal(
+            queries.find((q) => q.queryKey[0] === "worker-conversation").queryKey[9],
+            "launched-runtime",
+          );
+          tree = render();
+          workAgents[0] = { ...workAgents[0], attempt: 2, runtimeId: "replacement-runtime" };
+          tree = render();
+          assert.equal(
+            nodes(tree).filter((n) => n.props?.testID === "work-agent-conversation").length,
+            0,
+            "another attempt of the same task cannot take over the open view",
+          );
+          rows(tree)[0].props.onPress();
+          tree = render();
+          assert.equal(queries.find((q) => q.queryKey[0] === "worker-conversation").queryKey[8], 2);
+          rows(tree)[0].props.onPress();
+          tree = render();
+        }
+        workAgents = [{ ...originalRows[0], status: "running", runtimeId: null }];
         tree = render();
         rows(tree)[0].props.onPress();
         conversationError = true;
         tree = render();
-        assert.match(text(tree), /Nothing yet/);
-        assert.doesNotMatch(text(tree), /unavailable|Worker transcript evidence/i);
-        assert.equal(queries.find((q) => q.queryKey[0] === "worker-conversation").enabled, false);
-        assert.equal(
-          nodes(tree).find((n) => n.props?.accessibilityLabel === "Open chat").props.disabled,
-          true,
-        );
-        const callsBefore = calls.length;
-        await ui.componentProps
-          .get("WorkOverview")
-          .openConversation(ui.componentProps.get("WorkerConversation").target);
-        assert.equal(calls.length, callsBefore);
-        assert.equal(first.screens.length, 0);
-        conversationError = false;
-        workAgents[0] = { ...workAgents[0], runtimeId: "launched-runtime" };
-        tree = render();
-        assert.equal(queries.find((q) => q.queryKey[0] === "worker-conversation").enabled, true);
-        assert.equal(
-          nodes(tree).find((n) => n.props?.accessibilityLabel === "Open chat").props.disabled,
-          true,
-        );
-        await ui.componentProps
-          .get("WorkOverview")
-          .openConversation(ui.componentProps.get("WorkerConversation").target);
-        assert.equal(calls.length, callsBefore);
-        workAgents[0] = { ...workAgents[0], status: "running" };
-        tree = render();
-        assert.match(text(tree), /Worker transcript evidence/);
+        assert.match(text(tree), /Conversation unavailable/);
         assert.doesNotMatch(text(tree), /Nothing yet/);
         assert.equal(queries.find((q) => q.queryKey[0] === "worker-conversation").enabled, true);
-        assert.equal(
-          queries.find((q) => q.queryKey[0] === "worker-conversation").queryKey[9],
-          "launched-runtime",
-        );
+        rows(tree)[0].props.onPress();
+        conversationError = false;
+        workAgents = originalRows;
         tree = render();
-        workAgents[0] = { ...workAgents[0], runtimeId: "replacement-runtime" };
-        tree = render();
-        assert.equal(
-          nodes(tree).filter((n) => n.props?.testID === "work-agent-conversation").length,
-          0,
-        );
-      }
-      workAgents = [{ ...originalRows[0], status: "running", runtimeId: null }];
-      tree = render();
-      rows(tree)[0].props.onPress();
-      conversationError = true;
-      tree = render();
-      assert.match(text(tree), /Conversation unavailable/);
-      assert.doesNotMatch(text(tree), /Nothing yet/);
-      assert.equal(queries.find((q) => q.queryKey[0] === "worker-conversation").enabled, true);
-      rows(tree)[0].props.onPress();
-      conversationError = false;
-      workAgents = originalRows;
-      tree = render();
-    }
+      },
+    );
     {
       const originalRows = workAgents;
       const source = {
@@ -1886,11 +1884,7 @@ test("compiled Work uses one workspace tab, source-scoped persistent UI, and UI-
         /Worker transcript evidence/,
         `${status} transcript remains viewable`,
       );
-      assert.equal(
-        continuation().props.disabled,
-        ["pending", "starting", "launching"].includes(status),
-        status,
-      );
+      assert.equal(continuation().props.disabled, false, status);
     }
     for (const status of ["failed", "cancelled", "completed"]) {
       workAgents[0].status = status;

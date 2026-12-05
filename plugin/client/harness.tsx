@@ -105,6 +105,32 @@ import { nativeChildTitle, type ChildTitleRow } from "../shared/existing-child-i
 type ChildTitleResolver = (row: ChildTitleRow) => string;
 
 type Kind = "jobs" | "subagents";
+type Selection = {
+  id: string;
+  session: string;
+  epoch: string;
+  attemptIdentity?: string;
+  taskId?: string;
+  childId?: string;
+  attempt?: number;
+};
+
+function isLaunching(row: { status: string; runtimeId: string | null }): boolean {
+  return !row.runtimeId && ["pending", "starting", "launching"].includes(row.status);
+}
+
+function sameSelection(
+  selected: Selection | null,
+  row: Parameters<typeof attemptIdentity>[0],
+): boolean {
+  return (
+    !!selected &&
+    (selected.attemptIdentity === attemptIdentity(row) ||
+      (selected.taskId === row.taskId &&
+        selected.childId === row.childId &&
+        selected.attempt === row.attempt))
+  );
+}
 
 type Agent = {
   id: string;
@@ -897,13 +923,7 @@ function HarnessPanel({
   const tasksCall = useRpc(harnessSubagentsListRpc);
   const outputCall = useRpc(harnessJobsOutputRpc);
   const reportCall = useRpc(harnessSubagentReportRpc);
-  const [selected, select] = useState<{
-    id: string;
-    attemptIdentity?: string;
-    launching?: boolean;
-    session: string;
-    epoch: string;
-  } | null>(null);
+  const [selected, select] = useState<Selection | null>(null);
   const opening = useRef(false),
     mounted = useRef(true);
   const [openingId, setOpeningId] = useState<string>();
@@ -976,18 +996,11 @@ function HarnessPanel({
     ),
   );
   const latestAttempt = selected ? attemptGroups.get(selected.id)?.[0] : undefined;
-  const selectedIdentity = latestAttempt
-    ? attemptIdentity(
-        selected?.launching && latestAttempt.runtimeId
-          ? { ...latestAttempt, runtimeId: null }
-          : latestAttempt,
-      )
-    : undefined;
   const selectedId =
     selected &&
     selected.session === session &&
     selected.epoch === epoch &&
-    (kind !== "subagents" || (!!latestAttempt && selectedIdentity === selected.attemptIdentity)) &&
+    (kind !== "subagents" || (!!latestAttempt && sameSelection(selected, latestAttempt))) &&
     (kind === "subagents" ||
       viewMode === "all" ||
       list.data?.items.some(
@@ -998,10 +1011,6 @@ function HarnessPanel({
       ? selected.id
       : undefined;
   const selectedAttempt = selectedId ? attemptGroups.get(selectedId)?.[0] : undefined;
-  useEffect(() => {
-    if (selectedId && selected?.launching && selectedAttempt?.runtimeId)
-      select({ ...selected, attemptIdentity: attemptIdentity(selectedAttempt), launching: false });
-  }, [selectedId, selected, selectedAttempt]);
   const detailBound = selectedAttempt?.source
     ? {
         agentId: selectedAttempt.source.agentId,
@@ -1145,7 +1154,10 @@ function HarnessPanel({
   type WorkerRow = Extract<(typeof rows)[number], { childId: string }>;
   const selectedWorker =
     kind === "subagents" && openConversation
-      ? rows.find((row): row is WorkerRow => "childId" in row && taskGroupKey(row) === selectedId)
+      ? rows.find(
+          (row): row is WorkerRow =>
+            "childId" in row && taskGroupKey(row) === selectedId && sameSelection(selected, row),
+        )
       : undefined;
   const workerTitle = (row: ChildTitleRow) =>
     resolveChildTitle?.(row) ?? nativeChildTitle(row, () => undefined);
@@ -1161,7 +1173,7 @@ function HarnessPanel({
     attempt: row.attempt,
     runtimeId: row.runtimeId,
     title: workerTitle(row),
-    launching: ["pending", "starting", "launching"].includes(row.status),
+    launching: isLaunching(row),
   });
   const openWorker = (row: WorkerRow) => {
     if (!openConversation || opening.current) return;
@@ -1261,11 +1273,7 @@ function HarnessPanel({
           <NativeButton
             colors={theme.colors}
             label="Open chat"
-            disabled={
-              !!openingId ||
-              !selectedWorker.runtimeId ||
-              conversationTarget(selectedWorker).launching
-            }
+            disabled={!!openingId || isLaunching(selectedWorker)}
             onPress={() => openWorker(selectedWorker)}
             style={{ alignSelf: "flex-start", paddingVertical: 4, paddingHorizontal: 10 }}
           />
@@ -1485,11 +1493,13 @@ function HarnessPanel({
                                   session: session!,
                                   epoch: epoch!,
                                   ...("childId" in row
-                                    ? {
-                                        attemptIdentity: attemptIdentity(row),
-                                        launching:
-                                          !row.runtimeId && conversationTarget(row).launching,
-                                      }
+                                    ? isLaunching(row)
+                                      ? {
+                                          taskId: row.taskId,
+                                          childId: row.childId,
+                                          attempt: row.attempt,
+                                        }
+                                      : { attemptIdentity: attemptIdentity(row) }
                                     : {}),
                                 },
                           );
