@@ -119,6 +119,14 @@ function isLaunching(row: { status: string; runtimeId: string | null }): boolean
   return !row.runtimeId && ["pending", "starting", "launching"].includes(row.status);
 }
 
+/** A launching worker has no runtime yet, so it is selected by task, child and attempt. */
+function attemptSelection(
+  row: Parameters<typeof attemptIdentity>[0] & { status: string; runtimeId: string | null },
+): Partial<Selection> {
+  if (!isLaunching(row)) return { attemptIdentity: attemptIdentity(row) };
+  return { taskId: row.taskId, childId: row.childId, attempt: row.attempt };
+}
+
 function sameSelection(
   selected: Selection | null,
   row: Parameters<typeof attemptIdentity>[0],
@@ -1492,15 +1500,7 @@ function HarnessPanel({
                                   id,
                                   session: session!,
                                   epoch: epoch!,
-                                  ...("childId" in row
-                                    ? isLaunching(row)
-                                      ? {
-                                          taskId: row.taskId,
-                                          childId: row.childId,
-                                          attempt: row.attempt,
-                                        }
-                                      : { attemptIdentity: attemptIdentity(row) }
-                                    : {}),
+                                  ...("childId" in row ? attemptSelection(row) : {}),
                                 },
                           );
                       },
