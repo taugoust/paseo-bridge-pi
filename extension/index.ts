@@ -2995,7 +2995,7 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
     reloadRequested = true;
     reloadExecuting = true;
     const connection = transport;
-    notifyEvent("Reloading Pi runtime. The Pi process and background jobs will keep running.");
+    notifyEvent("Reloading runtime");
     try {
       await ctx.reload();
       return; // The old pi/ctx are invalid after reload.
