@@ -105,6 +105,40 @@ import { nativeChildTitle, type ChildTitleRow } from "../shared/existing-child-i
 type ChildTitleResolver = (row: ChildTitleRow) => string;
 
 type Kind = "jobs" | "subagents";
+type Selection = {
+  id: string;
+  session: string;
+  epoch: string;
+  attemptIdentity?: string;
+  taskId?: string;
+  childId?: string;
+  attempt?: number;
+};
+
+function isLaunching(row: { status: string; runtimeId: string | null }): boolean {
+  return !row.runtimeId && ["pending", "starting", "launching"].includes(row.status);
+}
+
+/** A launching worker has no runtime yet, so it is selected by task, child and attempt. */
+function attemptSelection(
+  row: Parameters<typeof attemptIdentity>[0] & { status: string; runtimeId: string | null },
+): Partial<Selection> {
+  if (!isLaunching(row)) return { attemptIdentity: attemptIdentity(row) };
+  return { taskId: row.taskId, childId: row.childId, attempt: row.attempt };
+}
+
+function sameSelection(
+  selected: Selection | null,
+  row: Parameters<typeof attemptIdentity>[0],
+): boolean {
+  return (
+    !!selected &&
+    (selected.attemptIdentity === attemptIdentity(row) ||
+      (selected.taskId === row.taskId &&
+        selected.childId === row.childId &&
+        selected.attempt === row.attempt))
+  );
+}
 
 type Agent = {
   id: string;
@@ -897,12 +931,7 @@ function HarnessPanel({
   const tasksCall = useRpc(harnessSubagentsListRpc);
   const outputCall = useRpc(harnessJobsOutputRpc);
   const reportCall = useRpc(harnessSubagentReportRpc);
-  const [selected, select] = useState<{
-    id: string;
-    attemptIdentity?: string;
-    session: string;
-    epoch: string;
-  } | null>(null);
+  const [selected, select] = useState<Selection | null>(null);
   const opening = useRef(false),
     mounted = useRef(true);
   const [openingId, setOpeningId] = useState<string>();
@@ -974,13 +1003,12 @@ function HarnessPanel({
       (row): row is Extract<typeof row, { childId: string }> => "childId" in row,
     ),
   );
+  const latestAttempt = selected ? attemptGroups.get(selected.id)?.[0] : undefined;
   const selectedId =
     selected &&
     selected.session === session &&
     selected.epoch === epoch &&
-    (kind !== "subagents" ||
-      (!!attemptGroups.get(selected.id)?.[0] &&
-        attemptIdentity(attemptGroups.get(selected.id)![0]) === selected.attemptIdentity)) &&
+    (kind !== "subagents" || (!!latestAttempt && sameSelection(selected, latestAttempt))) &&
     (kind === "subagents" ||
       viewMode === "all" ||
       list.data?.items.some(
@@ -1136,9 +1164,7 @@ function HarnessPanel({
     kind === "subagents" && openConversation
       ? rows.find(
           (row): row is WorkerRow =>
-            "childId" in row &&
-            taskGroupKey(row) === selectedId &&
-            attemptIdentity(row) === selected?.attemptIdentity,
+            "childId" in row && taskGroupKey(row) === selectedId && sameSelection(selected, row),
         )
       : undefined;
   const workerTitle = (row: ChildTitleRow) =>
@@ -1155,6 +1181,7 @@ function HarnessPanel({
     attempt: row.attempt,
     runtimeId: row.runtimeId,
     title: workerTitle(row),
+    launching: isLaunching(row),
   });
   const openWorker = (row: WorkerRow) => {
     if (!openConversation || opening.current) return;
@@ -1254,7 +1281,7 @@ function HarnessPanel({
           <NativeButton
             colors={theme.colors}
             label="Open chat"
-            disabled={!!openingId}
+            disabled={!!openingId || isLaunching(selectedWorker)}
             onPress={() => openWorker(selectedWorker)}
             style={{ alignSelf: "flex-start", paddingVertical: 4, paddingHorizontal: 10 }}
           />
@@ -1473,9 +1500,7 @@ function HarnessPanel({
                                   id,
                                   session: session!,
                                   epoch: epoch!,
-                                  ...("childId" in row
-                                    ? { attemptIdentity: attemptIdentity(row) }
-                                    : {}),
+                                  ...("childId" in row ? attemptSelection(row) : {}),
                                 },
                           );
                       },
