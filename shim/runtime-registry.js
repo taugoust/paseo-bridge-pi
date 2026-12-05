@@ -45,7 +45,7 @@ export function claimRuntimeLaunch(
 }
 
 export const REAPED_RUNTIME_ERROR =
-  "This managed Pi runtime was explicitly reaped. Reconnecting cannot restart it; launch a new child or explicitly continue as a new runtime.";
+  "This managed Pi runtime was explicitly reaped. Reconnecting cannot restart it. Launch a new child or explicitly continue as a new runtime.";
 
 export function validRuntimeReapingEvent(event, env = process.env) {
   return Boolean(
@@ -282,6 +282,6 @@ export function assertNoLiveRuntimeOwner(sessionFile, options = {}) {
   );
   if (owner)
     throw new Error(
-      `Pi session already has a live or unresolved managed runtime owner (PID ${owner.pid}); bridge unavailable. Refusing to launch a second Pi. Reconnect or explicitly reap the existing runtime first.`,
+      `Pi session already has a live or unresolved managed runtime owner (PID ${owner.pid}). Bridge unavailable. Refusing to launch a second Pi. Reconnect or explicitly reap the existing runtime first.`,
     );
 }

@@ -302,7 +302,7 @@ export function readLiveForkSnapshot(sessionFile) {
     response.data?.sessionFile !== path.resolve(sessionFile)
   ) {
     throw new Error(
-      "could not obtain the current native branch snapshot; update the source bridge and retry",
+      "could not obtain the current native branch snapshot. Update the source bridge and retry",
     );
   }
   return response.data;
@@ -350,7 +350,7 @@ function validateToolContext(messages) {
         throw new Error("unmatched tool result in native fork context");
     } else {
       if (pending.size)
-        throw new Error("incomplete tool exchange in native fork context; retry when complete");
+        throw new Error("incomplete tool exchange in native fork context. Retry when complete");
       for (const block of Array.isArray(message.content) ? message.content : []) {
         if (block.type === "toolCall") {
           if (!block.id || pending.has(block.id)) throw new Error("invalid native tool call IDs");
@@ -462,7 +462,7 @@ export function resolveForkSource(input) {
   }
   if (matches.length > 1) {
     throw new Error(
-      "the Paseo fork context matched multiple Pi session entries; refusing an ambiguous fork",
+      "the Paseo fork context matched multiple Pi session entries. Refusing an ambiguous fork",
     );
   }
   const match = matches[0];

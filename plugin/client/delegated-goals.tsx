@@ -319,7 +319,7 @@ function GoalForm({
             {t(
               state.limitsError ??
                 (limitsOnly
-                  ? "Blank limits inherit configured defaults. Counters are preserved; exceeded limits pause at the next safe boundary."
+                  ? "Blank limits inherit configured defaults. Counters are preserved. Exceeded limits pause at the next safe boundary."
                   : "Leave empty to use the configured defaults"),
             )}
           </Metadata>
@@ -1364,7 +1364,7 @@ export function DelegatedGoals({
                       : goal.waitDeadline !== null
                         ? t("Safety wake: {{time}} (when idle)", { time: time(goal.waitDeadline) })
                         : t(
-                            "Waiting for an external message or explicit resume; no safety deadline",
+                            "Waiting for an external message or explicit resume. No safety deadline",
                           )}
                   </Metadata>
                 ) : null}

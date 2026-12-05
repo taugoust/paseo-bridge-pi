@@ -342,7 +342,7 @@ export function registerIndependentAgents(server: PluginServerContext) {
             throw new Error("Independent agent identity collision");
           if (existing.agent.archivedAt)
             throw new Error(
-              "This independent conversation is archived; open it from Paseo history",
+              "This independent conversation is archived. Open it from Paseo history",
             );
           return { agentId: uuid };
         }

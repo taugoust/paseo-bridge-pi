@@ -827,11 +827,11 @@ test("compiled Work uses one workspace tab, source-scoped persistent UI, and UI-
         parentKey: treeAttemptKey(parent),
       };
       hierarchyMessage =
-        "Some descendant inventories are unavailable (stale evidence or read limits). Descendants of exited or unverifiable agents are unavailable; historical ancestry is not inferred.";
+        "Some descendant inventories are unavailable (stale evidence or read limits). Descendants of exited or unverifiable agents are unavailable. Historical ancestry is not inferred.";
       workAgents = [child, parent];
       tree = render();
       assert.doesNotMatch(text(tree), /Some descendant inventories are unavailable/);
-      assert.doesNotMatch(text(tree), /historical ancestry is not inferred/);
+      assert.doesNotMatch(text(tree), /Historical ancestry is not inferred/);
       assert.doesNotMatch(
         text(tree),
         /Conversation A/,

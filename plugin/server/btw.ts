@@ -34,7 +34,7 @@ export function createBtwHandlers(read = readBtwDescriptor, call = callBtw) {
         (k) => current[k as keyof BtwDescriptor] !== descriptor[k as keyof BtwDescriptor],
       )
     )
-      throw new Error("BTW session changed; refresh");
+      throw new Error("BTW session changed. Refresh");
   }
   return {
     status: async (input: RpcInput<typeof btwStatusRpc>, context: PluginHandlerContext) => {
@@ -74,7 +74,7 @@ export function createBtwHandlers(read = readBtwDescriptor, call = callBtw) {
         d.sessionId !== input.request.sessionId ||
         d.serviceEpoch !== input.request.serviceEpoch
       )
-        throw new Error("BTW target changed; no request sent");
+        throw new Error("BTW target changed. No request sent");
       const snapshot = btwSnapshotSchema.parse(await call(d, input.request));
       await recheck(input, context, d);
       if (snapshot.sessionId !== d.sessionId || snapshot.serviceEpoch !== d.serviceEpoch)

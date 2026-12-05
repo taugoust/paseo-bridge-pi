@@ -1142,7 +1142,7 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
         return;
       }
       if (reloadRequested) {
-        send(failure(id, type, "Pi runtime reload is in progress; retry after it completes."));
+        send(failure(id, type, "Pi runtime reload is in progress. Retry after it completes."));
         return;
       }
       switch (type) {
@@ -2216,7 +2216,7 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
         revokeSubagentRoutingDescriptor();
         for (const reject of [...pendingCommandReplies.values()])
           reject(
-            "Paseo controller disconnected before the command completed; its outcome is unknown.",
+            "Paseo controller disconnected before the command completed. Its outcome is unknown.",
           );
         transport?.rotateOperatorEpoch();
         cancelPendingRemoteUiRequests();
@@ -2696,7 +2696,7 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
 
   function connectSession(ctx: ExtensionContext): string {
     const file = ctx.sessionManager.getSessionFile();
-    if (!file) return "This session is ephemeral (--no-session); nothing to bridge.";
+    if (!file) return "This session is ephemeral (--no-session). Nothing to bridge.";
     if (file !== currentSessionFile) {
       importWaitAbortController.abort();
       importWaitAbortController = new AbortController();
@@ -2784,8 +2784,8 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
     for (const reject of [...pendingCommandReplies.values()]) {
       reject(
         event.reason === "reload"
-          ? "Pi runtime reloaded before the command completed; its outcome is unknown."
-          : "Pi session closed before the command completed; its outcome is unknown.",
+          ? "Pi runtime reloaded before the command completed. Its outcome is unknown."
+          : "Pi session closed before the command completed. Its outcome is unknown.",
       );
     }
     lifecycleClosed = true;
@@ -2995,7 +2995,7 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
     reloadRequested = true;
     reloadExecuting = true;
     const connection = transport;
-    notifyEvent("Reloading Pi runtime; the Pi process and background jobs will keep running.");
+    notifyEvent("Reloading Pi runtime. The Pi process and background jobs will keep running.");
     try {
       await ctx.reload();
       return; // The old pi/ctx are invalid after reload.

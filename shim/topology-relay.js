@@ -58,7 +58,7 @@ export async function topologyRelay({ target, args, sessionFile, waitForSocket }
       backend = null;
       send({
         type: "process_exit",
-        error: "The interactive Pi session has ended; reconnect or explicitly resume it.",
+        error: "The interactive Pi session has ended. Reconnect or explicitly resume it.",
       });
     });
   };
@@ -104,7 +104,7 @@ export async function topologyRelay({ target, args, sessionFile, waitForSocket }
           const deadline = Date.now() + 5000;
           while (runtimeOwnerMayBeAlive(owner)) {
             if (Date.now() >= deadline)
-              throw new Error("Bootstrap Pi has not exited; refusing a concurrent fork owner");
+              throw new Error("Bootstrap Pi has not exited. Refusing a concurrent fork owner");
             await new Promise((resolve) => setTimeout(resolve, 25));
           }
           launched = launchForkTui({
@@ -142,7 +142,7 @@ export async function topologyRelay({ target, args, sessionFile, waitForSocket }
         firstPrompt = false;
       }
       if (!backend)
-        throw new Error("Interactive Pi bridge is unavailable; no replacement worker was started");
+        throw new Error("Interactive Pi bridge is unavailable. No replacement worker was started");
       backend.write(`${line}\n`);
     } catch (error) {
       send({

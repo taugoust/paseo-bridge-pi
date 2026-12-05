@@ -23,7 +23,7 @@ export function requireIdleReload(
     options.pendingRpc
   ) {
     throw new Error(
-      "Pi must be idle before reloading. Finish or interrupt the parent's current turn first; do not cancel its background jobs.",
+      "Pi must be idle before reloading. Finish or interrupt the parent's current turn first. Do not cancel its background jobs.",
     );
   }
 }

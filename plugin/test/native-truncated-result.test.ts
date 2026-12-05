@@ -28,7 +28,7 @@ test("exact legacy Read preview cut mid-string never exposes escaped partial env
   assert.throws(() => JSON.parse(preview));
   assert.equal(
     normalizeToolResult({ truncated: true, preview }),
-    "[structured tool output truncated; refresh source]",
+    "[structured tool output truncated. Refresh source]",
   );
   const retained = code.slice(0, 300) + "\n[truncated]";
   assert.equal(preferredToolResult({ truncated: true, preview }, retained), retained);
@@ -54,6 +54,6 @@ test("only fully parseable known legacy envelopes decode; literal terminal JSON 
   assert.equal(normalizeToolResult({ content: [{ type: "text", text: literal }] }), literal);
   assert.equal(
     normalizeToolResult({ truncated: true, preview: '{"content":[1,2]' }),
-    "[structured tool output truncated; refresh source]",
+    "[structured tool output truncated. Refresh source]",
   );
 });

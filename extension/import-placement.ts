@@ -6,7 +6,7 @@ export function workspaceIdForPlacement(placement: Placement): string {
   const { tmuxSocket, tmuxServerId, tmuxWindowId } = placement;
   if (!tmuxSocket || !tmuxServerId || !/^@\d+$/.test(tmuxWindowId ?? "")) {
     throw new Error(
-      "Current tmux workspace identity is unavailable; refusing a topology import without --workspace-id",
+      "Current tmux workspace identity is unavailable. Refusing a topology import without --workspace-id",
     );
   }
   return `wks_tmux_${createHash("sha256")

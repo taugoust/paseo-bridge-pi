@@ -153,5 +153,5 @@ test("cycle and missing/reaped ownership are explicitly partial and bounded", as
   const missing = await readDescendants(page, source, [], deps);
   assert.equal(missing.items.length, 1);
   assert.equal(missing.hierarchyPartial, true);
-  assert.match(missing.hierarchyMessage, /historical ancestry is not inferred/);
+  assert.match(missing.hierarchyMessage, /Historical ancestry is not inferred/);
 });

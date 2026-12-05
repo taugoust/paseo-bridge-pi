@@ -38,7 +38,7 @@ export async function readSubagents<T extends Page>(
   const incomplete = () => {
     hierarchyPartial = true;
     hierarchyMessage =
-      "Additional agent pages are unavailable within the inventory read budget; this tree is partial. Descendants of exited or unverifiable agents are unavailable; historical ancestry is not inferred.";
+      "Additional agent pages are unavailable within the inventory read budget. This tree is partial. Descendants of exited or unverifiable agents are unavailable. Historical ancestry is not inferred.";
   };
   while (cursor) {
     if (seen.has(cursor) || seen.size >= 10 || items.length >= 2000) {

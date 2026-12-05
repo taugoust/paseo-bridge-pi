@@ -313,7 +313,7 @@ function forkAwarePassthrough() {
     });
     if (plan.trimmedIncompleteTools)
       process.stderr.write(
-        "pi-paseo-shim: fork snapshot omitted the unfinished native tool-call batch; completed context was preserved.\n",
+        "pi-paseo-shim: fork snapshot omitted the unfinished native tool-call batch. Completed context was preserved.\n",
       );
     const forkSessionFile = createForkedSession(
       plan.sourceSessionFile,

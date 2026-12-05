@@ -402,7 +402,7 @@ export function ForegroundTasksSection({
       if (latestIdentity.current !== expectedIdentity) {
         if (mounted.current)
           setMessage(
-            "The parent session changed while this request was running; stale results were discarded.",
+            "The parent session changed while this request was running. Stale results were discarded.",
           );
         return;
       }
@@ -415,7 +415,7 @@ export function ForegroundTasksSection({
       if (request.operation === "stop") delete saved.requestIds[`stop:${actionKey}`];
       const notice =
         request.operation === "prompt"
-          ? "Message accepted and queued for the helper; it may wait until the current tool or interaction finishes."
+          ? "Message accepted and queued for the helper. It may wait until the current tool or interaction finishes."
           : request.operation === "respond"
             ? "Decision accepted."
             : request.operation === "stop"
@@ -509,11 +509,11 @@ export function ForegroundTasksSection({
     <View style={{ gap: 8, padding: 10, paddingTop: 0 }}>
       {view.isPending && !view.data ? <Text style={style.muted}>Loading conversation…</Text> : null}
       {view.isError ? (
-        <Text style={style.danger}>Conversation unavailable or stale; controls are disabled.</Text>
+        <Text style={style.danger}>Conversation unavailable or stale. Controls are disabled.</Text>
       ) : null}
       {!currentTask && ready ? (
         <Text style={style.danger}>
-          This helper is no longer in the active task list; its controls are disabled.
+          This helper is no longer in the active task list. Its controls are disabled.
         </Text>
       ) : null}
       {activeInteractions.length ? <Text style={style.muted}>Needs your input</Text> : null}
@@ -672,7 +672,7 @@ export function ForegroundTasksSection({
             })}
           {activityMessages.length > 20 ? (
             <Text style={style.muted}>
-              Showing the newest 20 of {activityMessages.length} fetched messages; older page
+              Showing the newest 20 of {activityMessages.length} fetched messages. Older page
               messages are omitted.
             </Text>
           ) : null}

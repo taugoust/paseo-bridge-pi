@@ -142,7 +142,7 @@ test("findSourcePane rejects records written before trust-mode propagation", () 
         spawnSync,
         runtimeRecord: { sessionFile: "/sessions/source.jsonl", tmuxPane: "%3", pid: 456 },
       }),
-    /reload the source session/,
+    /Reload the source session/,
   );
 });
 

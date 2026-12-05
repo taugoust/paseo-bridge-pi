@@ -99,7 +99,7 @@ export function createHandlers(readDescriptor: DescriptorReader) {
         enabled: null,
         sessionId: null,
         runtimeEpoch: null,
-        reason: "Permission operator is unavailable; no change was made.",
+        reason: "Permission operator is unavailable. No change was made.",
       };
     }
   };

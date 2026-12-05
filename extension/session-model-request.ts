@@ -30,7 +30,7 @@ export async function completeWithSessionModel(
       typeof value.bindModelRequest !== "function"
     ) {
       throw new Error(
-        "Session routing integration is incompatible; refusing provider/account fallback",
+        "Session routing integration is incompatible. Refusing provider/account fallback",
       );
     }
     const profile = await value.prepareRequest(ctx);
@@ -42,7 +42,7 @@ export async function completeWithSessionModel(
     if (profile) model = value.bindModelRequest(model, profile);
   }
   if (!model || model.api === "pi-virtual" || model.provider === "session-follow") {
-    throw new Error("A physical session model is required; refusing title-model fallback");
+    throw new Error("A physical session model is required. Refusing title-model fallback");
   }
   return ctx.modelRegistry.streamSimple(model, context, options).result();
 }

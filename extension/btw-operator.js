@@ -88,7 +88,7 @@ export function createBtwEndpoint(pipePath, callbacks, wireType = "btw", suffix 
           socket.end(`${output}\n`);
         } catch {
           socket.end(
-            `${JSON.stringify({ v: 1, type: wireType, id, success: false, error: "Control operation failed; refresh before retrying" })}\n`,
+            `${JSON.stringify({ v: 1, type: wireType, id, success: false, error: "Control operation failed. Refresh before retrying" })}\n`,
           );
         }
       })().catch(() => socket.destroy());

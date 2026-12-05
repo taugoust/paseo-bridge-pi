@@ -61,7 +61,7 @@ function commandOutcome<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T
     const cleanup = () => signal.removeEventListener("abort", aborted);
     const aborted = () => {
       cleanup();
-      reject(new Error("Command wait aborted; its work may still be running in the terminal."));
+      reject(new Error("Command wait aborted. Its work may still be running in the terminal."));
     };
     signal.addEventListener("abort", aborted, { once: true });
     promise.then(
@@ -97,7 +97,7 @@ export async function dispatchPaseoPrompt(
     if (typeof pi.dispatchExtensionCommand !== "function") {
       throw new Error(
         "This Pi runtime cannot report extension command outcomes. " +
-          "This command has no explicit remote route; use the terminal.",
+          "This command has no explicit remote route. Use the terminal.",
       );
     }
     signal?.throwIfAborted();
