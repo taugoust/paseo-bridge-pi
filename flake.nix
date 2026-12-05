@@ -3,6 +3,10 @@
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
+    treefmt-nix = {
+      url = "github:numtide/treefmt-nix";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
     pi-agent-extensions = {
       url = "github:taugoust/pi-agent-extensions/46e88ac70ced11596de3ddf03b04a4dffabe2596";
       flake = false;
@@ -14,8 +18,18 @@
       self,
       nixpkgs,
       pi-agent-extensions,
+      treefmt-nix,
     }:
+    let
+      treefmtFor = system: treefmt-nix.lib.evalModule nixpkgs.legacyPackages.${system} ./nix/treefmt.nix;
+    in
     {
+      formatter = nixpkgs.lib.genAttrs [
+        "x86_64-linux"
+        "aarch64-linux"
+        "x86_64-darwin"
+        "aarch64-darwin"
+      ] (system: (treefmtFor system).config.build.wrapper);
       lib.mkBridge = args: import ./nix/mk-bridge.nix (args // { inherit pi-agent-extensions; });
       nixosModules.default =
         args@{
@@ -59,6 +73,7 @@
           pkgs = import nixpkgs { inherit system; };
         in
         {
+          format = (treefmtFor system).config.build.check self;
           subagent-routing = import ./nix/subagent-routing-check.nix {
             inherit pkgs;
             src = self;

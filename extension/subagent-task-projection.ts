@@ -28,11 +28,21 @@ function text(value: unknown): string | undefined {
 }
 
 function childSpecs(args: unknown): ChildSpec[] {
-  if (!isRecord(args) || args.action !== undefined || args.operation !== undefined || args.background === true) return [];
+  if (
+    !isRecord(args) ||
+    args.action !== undefined ||
+    args.operation !== undefined ||
+    args.background === true
+  )
+    return [];
   if (text(args.task)) {
     return [{ index: 0, task: text(args.task)!, agent: text(args.model) ?? text(args.agent) }];
   }
-  const source = Array.isArray(args.tasks) ? args.tasks : Array.isArray(args.chain) ? args.chain : [];
+  const source = Array.isArray(args.tasks)
+    ? args.tasks
+    : Array.isArray(args.chain)
+      ? args.chain
+      : [];
   return source.flatMap((item, index) => {
     if (!isRecord(item) || !text(item.task)) return [];
     return [{ index, task: text(item.task)!, agent: text(item.model) ?? text(item.agent) }];
@@ -70,12 +80,24 @@ function resultChildren(result: unknown): RecordValue[] {
   const children = details?.results ?? result.results;
   if (Array.isArray(children)) return children.filter(isRecord);
   // Native foreground workers return a group DTO, not legacy results[].
-  if (details?.tui_subagent !== true || !isRecord(details.group) || !Array.isArray(details.group.children)) return [];
+  if (
+    details?.tui_subagent !== true ||
+    !isRecord(details.group) ||
+    !Array.isArray(details.group.children)
+  )
+    return [];
   const nativeChildren = details.group.children.filter(isRecord);
   // Only a single-child aggregate can be assigned to an individual task.
-  const report = nativeChildren.length === 1 && Array.isArray(result.content)
-    ? result.content.filter((part: unknown) => isRecord(part) && part.type === "text" && typeof part.text === "string").map((part: RecordValue) => part.text).join("\n")
-    : undefined;
+  const report =
+    nativeChildren.length === 1 && Array.isArray(result.content)
+      ? result.content
+          .filter(
+            (part: unknown) =>
+              isRecord(part) && part.type === "text" && typeof part.text === "string",
+          )
+          .map((part: RecordValue) => part.text)
+          .join("\n")
+      : undefined;
   return nativeChildren.map((child: RecordValue) => ({
     ...child,
     ...(report && !text(child.final) ? { final: report } : {}),
@@ -83,7 +105,9 @@ function resultChildren(result: unknown): RecordValue[] {
 }
 
 function isBackgroundSubagentResult(result: unknown): result is BackgroundSubagentResult {
-  return isRecord(result) && isRecord(result.details) && result.details.background_subagent === true;
+  return (
+    isRecord(result) && isRecord(result.details) && result.details.background_subagent === true
+  );
 }
 
 function projectedBackgroundResult(result: RecordValue, spec: ChildSpec): RecordValue {
@@ -107,37 +131,67 @@ function truncateUtf8(value: string, maxBytes: number): string {
 
 function taskOutcome(child: RecordValue): RecordValue | undefined {
   const value = isRecord(child.task_outcome) ? child.task_outcome : undefined;
-  if (!value || !["delivered","partial","blocked","checkpointed","unreported"].includes(value.state)) return undefined;
-  return {state:value.state==='delivered'&&value.reported!==true?'unreported':value.state,reported:value.reported===true,summary:truncateUtf8(text(value.summary)??"",1024),...(text(value.next_action)?{next_action:truncateUtf8(value.next_action,1024)}:{})};
+  if (
+    !value ||
+    !["delivered", "partial", "blocked", "checkpointed", "unreported"].includes(value.state)
+  )
+    return undefined;
+  return {
+    state: value.state === "delivered" && value.reported !== true ? "unreported" : value.state,
+    reported: value.reported === true,
+    summary: truncateUtf8(text(value.summary) ?? "", 1024),
+    ...(text(value.next_action) ? { next_action: truncateUtf8(value.next_action, 1024) } : {}),
+  };
 }
 
 function outcomeTitle(outcome: RecordValue): string {
-  return ({delivered:"Reported delivered",partial:"Needs continuation",blocked:"Blocked",checkpointed:"Checkpoint saved",unreported:"Outcome not reported"} as Record<string,string>)[outcome.state];
+  return (
+    {
+      delivered: "Reported delivered",
+      partial: "Needs continuation",
+      blocked: "Blocked",
+      checkpointed: "Checkpoint saved",
+      unreported: "Outcome not reported",
+    } as Record<string, string>
+  )[outcome.state];
 }
 
 function lastVisibleAssistantText(messages: unknown): string | undefined {
   if (!Array.isArray(messages)) return undefined;
-  for(let index=messages.length-1;index>=Math.max(0,messages.length-20);index--) {
-    const message=messages[index];
-    if(message?.role!=="assistant"||!Array.isArray(message.content))continue;
-    const value=message.content.filter((part:any)=>part?.type==="text"&&typeof part.text==="string").map((part:any)=>part.text).join("");
-    if(value.trim())return truncateUtf8(value,MAX_PROJECTED_LOG_BYTES);
+  for (let index = messages.length - 1; index >= Math.max(0, messages.length - 20); index--) {
+    const message = messages[index];
+    if (message?.role !== "assistant" || !Array.isArray(message.content)) continue;
+    const value = message.content
+      .filter((part: any) => part?.type === "text" && typeof part.text === "string")
+      .map((part: any) => part.text)
+      .join("");
+    if (value.trim()) return truncateUtf8(value, MAX_PROJECTED_LOG_BYTES);
   }
   return undefined;
 }
 
 function childLog(child: RecordValue, fallback?: unknown): string {
   const terminal = isRecord(child.terminal) ? child.terminal : undefined;
-  const toolCall = isRecord(child.lastToolCall) ? child.lastToolCall : isRecord(child.activeTool) ? child.activeTool : undefined;
-  const outcome=taskOutcome(child);
-  const terminalResponse=finiteNumber(child.exitCode ?? child.exit_code) !== undefined && (child.exitCode ?? child.exit_code) !== -1;
-  const showTool = toolCall && !(terminalResponse && toolCall.name === 'task_outcome');
+  const toolCall = isRecord(child.lastToolCall)
+    ? child.lastToolCall
+    : isRecord(child.activeTool)
+      ? child.activeTool
+      : undefined;
+  const outcome = taskOutcome(child);
+  const terminalResponse =
+    finiteNumber(child.exitCode ?? child.exit_code) !== undefined &&
+    (child.exitCode ?? child.exit_code) !== -1;
+  const showTool = toolCall && !(terminalResponse && toolCall.name === "task_outcome");
   const parts = [
-    outcome ? `${outcomeTitle(outcome)}${child.attempt ? ` · attempt ${child.attempt}` : ""}\n${outcome.summary}${outcome.next_action ? `\nNext: ${outcome.next_action}` : ""}` : undefined,
+    outcome
+      ? `${outcomeTitle(outcome)}${child.attempt ? ` · attempt ${child.attempt}` : ""}\n${outcome.summary}${outcome.next_action ? `\nNext: ${outcome.next_action}` : ""}`
+      : undefined,
     text(child.lastAssistantText) ?? lastVisibleAssistantText(child.messages),
     text(child.final),
     text(child.outputPrefix),
-    showTool ? `${terminalResponse ? "Last tool:" : "Running"} ${text(toolCall.name) ?? "tool"}${isRecord(toolCall.args) ? `: ${JSON.stringify(toolCall.args)}` : ""}` : undefined,
+    showTool
+      ? `${terminalResponse ? "Last tool:" : "Running"} ${text(toolCall.name) ?? "tool"}${isRecord(toolCall.args) ? `: ${JSON.stringify(toolCall.args)}` : ""}`
+      : undefined,
     showTool || !toolCall ? text(child.lastToolResult) : undefined,
     text(child.errorMessage) ?? text(child.error) ?? text(terminal?.message),
   ].filter((part): part is string => Boolean(part));
@@ -146,7 +200,10 @@ function childLog(child: RecordValue, fallback?: unknown): string {
   if (isRecord(fallback) && Array.isArray(fallback.content)) {
     return truncateUtf8(
       fallback.content
-        .filter((part: unknown) => isRecord(part) && part.type === "text" && typeof part.text === "string")
+        .filter(
+          (part: unknown) =>
+            isRecord(part) && part.type === "text" && typeof part.text === "string",
+        )
         .map((part: RecordValue) => part.text)
         .join("\n"),
       MAX_PROJECTED_LOG_BYTES,
@@ -162,11 +219,14 @@ function childFailed(child: RecordValue): boolean {
   const exitCode = child.exitCode ?? child.exit_code ?? terminal?.exitCode ?? terminal?.exit_code;
   return Boolean(
     child.error ||
-      child.errorMessage ||
-      ["failed", "cancelled", "lost"].includes(child.status) ||
-      (typeof exitCode === "number" && exitCode > 0) ||
-      (state && !["completed", "running"].includes(state)) ||
-      (stop && ["error", "failed", "aborted", "cancelled", "canceled", "timeout", "timed_out"].includes(stop)),
+    child.errorMessage ||
+    ["failed", "cancelled", "lost"].includes(child.status) ||
+    (typeof exitCode === "number" && exitCode > 0) ||
+    (state && !["completed", "running"].includes(state)) ||
+    (stop &&
+      ["error", "failed", "aborted", "cancelled", "canceled", "timeout", "timed_out"].includes(
+        stop,
+      )),
   );
 }
 
@@ -177,11 +237,19 @@ function finiteNumber(value: unknown): number | undefined {
 function compactUsage(value: unknown): RecordValue | undefined {
   if (!isRecord(value)) return undefined;
   const usage = Object.fromEntries(
-    ["input", "output", "cacheRead", "cacheWrite", "cost", "contextTokens", "contextWindow", "turns"]
-      .flatMap((key) => {
-        const number = finiteNumber(value[key]);
-        return number === undefined ? [] : [[key, number]];
-      }),
+    [
+      "input",
+      "output",
+      "cacheRead",
+      "cacheWrite",
+      "cost",
+      "contextTokens",
+      "contextWindow",
+      "turns",
+    ].flatMap((key) => {
+      const number = finiteNumber(value[key]);
+      return number === undefined ? [] : [[key, number]];
+    }),
   );
   return Object.keys(usage).length ? usage : undefined;
 }
@@ -199,10 +267,12 @@ function compactTerminal(value: unknown): RecordValue | undefined {
 
 function compactChildDetails(child: RecordValue): RecordValue {
   const details: RecordValue = {
-    ...(taskOutcome(child) ? {task_outcome:taskOutcome(child)} : {}),
-    ...(/^subagent-task-[0-9a-f]{24}$/.test(child.task_id ?? "") ? {task_id:child.task_id} : {}),
-    ...(/^subagent-child-[0-9a-f]{24}$/.test(child.child_id ?? "") ? {child_id:child.child_id} : {}),
-    ...(Number.isSafeInteger(child.attempt) && child.attempt > 0 ? {attempt:child.attempt} : {}),
+    ...(taskOutcome(child) ? { task_outcome: taskOutcome(child) } : {}),
+    ...(/^subagent-task-[0-9a-f]{24}$/.test(child.task_id ?? "") ? { task_id: child.task_id } : {}),
+    ...(/^subagent-child-[0-9a-f]{24}$/.test(child.child_id ?? "")
+      ? { child_id: child.child_id }
+      : {}),
+    ...(Number.isSafeInteger(child.attempt) && child.attempt > 0 ? { attempt: child.attempt } : {}),
     ...(text(child.label) ? { label: truncateUtf8(text(child.label)!, 256) } : {}),
     ...(text(child.task) ? { task: truncateUtf8(text(child.task)!, 1024) } : {}),
     ...(text(child.model) ? { model: truncateUtf8(text(child.model)!, 256) } : {}),
@@ -218,9 +288,13 @@ function compactChildDetails(child: RecordValue): RecordValue {
       ? { errorMessage: truncateUtf8(text(child.errorMessage ?? child.error)!, 1024) }
       : {}),
     ...(text(child.lastAssistantText)
-      ? { lastAssistantText: truncateUtf8(text(child.lastAssistantText)!, MAX_PROJECTED_TEXT_BYTES) }
+      ? {
+          lastAssistantText: truncateUtf8(text(child.lastAssistantText)!, MAX_PROJECTED_TEXT_BYTES),
+        }
       : {}),
-    ...(text(child.final) ? { final: truncateUtf8(text(child.final)!, MAX_PROJECTED_TEXT_BYTES) } : {}),
+    ...(text(child.final)
+      ? { final: truncateUtf8(text(child.final)!, MAX_PROJECTED_TEXT_BYTES) }
+      : {}),
   };
   return details;
 }
@@ -231,7 +305,12 @@ function projectedChildDetails(child: RecordValue, agent?: string): RecordValue 
     // Paseo's pi-subagents consumer settles its separate child registry from
     // this envelope; a completed tool call alone leaves that child running.
     mode: "single",
-    results: [{ agent: agent ?? text(child.agent) ?? text(child.model) ?? "subagent", success: !childFailed(child) }],
+    results: [
+      {
+        agent: agent ?? text(child.agent) ?? text(child.model) ?? "subagent",
+        success: !childFailed(child),
+      },
+    ],
   };
 }
 
@@ -245,7 +324,9 @@ function projectedResult(child: RecordValue, fallback?: unknown, agent?: string)
 function childForSpec(children: RecordValue[], spec: ChildSpec): RecordValue | undefined {
   const byOrdinal = children.find((child) => Number(child.child ?? child.step) === spec.index + 1);
   if (byOrdinal) return byOrdinal;
-  return children.some(child=>child.child !== undefined || child.step !== undefined) ? undefined : children[spec.index];
+  return children.some((child) => child.child !== undefined || child.step !== undefined)
+    ? undefined
+    : children[spec.index];
 }
 
 const PROJECTED_TEXT_UPDATE_INTERVAL_MS = 500;
@@ -267,10 +348,15 @@ function structuralFingerprint(child: RecordValue): string {
     exitCode: finiteNumber(child.exitCode ?? child.exit_code),
     error: text(child.errorMessage ?? child.error),
     activeTool: activeTool
-      ? { name: text(activeTool.name), args: isRecord(activeTool.args) ? activeTool.args : undefined }
+      ? {
+          name: text(activeTool.name),
+          args: isRecord(activeTool.args) ? activeTool.args : undefined,
+        }
       : undefined,
     task_outcome: taskOutcome(child),
-    completedToolCount: Array.isArray(child.completedTools) ? child.completedTools.length : undefined,
+    completedToolCount: Array.isArray(child.completedTools)
+      ? child.completedTools.length
+      : undefined,
     turns: isRecord(child.usage) ? finiteNumber(child.usage.turns) : undefined,
   });
 }
@@ -285,20 +371,34 @@ export class SubagentTaskProjection {
 
   project(event: unknown): RecordValue[] {
     if (!isRecord(event) || !text(event.type)) return [event as RecordValue];
-    if ((event.type === 'message_start' || event.type === 'message_end') && event.message?.role === 'custom' && event.message.display === false) return [];
+    if (
+      (event.type === "message_start" || event.type === "message_end") &&
+      event.message?.role === "custom" &&
+      event.message.display === false
+    )
+      return [];
     if (event.type === "tool_execution_start") {
       if (event.toolName !== "subagent" || typeof event.toolCallId !== "string") return [event];
       const specs = childSpecs(event.args);
-      if (!specs.length) return [isHarnessControl(event.args)
-        ? { ...event, args: { ...event.args, _paseoWorkAgent: true } }
-        : event];
-      const projection = { parentId: event.toolCallId, specs, updates: new Map<number, ProjectedUpdateState>() };
+      if (!specs.length)
+        return [
+          isHarnessControl(event.args)
+            ? { ...event, args: { ...event.args, _paseoWorkAgent: true } }
+            : event,
+        ];
+      const projection = {
+        parentId: event.toolCallId,
+        specs,
+        updates: new Map<number, ProjectedUpdateState>(),
+      };
       this.active.set(event.toolCallId, projection);
       return specs.map((spec) => startEvent(projection, spec));
     }
 
-    if (event.type !== "tool_execution_update" && event.type !== "tool_execution_end") return [event];
-    const parent = typeof event.toolCallId === "string" ? this.active.get(event.toolCallId) : undefined;
+    if (event.type !== "tool_execution_update" && event.type !== "tool_execution_end")
+      return [event];
+    const parent =
+      typeof event.toolCallId === "string" ? this.active.get(event.toolCallId) : undefined;
     if (!parent) return [event];
     const result = event.type === "tool_execution_update" ? event.partialResult : event.result;
     if (event.type === "tool_execution_end" && isBackgroundSubagentResult(result)) {
@@ -326,7 +426,8 @@ export class SubagentTaskProjection {
         const now = this.now();
         if (
           previous?.fingerprint === fingerprint ||
-          (previous?.structuralFingerprint === structure && now - previous.emittedAt < PROJECTED_TEXT_UPDATE_INTERVAL_MS)
+          (previous?.structuralFingerprint === structure &&
+            now - previous.emittedAt < PROJECTED_TEXT_UPDATE_INTERVAL_MS)
         ) {
           return [];
         }
@@ -335,21 +436,29 @@ export class SubagentTaskProjection {
           structuralFingerprint: structure,
           emittedAt: now,
         });
-        return [{
-          type: "tool_execution_update",
+        return [
+          {
+            type: "tool_execution_update",
+            toolCallId: childId(parent.parentId, spec.index),
+            toolName: "subagent",
+            args: {
+              task: spec.task,
+              _paseoWorkAgent: true,
+              ...(spec.agent ? { agent: spec.agent } : {}),
+            },
+            partialResult: projectedResult(child, result, spec.agent),
+          },
+        ];
+      }
+      return [
+        {
+          type: "tool_execution_end",
           toolCallId: childId(parent.parentId, spec.index),
           toolName: "subagent",
-          args: { task: spec.task, _paseoWorkAgent: true, ...(spec.agent ? { agent: spec.agent } : {}) },
-          partialResult: projectedResult(child, result, spec.agent),
-        }];
-      }
-      return [{
-        type: "tool_execution_end",
-        toolCallId: childId(parent.parentId, spec.index),
-        toolName: "subagent",
-        result: projectedResult(child, result, spec.agent),
-        isError: childFailed(child) || (children.length === 0 && event.isError === true),
-      }];
+          result: projectedResult(child, result, spec.agent),
+          isError: childFailed(child) || (children.length === 0 && event.isError === true),
+        },
+      ];
     });
     if (event.type === "tool_execution_end") this.active.delete(parent.parentId);
     return projected;
@@ -360,7 +469,7 @@ export function projectSubagentMessages(messages: unknown[]): unknown[] {
   const calls = new Map<string, Projection>();
   const output: unknown[] = [];
   for (const message of messages) {
-    if (isRecord(message) && message.role === 'custom' && message.display === false) continue;
+    if (isRecord(message) && message.role === "custom" && message.display === false) continue;
     if (!isRecord(message)) {
       output.push(message);
       continue;
@@ -368,24 +477,39 @@ export function projectSubagentMessages(messages: unknown[]): unknown[] {
     if (message.role === "assistant" && Array.isArray(message.content)) {
       const content: unknown[] = [];
       for (const part of message.content) {
-        if (!isRecord(part) || part.type !== "toolCall" || part.name !== "subagent" || typeof part.id !== "string") {
+        if (
+          !isRecord(part) ||
+          part.type !== "toolCall" ||
+          part.name !== "subagent" ||
+          typeof part.id !== "string"
+        ) {
           content.push(part);
           continue;
         }
         const specs = childSpecs(part.arguments);
         if (!specs.length) {
-          content.push(isHarnessControl(part.arguments)
-            ? { ...part, arguments: { ...part.arguments, _paseoWorkAgent: true } }
-            : part);
+          content.push(
+            isHarnessControl(part.arguments)
+              ? { ...part, arguments: { ...part.arguments, _paseoWorkAgent: true } }
+              : part,
+          );
           continue;
         }
-        const projection = { parentId: part.id, specs, updates: new Map<number, ProjectedUpdateState>() };
+        const projection = {
+          parentId: part.id,
+          specs,
+          updates: new Map<number, ProjectedUpdateState>(),
+        };
         calls.set(part.id, projection);
         content.push(
           ...specs.map((spec) => ({
             ...part,
             id: childId(part.id, spec.index),
-            arguments: { task: spec.task, _paseoWorkAgent: true, ...(spec.agent ? { agent: spec.agent } : {}) },
+            arguments: {
+              task: spec.task,
+              _paseoWorkAgent: true,
+              ...(spec.agent ? { agent: spec.agent } : {}),
+            },
           })),
         );
       }
@@ -411,7 +535,10 @@ export function projectSubagentMessages(messages: unknown[]): unknown[] {
       const children = resultChildren(message);
       output.push(
         ...projection.specs.map((spec) => {
-          const child = childForSpec(children, spec) ?? { task: spec.task, errorMessage: "Subagent did not start" };
+          const child = childForSpec(children, spec) ?? {
+            task: spec.task,
+            errorMessage: "Subagent did not start",
+          };
           return {
             ...message,
             toolCallId: childId(projection.parentId, spec.index),

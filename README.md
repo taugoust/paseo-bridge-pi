@@ -11,11 +11,11 @@ Add the optional plugin for Goals, jobs, agents and accounts.
 
 ## 📦 Choose the components
 
-| Component | Use it for |
-| --- | --- |
-| [Pi extension](extension) | Attach the live terminal conversation to Paseo. |
-| [Provider shim](shim) | Route native Paseo RPC to the owning Pi session. |
-| [Paseo plugin](plugin/README.md) | Add Work, Goals, jobs, agents and account controls. |
+| Component                        | Use it for                                             |
+| -------------------------------- | ------------------------------------------------------ |
+| [Pi extension](extension)        | Attach the live terminal conversation to Paseo.        |
+| [Provider shim](shim)            | Route native Paseo RPC to the owning Pi session.       |
+| [Paseo plugin](plugin/README.md) | Add Work, Goals, jobs, agents and account controls.    |
 | [Nix integration](nix/README.md) | Compose packages, trusted launchers and configuration. |
 
 ## 🚀 Start with Nix
@@ -55,24 +55,29 @@ Requires Pi 1.x and Node 22+. The plugin requires Paseo 0.11.4+; advanced contro
 
 ## 🎛️ Everyday controls
 
-| Command | Action |
-| --- | --- |
-| `/paseo-bridge status` | Inspect the connection. |
-| `/paseo-bridge connect` / `disconnect` | Attach or detach this session. |
-| `/paseo-bridge auto on` / `off` | Set the auto-connect preference. |
-| `/remote-reload` | Reload Pi resources while idle, including from Paseo. |
+| Command                                | Action                                                |
+| -------------------------------------- | ----------------------------------------------------- |
+| `/paseo-bridge status`                 | Inspect the connection.                               |
+| `/paseo-bridge connect` / `disconnect` | Attach or detach this session.                        |
+| `/paseo-bridge auto on` / `off`        | Set the auto-connect preference.                      |
+| `/remote-reload`                       | Reload Pi resources while idle, including from Paseo. |
 
 ## 📚 Go further
 
-| Topic | Guide |
-| --- | --- |
-| Packages, modules and the pure Nix constructor | [Nix API](nix/README.md) |
-| Commands, environment and reload behavior | [Reference](docs/reference.md) |
-| Permissions, private sockets and account controls | [Plugin guide](plugin/README.md) |
-| Pi tools and workflows | [pi-agent-extensions](https://github.com/taugoust/pi-agent-extensions) |
+| Topic                                             | Guide                                                                  |
+| ------------------------------------------------- | ---------------------------------------------------------------------- |
+| Packages, modules and the pure Nix constructor    | [Nix API](nix/README.md)                                               |
+| Commands, environment and reload behavior         | [Reference](docs/reference.md)                                         |
+| Permissions, private sockets and account controls | [Plugin guide](plugin/README.md)                                       |
+| Pi tools and workflows                            | [pi-agent-extensions](https://github.com/taugoust/pi-agent-extensions) |
 
 > [!IMPORTANT]
 > A server update does not update built-in desktop/mobile UI. Supervised forks stay supervised; credentials and control capabilities remain private runtime state.
+
+## Development
+
+Run `nix fmt` before committing. It uses pinned Prettier and nixfmt versions.
+Run `nix flake check` to check formatting and the existing test suites.
 
 ## 📄 License
 

@@ -47,7 +47,7 @@ must be loaded before testing; client-only hot replacement is insufficient.
    after inventory/session hydration; no other agent should appear meanwhile.
 5. In a second browser/client on H/W, explicitly open B's Work and wait for its
    settings write. The first client's mounted Work must remain A, including
-   closing/reopening that tab. A subsequent *full refresh* may restore B: this
+   closing/reopening that tab. A subsequent _full refresh_ may restore B: this
    is the documented shared last-explicit-source hint, not live switching.
 6. For invalidation, persist A again, then archive/remove A using the normal
    authorized UI and refresh. Work must remain unbound and request explicit

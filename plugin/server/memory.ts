@@ -78,8 +78,8 @@ async function privateFile(path: string, create: boolean): Promise<void> {
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT" || !create) throw error;
     try {
-      const flags = constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL |
-        (constants.O_NOFOLLOW ?? 0);
+      const flags =
+        constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0);
       const handle = await open(path, flags, 0o600);
       await handle.close();
     } catch (createError) {
@@ -93,8 +93,11 @@ async function preparePrivateFiles(path: string): Promise<void> {
   const directory = dirname(path);
   await mkdir(directory, { recursive: true, mode: 0o700 });
   const directoryStat = await lstat(directory);
-  if (!directoryStat.isDirectory() || directoryStat.isSymbolicLink() ||
-      (process.getuid && directoryStat.uid !== process.getuid())) {
+  if (
+    !directoryStat.isDirectory() ||
+    directoryStat.isSymbolicLink() ||
+    (process.getuid && directoryStat.uid !== process.getuid())
+  ) {
     throw new Error("Memory database directory is not private");
   }
   await chmod(directory, 0o700);
@@ -113,7 +116,7 @@ export async function openMemoryStore(
   sourcePath = storeModulePath(),
 ): Promise<{ store: MemoryStore; path: string }> {
   const moduleUrl = pathToFileURL(sourcePath).href;
-  const upstream = await import(moduleUrl) as Partial<StoreModule>;
+  const upstream = (await import(moduleUrl)) as Partial<StoreModule>;
   if (typeof upstream.preflightSchemaCompatibility !== "function") {
     throw new Error("Update the pi-agent-extensions pin for memory schema compatibility support");
   }
@@ -121,13 +124,15 @@ export async function openMemoryStore(
     throw new Error("The configured Pi memory store does not export MemoryStore");
   }
   const methods = upstream.MemoryStore.prototype as Partial<MemoryStore>;
-  if (typeof methods.forgetAcceptedSemantic !== "function" ||
-      typeof methods.forgetAcceptedLesson !== "function") {
+  if (
+    typeof methods.forgetAcceptedSemantic !== "function" ||
+    typeof methods.forgetAcceptedLesson !== "function"
+  ) {
     throw new Error("Update the pi-agent-extensions pin for atomic memory forget support");
   }
   if (!path) {
     const storagePath = resolve(dirname(sourcePath), "storage.ts");
-    const storage = await import(pathToFileURL(storagePath).href) as StorageModule;
+    const storage = (await import(pathToFileURL(storagePath).href)) as StorageModule;
     path = storage.stateDatabasePath(process.env);
   }
   upstream.preflightSchemaCompatibility(path);
@@ -139,9 +144,13 @@ export async function openMemoryStore(
 async function getStore(): Promise<{ store: MemoryStore; path: string }> {
   const path = databaseOverride();
   const sourcePath = storeModulePath();
-  const resolvedPath = path || (await import(pathToFileURL(
-    resolve(dirname(sourcePath), "storage.ts"),
-  ).href) as StorageModule).stateDatabasePath(process.env);
+  const resolvedPath =
+    path ||
+    (
+      (await import(
+        pathToFileURL(resolve(dirname(sourcePath), "storage.ts")).href
+      )) as StorageModule
+    ).stateDatabasePath(process.env);
   const existing = cache.get(resolvedPath);
   if (existing) return existing;
   const loading = openMemoryStore(resolvedPath, sourcePath).catch((error) => {
@@ -241,9 +250,11 @@ export function createMemoryHandlers(openStore = getStore) {
   async function review(request: Extract<PiMemoryRequest, { kind: "accept" | "reject" }>) {
     const target = parseId(request.id);
     const status = request.kind === "accept" ? "accepted" : "rejected";
-    const changed = await run((store) => target.kind === "fact"
-      ? store.setSemanticStatus(target.key, status, request.expected)
-      : store.setLessonStatus(target.key, status, request.expected));
+    const changed = await run((store) =>
+      target.kind === "fact"
+        ? store.setSemanticStatus(target.key, status, request.expected)
+        : store.setLessonStatus(target.key, status, request.expected),
+    );
     if (!changed) throw new Error("Memory changed. Refresh before reviewing.");
     return list();
   }
@@ -255,9 +266,11 @@ export function createMemoryHandlers(openStore = getStore) {
       throw new Error("Refresh memory before forgetting this item.");
     }
     const target = parseId(request.id);
-    const removed = await run((store) => target.kind === "fact"
-      ? store.forgetAcceptedSemantic(target.key, request.expected)
-      : store.forgetAcceptedLesson(target.key, request.expected));
+    const removed = await run((store) =>
+      target.kind === "fact"
+        ? store.forgetAcceptedSemantic(target.key, request.expected)
+        : store.forgetAcceptedLesson(target.key, request.expected),
+    );
     if (!removed) throw new Error("Accepted memory changed. Refresh before forgetting.");
     return list();
   }
@@ -280,12 +293,17 @@ export function createMemoryHandlers(openStore = getStore) {
     await validateWorkspace(input.workspaceId, context);
     try {
       switch (input.request.kind) {
-        case "list": return await list();
-        case "search": return await search(input.request.query);
+        case "list":
+          return await list();
+        case "search":
+          return await search(input.request.query);
         case "accept":
-        case "reject": return await review(input.request);
-        case "forget": return await forget(input.request);
-        case "edit": return await edit(input.request);
+        case "reject":
+          return await review(input.request);
+        case "forget":
+          return await forget(input.request);
+        case "edit":
+          return await edit(input.request);
       }
     } catch (error) {
       if (["accept", "reject", "forget", "edit"].includes(input.request.kind)) throw error;
@@ -293,9 +311,11 @@ export function createMemoryHandlers(openStore = getStore) {
       if (/database schema \d+ is newer than supported schema \d+/i.test(message)) {
         return unavailable(message);
       }
-      if (message.includes("pi-agent-extensions pin") ||
-          message.startsWith("Configure PASEO_PI_MEMORY_STORE_MODULE") ||
-          message.startsWith("The configured Pi memory store")) {
+      if (
+        message.includes("pi-agent-extensions pin") ||
+        message.startsWith("Configure PASEO_PI_MEMORY_STORE_MODULE") ||
+        message.startsWith("The configured Pi memory store")
+      ) {
         return unavailable(message);
       }
       return unavailable("Pi memory is unavailable. Check the local database and refresh.");

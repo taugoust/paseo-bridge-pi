@@ -8,7 +8,14 @@ export type GateUiState = {
 };
 
 export function gateControlsDisabled(state: GateUiState): boolean {
-  return !state.available || state.enabled === null || state.pending || state.fetching || state.stale || state.error;
+  return (
+    !state.available ||
+    state.enabled === null ||
+    state.pending ||
+    state.fetching ||
+    state.stale ||
+    state.error
+  );
 }
 
 export function gateLabel(state?: Pick<GateUiState, "available" | "enabled">): string {
@@ -18,6 +25,8 @@ export function gateLabel(state?: Pick<GateUiState, "available" | "enabled">): s
 }
 
 export function hasNativeAccessModes(modes?: readonly { id: string }[]): boolean {
-  return !!modes?.some(mode => mode.id === "pi-prompts-on")
-    && !!modes.some(mode => mode.id === "pi-prompts-off");
+  return (
+    !!modes?.some((mode) => mode.id === "pi-prompts-on") &&
+    !!modes.some((mode) => mode.id === "pi-prompts-off")
+  );
 }

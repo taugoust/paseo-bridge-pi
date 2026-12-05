@@ -6,5 +6,10 @@ export function mayApplyAsyncResult<T>(input: {
   current: T | undefined;
   expected: T;
 }): boolean {
-  return !input.stopped && !input.aborted && input.sequence === input.currentSequence && input.current === input.expected;
+  return (
+    !input.stopped &&
+    !input.aborted &&
+    input.sequence === input.currentSequence &&
+    input.current === input.expected
+  );
 }

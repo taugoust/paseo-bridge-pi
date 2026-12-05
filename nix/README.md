@@ -87,17 +87,17 @@ The constructor takes the same options except `enable`/`integration` and uses
 
 `integration` (or the constructor result) exposes:
 
-| Attribute | Meaning |
-| --- | --- |
-| `package` | Pi package artifact; add to your native Pi package list |
-| `rpcPackage` | `bin/pi-paseo`: fixed environment and explicit RPC extensions |
-| `shimPackage` | `bin/pi-paseo-shim`: provider, with fixed launcher trust |
-| `environment` | Shared bridge/endpoint/defaults/topology environment; safe as input to wrapped Pi |
-| `shimEnvironment` | Shared environment plus shim-only root trust, launcher paths and startup timeout |
-| `extensionPath` | Explicit bridge `extension/index.ts` |
-| `pluginPath` | Native Paseo plugin directory |
-| `providerCommand` | List for native `agents.providers.pi.command` |
-| `pluginSettings` | Fragment for native `plugins` |
+| Attribute         | Meaning                                                                           |
+| ----------------- | --------------------------------------------------------------------------------- |
+| `package`         | Pi package artifact; add to your native Pi package list                           |
+| `rpcPackage`      | `bin/pi-paseo`: fixed environment and explicit RPC extensions                     |
+| `shimPackage`     | `bin/pi-paseo-shim`: provider, with fixed launcher trust                          |
+| `environment`     | Shared bridge/endpoint/defaults/topology environment; safe as input to wrapped Pi |
+| `shimEnvironment` | Shared environment plus shim-only root trust, launcher paths and startup timeout  |
+| `extensionPath`   | Explicit bridge `extension/index.ts`                                              |
+| `pluginPath`      | Native Paseo plugin directory                                                     |
+| `providerCommand` | List for native `agents.providers.pi.command`                                     |
+| `pluginSettings`  | Fragment for native `plugins`                                                     |
 
 Host-owned native integration, for example:
 
@@ -207,21 +207,21 @@ is lazy on the corresponding wrapper outputs, not the constructor attrset.
 
 ## Operator-to-runtime coverage
 
-| Option | Consumer / behavior |
-| --- | --- |
-| `autoConnect` | `isAutoEnabled()` at new TUI session start; mutable canonical/legacy boolean wins over `PI_PASEO_BRIDGE_DEFAULT_AUTO_CONNECT` |
-| `importSessions` | `isImportEnabled()` gates CLI import/reconnect allocation in `registerWithPaseo`; assigned-agent adoption is preserved |
-| `generateTitles` | `isTitleGenerationEnabled()` gates model title generation in `maybeGenerateSessionTitle`, after cost-free existing-name sync; legacy `NO_TITLE` gates both |
-| `debug` | Existing `PI_PASEO_BRIDGE_DEBUG` enables runtime logging |
-| `paseoPackage` | Pins `PASEO_CLI` used by extension and shim CLI requests |
-| `host` | `PASEO_HOST` selects native CLI import/inspect and connection endpoint |
-| `passwordFile` | Existing `readPaseoPassword()` reads runtime secret, after native inline-env precedence |
-| `topology.enable` | Existing `PASEO_TMUX_TOPOLOGY` selects native topology import and shim root handling |
-| `rootTrustMode` | `PI_PASEO_ROOT_TUI_KIND`; constructor enforces explicit unsafe topology root |
-| `supervisedLauncher` / `unsafeLauncher` | `PI_PASEO_TUI_BIN` / `PI_PASEO_UNSAFE_TUI_BIN` select trust-matched fork executable paths |
-| `startTimeoutMs` | `PI_PASEO_FORK_START_TIMEOUT_MS` consumed by fork startup wait |
-| `rpcExecutable` | Pinned RPC wrapper exec target (`PI_REAL_BIN` points at that wrapper) |
-| `permissionGateExtension` / `rpcExtensions` | Explicit RPC `--extension` arguments; mandatory gate and bridge remain loaded with discovery disabled |
+| Option                                      | Consumer / behavior                                                                                                                                        |
+| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `autoConnect`                               | `isAutoEnabled()` at new TUI session start; mutable canonical/legacy boolean wins over `PI_PASEO_BRIDGE_DEFAULT_AUTO_CONNECT`                              |
+| `importSessions`                            | `isImportEnabled()` gates CLI import/reconnect allocation in `registerWithPaseo`; assigned-agent adoption is preserved                                     |
+| `generateTitles`                            | `isTitleGenerationEnabled()` gates model title generation in `maybeGenerateSessionTitle`, after cost-free existing-name sync; legacy `NO_TITLE` gates both |
+| `debug`                                     | Existing `PI_PASEO_BRIDGE_DEBUG` enables runtime logging                                                                                                   |
+| `paseoPackage`                              | Pins `PASEO_CLI` used by extension and shim CLI requests                                                                                                   |
+| `host`                                      | `PASEO_HOST` selects native CLI import/inspect and connection endpoint                                                                                     |
+| `passwordFile`                              | Existing `readPaseoPassword()` reads runtime secret, after native inline-env precedence                                                                    |
+| `topology.enable`                           | Existing `PASEO_TMUX_TOPOLOGY` selects native topology import and shim root handling                                                                       |
+| `rootTrustMode`                             | `PI_PASEO_ROOT_TUI_KIND`; constructor enforces explicit unsafe topology root                                                                               |
+| `supervisedLauncher` / `unsafeLauncher`     | `PI_PASEO_TUI_BIN` / `PI_PASEO_UNSAFE_TUI_BIN` select trust-matched fork executable paths                                                                  |
+| `startTimeoutMs`                            | `PI_PASEO_FORK_START_TIMEOUT_MS` consumed by fork startup wait                                                                                             |
+| `rpcExecutable`                             | Pinned RPC wrapper exec target (`PI_REAL_BIN` points at that wrapper)                                                                                      |
+| `permissionGateExtension` / `rpcExtensions` | Explicit RPC `--extension` arguments; mandatory gate and bridge remain loaded with discovery disabled                                                      |
 
 Validation of this refactor is limited to source review and Nix evaluation/
 formatting. No runtime tests, typechecks, smoke scripts, deployments or restarts

@@ -12,7 +12,9 @@ const commands = () => [
 ];
 function deferred() {
   let resolve!: () => void;
-  const promise = new Promise<void>(done => { resolve = done; });
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
   return { promise, resolve };
 }
 
@@ -33,9 +35,12 @@ for (const delivery of [undefined, "steer", "followUp"] as const) {
     let settled = false;
     const pi = {
       getCommands: commands,
-      sendUserMessage() { throw new Error("commands must never become model input"); },
+      sendUserMessage() {
+        throw new Error("commands must never become model input");
+      },
       async dispatchExtensionCommand(name: string, args: string, options: any) {
-        assert.equal(name, "slow-mode"); assert.equal(args, " off\n literal ");
+        assert.equal(name, "slow-mode");
+        assert.equal(args, " off\n literal ");
         assert.equal(
           options.allowDialogs,
           false,
@@ -55,7 +60,7 @@ for (const delivery of [undefined, "steer", "followUp"] as const) {
       undefined,
       (text, type) => notices.push({ message: text, type }),
       delivery,
-    ).then(result => {
+    ).then((result) => {
       settled = true;
       return result;
     });
@@ -75,14 +80,26 @@ test("Stop cancels a command wait without claiming work stopped", async () => {
   let workCompleted = false;
   const pi = {
     getCommands: commands,
-    sendUserMessage() { assert.fail("must not submit model text"); },
+    sendUserMessage() {
+      assert.fail("must not submit model text");
+    },
     async dispatchExtensionCommand(_name: string, _args: string, options: any) {
       notify = options.onNotify;
-      await completion.promise; workCompleted = true;
+      await completion.promise;
+      workCompleted = true;
       return { status: "completed" as const, notifications: [] };
-    } };
-  const pending = dispatchPaseoPrompt(pi, "/slow-mode", "/slow-mode", false, undefined,
-    text => notices.push(text), undefined, controller.signal);
+    },
+  };
+  const pending = dispatchPaseoPrompt(
+    pi,
+    "/slow-mode",
+    "/slow-mode",
+    false,
+    undefined,
+    (text) => notices.push(text),
+    undefined,
+    controller.signal,
+  );
   controller.abort();
   await assert.rejects(pending, /wait aborted.*may still be running/);
   assert.equal(workCompleted, false);
@@ -96,7 +113,9 @@ test("modern admission publishes started and suppresses handled prompts", async 
   const pi = {
     getCommands: commands,
     events: { emit: (name: string, data: unknown) => events.push({ name, data }) },
-    sendUserMessage() { assert.fail("must use admission API"); },
+    sendUserMessage() {
+      assert.fail("must use admission API");
+    },
     async submitUserMessage(_content: unknown, _options: unknown) {
       return { disposition: "started" as const };
     },
@@ -105,16 +124,33 @@ test("modern admission publishes started and suppresses handled prompts", async 
   assert.deepEqual(events, [{ name: "paseo:user-input", data: { text: "literal" } }]);
 
   events.length = 0;
-  await dispatchPaseoPrompt({
-    ...pi,
-    async submitUserMessage() { return { disposition: "handled" as const }; },
-  }, "handled", "handled", false);
+  await dispatchPaseoPrompt(
+    {
+      ...pi,
+      async submitUserMessage() {
+        return { disposition: "handled" as const };
+      },
+    },
+    "handled",
+    "handled",
+    false,
+  );
   assert.deepEqual(events, []);
 
-  await assert.rejects(dispatchPaseoPrompt({
-    ...pi,
-    async submitUserMessage(): Promise<never> { throw new Error("rejected"); },
-  }, "rejected", "rejected", false), PromptAdmissionError);
+  await assert.rejects(
+    dispatchPaseoPrompt(
+      {
+        ...pi,
+        async submitUserMessage(): Promise<never> {
+          throw new Error("rejected");
+        },
+      },
+      "rejected",
+      "rejected",
+      false,
+    ),
+    PromptAdmissionError,
+  );
   assert.deepEqual(events, []);
 });
 
@@ -123,8 +159,12 @@ test("concurrent accepted submissions each publish their own prompt", async () =
   const pi = {
     getCommands: commands,
     events: { emit: (_name: string, data: unknown) => events.push(data) },
-    sendUserMessage() { assert.fail("must use admission API"); },
-    async submitUserMessage() { return { disposition: "queued" as const }; },
+    sendUserMessage() {
+      assert.fail("must use admission API");
+    },
+    async submitUserMessage() {
+      return { disposition: "queued" as const };
+    },
   };
   await Promise.all([
     dispatchPaseoPrompt(pi, "first", "first", false),
@@ -151,11 +191,7 @@ test("template and slash-model routes publish while reload commands do not", asy
   await dispatchPaseoPrompt(pi, "/template", "/template", false);
   await dispatchPaseoPrompt(pi, "/model gpt", "/model gpt", false);
   await dispatchPaseoPrompt(pi, "/remote-reload", "/remote-reload", false);
-  assert.deepEqual(events, [
-    { text: "/review" },
-    { text: "/template" },
-    { text: "/model gpt" },
-  ]);
+  assert.deepEqual(events, [{ text: "/review" }, { text: "/template" }, { text: "/model gpt" }]);
 });
 
 test("legacy sends publish on success and suppress publication on rejection", async () => {
@@ -166,29 +202,60 @@ test("legacy sends publish on success and suppress publication on rejection", as
     sendUserMessage() {},
   };
   await dispatchPaseoPrompt(pi, "void send", "void send", false);
-  await dispatchPaseoPrompt({
-    ...pi,
-    sendUserMessage() { return Promise.resolve(); },
-  }, "async send", "async send", false);
+  await dispatchPaseoPrompt(
+    {
+      ...pi,
+      sendUserMessage() {
+        return Promise.resolve();
+      },
+    },
+    "async send",
+    "async send",
+    false,
+  );
   assert.deepEqual(events, [{ text: "void send" }, { text: "async send" }]);
 
   let asyncError: unknown;
-  await dispatchPaseoPrompt({
-    ...pi,
-    sendUserMessage() { return Promise.reject(new Error("failed")); },
-  }, "failed send", "failed send", false, error => { asyncError = error; });
+  await dispatchPaseoPrompt(
+    {
+      ...pi,
+      sendUserMessage() {
+        return Promise.reject(new Error("failed"));
+      },
+    },
+    "failed send",
+    "failed send",
+    false,
+    (error) => {
+      asyncError = error;
+    },
+  );
   await Promise.resolve();
   assert.deepEqual(events, [{ text: "void send" }, { text: "async send" }]);
   assert.equal((asyncError as Error).message, "failed");
 
-  await assert.rejects(dispatchPaseoPrompt({
-    ...pi,
-    sendUserMessage() { throw new Error("sync failed"); },
-  }, "sync failure", "sync failure", false), PromptAdmissionError);
+  await assert.rejects(
+    dispatchPaseoPrompt(
+      {
+        ...pi,
+        sendUserMessage() {
+          throw new Error("sync failed");
+        },
+      },
+      "sync failure",
+      "sync failure",
+      false,
+    ),
+    PromptAdmissionError,
+  );
   assert.deepEqual(events, [{ text: "void send" }, { text: "async send" }]);
 
-  await dispatchPaseoPrompt({ getCommands: commands, sendUserMessage() {} },
-    "without event bus", "without event bus", false);
+  await dispatchPaseoPrompt(
+    { getCommands: commands, sendUserMessage() {} },
+    "without event bus",
+    "without event bus",
+    false,
+  );
 });
 
 test("legacy prompts retain expansion without an admission receipt", async () => {
@@ -212,14 +279,20 @@ for (const disposition of ["handled", "queued", "started"] as const) {
     let settled = false;
     const pi = {
       getCommands: commands,
-      sendUserMessage() { assert.fail("must use admission API"); },
-      async submitUserMessage() { await gate.promise; return { disposition }; } };
-    const pending = dispatchPaseoPrompt(pi, "literal", "literal", false)
-      .then(value => {
-        settled = true;
-        return value;
-      });
-    await Promise.resolve(); assert.equal(settled, false);
+      sendUserMessage() {
+        assert.fail("must use admission API");
+      },
+      async submitUserMessage() {
+        await gate.promise;
+        return { disposition };
+      },
+    };
+    const pending = dispatchPaseoPrompt(pi, "literal", "literal", false).then((value) => {
+      settled = true;
+      return value;
+    });
+    await Promise.resolve();
+    assert.equal(settled, false);
     gate.resolve();
     assert.deepEqual(await pending, { agentInvoked: disposition !== "handled" });
   });
@@ -230,9 +303,11 @@ test("sync failures and invalid receipts reject before admission", async () => {
   const syncPi = {
     getCommands: commands,
     sendUserMessage() {},
-    submitUserMessage() { throw syncFailure; },
+    submitUserMessage() {
+      throw syncFailure;
+    },
   };
-  await assert.rejects(dispatchPaseoPrompt(syncPi, "literal", "literal", false), error => {
+  await assert.rejects(dispatchPaseoPrompt(syncPi, "literal", "literal", false), (error) => {
     assert.ok(error instanceof PromptAdmissionError);
     assert.equal(error.cause, syncFailure);
     return true;
@@ -241,10 +316,14 @@ test("sync failures and invalid receipts reject before admission", async () => {
   const invalidPi = {
     getCommands: commands,
     sendUserMessage() {},
-    async submitUserMessage() { return {} as any; },
+    async submitUserMessage() {
+      return {} as any;
+    },
   };
-  await assert.rejects(dispatchPaseoPrompt(invalidPi, "literal", "literal", false),
-    PromptAdmissionError);
+  await assert.rejects(
+    dispatchPaseoPrompt(invalidPi, "literal", "literal", false),
+    PromptAdmissionError,
+  );
 });
 
 test("legacy async failures after send remain non-retryable", async () => {
@@ -252,10 +331,16 @@ test("legacy async failures after send remain non-retryable", async () => {
   let observed: unknown;
   const pi = {
     getCommands: commands,
-    sendUserMessage() { return Promise.reject(failure); },
+    sendUserMessage() {
+      return Promise.reject(failure);
+    },
   };
-  assert.deepEqual(await dispatchPaseoPrompt(pi, "literal", "literal", false,
-    error => { observed = error; }), {});
+  assert.deepEqual(
+    await dispatchPaseoPrompt(pi, "literal", "literal", false, (error) => {
+      observed = error;
+    }),
+    {},
+  );
   await Promise.resolve();
   assert.equal(observed, failure);
 });
@@ -264,10 +349,14 @@ test("asynchronous pre-admission rejection remains a recoverable admission failu
   const failure = new Error("authentication unavailable");
   const pi = {
     getCommands: commands,
-    sendUserMessage() { assert.fail("must not fall back after a real rejection"); },
-    async submitUserMessage(): Promise<never> { throw failure; },
+    sendUserMessage() {
+      assert.fail("must not fall back after a real rejection");
+    },
+    async submitUserMessage(): Promise<never> {
+      throw failure;
+    },
   };
-  await assert.rejects(dispatchPaseoPrompt(pi, "literal", "literal", false), error => {
+  await assert.rejects(dispatchPaseoPrompt(pi, "literal", "literal", false), (error) => {
     assert.ok(error instanceof PromptAdmissionError);
     assert.equal(error.cause, failure);
     return true;
@@ -291,7 +380,9 @@ test("ordinary queued messages preserve their delivery options", async () => {
 test("reports real failed and vanished commands without silently submitting them", async () => {
   const pi = {
     getCommands: commands,
-    sendUserMessage() { throw new Error("must not submit"); },
+    sendUserMessage() {
+      throw new Error("must not submit");
+    },
     async dispatchExtensionCommand() {
       return {
         status: "failed" as const,
@@ -300,24 +391,33 @@ test("reports real failed and vanished commands without silently submitting them
       };
     },
   };
+  await assert.rejects(dispatchPaseoPrompt(pi, "/slow-mode", "/slow-mode", false), {
+    message: "literal failure\n  detail",
+  });
   await assert.rejects(
-    dispatchPaseoPrompt(pi, "/slow-mode", "/slow-mode", false),
-    { message: "literal failure\n  detail" },
-  );
-  await assert.rejects(
-    dispatchPaseoPrompt({
-      ...pi,
-      dispatchExtensionCommand: async () => ({
-        status: "not_found" as const,
-        notifications: [],
-      }),
-    }, "/slow-mode", "/slow-mode", false),
+    dispatchPaseoPrompt(
+      {
+        ...pi,
+        dispatchExtensionCommand: async () => ({
+          status: "not_found" as const,
+          notifications: [],
+        }),
+      },
+      "/slow-mode",
+      "/slow-mode",
+      false,
+    ),
     /no longer available/,
   );
 });
 
 test("unpatched runtimes and command attachments fail explicitly", async () => {
-  const pi = { getCommands: commands, sendUserMessage() { throw new Error("must not submit"); } };
+  const pi = {
+    getCommands: commands,
+    sendUserMessage() {
+      throw new Error("must not submit");
+    },
+  };
   await assert.rejects(
     dispatchPaseoPrompt(pi, "/slow-mode", "/slow-mode", false),
     /cannot report extension command outcomes/,

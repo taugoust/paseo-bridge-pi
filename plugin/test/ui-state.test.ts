@@ -2,7 +2,14 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { gateControlsDisabled, gateLabel, hasNativeAccessModes } from "../shared/ui-state.ts";
 
-const ready = { available: true, enabled: false, pending: false, fetching: false, stale: false, error: false };
+const ready = {
+  available: true,
+  enabled: false,
+  pending: false,
+  fetching: false,
+  stale: false,
+  error: false,
+};
 
 test("access labels map to the existing prompt policy without defaulting unknown state", () => {
   assert.equal(gateLabel({ available: true, enabled: true }), "Dangerous ask");

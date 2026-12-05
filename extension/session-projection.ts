@@ -1,5 +1,8 @@
 export interface SessionProjectionApi {
-  buildSessionProjection?: (entries: any[], leafId?: string | null) => { entries?: any[]; messages?: any[] };
+  buildSessionProjection?: (
+    entries: any[],
+    leafId?: string | null,
+  ) => { entries?: any[]; messages?: any[] };
   buildSessionContext: (entries: any[], leafId?: string | null) => { messages: any[] };
 }
 
@@ -11,7 +14,11 @@ export function buildProjectedHistory(
 ): { messages: any[]; projectedEntries: any[]; hasProjection: boolean } {
   if (typeof api.buildSessionProjection === "function") {
     const projection = api.buildSessionProjection(entries, leafId);
-    return { messages: projection.messages ?? [], projectedEntries: projection.entries ?? [], hasProjection: Array.isArray(projection.entries) };
+    return {
+      messages: projection.messages ?? [],
+      projectedEntries: projection.entries ?? [],
+      hasProjection: Array.isArray(projection.entries),
+    };
   }
   // Older Pi versions expose only buildSessionContext. Do not reconstruct a
   // projection from raw tree entries: that can resurrect context-edit omissions.
@@ -19,12 +26,16 @@ export function buildProjectedHistory(
   return { messages: context.messages ?? [], projectedEntries: [], hasProjection: false };
 }
 
-export function projectedUserCaptures(projectedEntries: any[]): Array<{ id: string; parentId: string | null; text: string }> {
+export function projectedUserCaptures(
+  projectedEntries: any[],
+): Array<{ id: string; parentId: string | null; text: string }> {
   const captures: Array<{ id: string; parentId: string | null; text: string }> = [];
   for (const projected of projectedEntries) {
     const source = projected?.sourceEntry;
     if (source?.type !== "message" || source.message?.role !== "user") continue;
-    const projectedMessage = (projected.messages ?? []).find((message: any) => message?.role === "user");
+    const projectedMessage = (projected.messages ?? []).find(
+      (message: any) => message?.role === "user",
+    );
     if (!projectedMessage) continue;
     captures.push({
       id: source.id,

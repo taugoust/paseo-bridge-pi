@@ -6,8 +6,16 @@ import { registerSessionAccountUsage } from "./server/session-account-usage";
 import { createHandlers, readOperatorDescriptor } from "./server/operator";
 import { permissionGateSetRpc, permissionGateStatusRpc } from "./shared/permission-gate";
 import { createExistingChildRouteHandler } from "./server/existing-child-route";
-import { harnessJobsListRpc, harnessJobsOutputRpc, harnessSubagentsListRpc, harnessSubagentReportRpc, harnessSubagentConversationRpc, harnessSubagentRouteRpc, harnessStatusRpc } from "./shared/harness-readonly";
-import { observabilitySnapshotRpc } from './shared/observability';
+import {
+  harnessJobsListRpc,
+  harnessJobsOutputRpc,
+  harnessSubagentsListRpc,
+  harnessSubagentReportRpc,
+  harnessSubagentConversationRpc,
+  harnessSubagentRouteRpc,
+  harnessStatusRpc,
+} from "./shared/harness-readonly";
+import { observabilitySnapshotRpc } from "./shared/observability";
 import { createHarnessReadOnlyHandlers } from "./server/harness-readonly";
 import { createForegroundTasksHandlers } from "./server/foreground-tasks";
 import { foregroundTasksRpc, foregroundTasksStatusRpc } from "./shared/foreground-tasks";

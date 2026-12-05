@@ -5,5 +5,8 @@ import type { PluginClientContext } from "@getpaseo/plugin/client";
 export default function contribute(client: PluginClientContext) {
   const stopActivity = contributeObservability(client);
   const stopAccounts = contributeAccountControls(client);
-  return () => { stopAccounts(); stopActivity(); };
+  return () => {
+    stopAccounts();
+    stopActivity();
+  };
 }

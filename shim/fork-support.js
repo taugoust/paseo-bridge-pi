@@ -11,11 +11,12 @@ const CHAT_HISTORY_CLOSE = "</chat-history-summary>";
 function normalizePath(value) {
   if (typeof value !== "string" || !value.trim()) return null;
   const trimmed = value.trim();
-  const expanded = trimmed === "~"
-    ? os.homedir()
-    : trimmed.startsWith("~/")
-      ? path.join(os.homedir(), trimmed.slice(2))
-      : trimmed;
+  const expanded =
+    trimmed === "~"
+      ? os.homedir()
+      : trimmed.startsWith("~/")
+        ? path.join(os.homedir(), trimmed.slice(2))
+        : trimmed;
   return path.resolve(expanded);
 }
 
@@ -51,8 +52,10 @@ export function parseForkPrompt(message) {
       bodyStart += 1;
       break;
     }
-    if (line.startsWith("Source agent: ")) agentTitle = line.slice("Source agent: ".length).trim() || null;
-    else if (line.startsWith("Source directory: ")) cwd = line.slice("Source directory: ".length).trim() || null;
+    if (line.startsWith("Source agent: "))
+      agentTitle = line.slice("Source agent: ".length).trim() || null;
+    else if (line.startsWith("Source directory: "))
+      cwd = line.slice("Source directory: ".length).trim() || null;
     else {
       const fields = [
         ["Source agent ID", "agentId"],
@@ -72,9 +75,12 @@ export function parseForkPrompt(message) {
   const body = lines.slice(bodyStart).join("\n").trim();
   const assistantMarker = "[Assistant] ";
   const assistantStart = body.lastIndexOf(`\n${assistantMarker}`);
-  const boundaryText = assistantStart === -1
-    ? body.startsWith(assistantMarker) ? body.slice(assistantMarker.length).trim() : null
-    : body.slice(assistantStart + 1 + assistantMarker.length).trim();
+  const boundaryText =
+    assistantStart === -1
+      ? body.startsWith(assistantMarker)
+        ? body.slice(assistantMarker.length).trim()
+        : null
+      : body.slice(assistantStart + 1 + assistantMarker.length).trim();
   if (!boundaryText && identityFields.size === 0) return null;
 
   const before = message.slice(0, start).trim();
@@ -110,13 +116,19 @@ function readAgentMap(agentMapFile) {
 export function listPaseoAgents(options = {}) {
   const cli = options.paseoCli || process.env.PASEO_CLI || "paseo";
   const target = paseoTargetOptions(process.env);
-  const result = spawnSync(cli, [...(options.cliArgsPrefix ?? []), "agent", "ls", "-g", "--json", ...target.args], {
-    encoding: "utf8",
-    env: target.env,
-    timeout: options.timeoutMs ?? 10_000,
-  });
+  const result = spawnSync(
+    cli,
+    [...(options.cliArgsPrefix ?? []), "agent", "ls", "-g", "--json", ...target.args],
+    {
+      encoding: "utf8",
+      env: target.env,
+      timeout: options.timeoutMs ?? 10_000,
+    },
+  );
   if (result.status !== 0) {
-    throw new Error(`could not list Paseo agents: ${(result.stderr || result.stdout || "unknown error").trim()}`);
+    throw new Error(
+      `could not list Paseo agents: ${(result.stderr || result.stdout || "unknown error").trim()}`,
+    );
   }
   const parsed = JSON.parse(result.stdout);
   if (!Array.isArray(parsed)) throw new Error("Paseo agent list did not return an array");
@@ -140,9 +152,11 @@ function resolveIdentitySource(fork, targetAgentId, agents, agentMap, agentMapEr
   if (["agentId", "sessionId", "entryId"].some((key) => !identity[key])) {
     throw new Error("fork identity is incomplete");
   }
-  if (/[\s\x00-\x1f\x7f]/.test(identity.agentId)
-    || /[\s\x00-\x1f\x7f]/.test(identity.entryId)
-    || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(identity.sessionId)) {
+  if (
+    /[\s\x00-\x1f\x7f]/.test(identity.agentId) ||
+    /[\s\x00-\x1f\x7f]/.test(identity.entryId) ||
+    !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(identity.sessionId)
+  ) {
     throw new Error("fork identity is malformed");
   }
   if (identity.agentId === targetAgentId) throw new Error("fork source agent is the target agent");
@@ -163,7 +177,9 @@ function resolveIdentitySource(fork, targetAgentId, agents, agentMap, agentMapEr
       continue;
     }
     let session;
-    try { session = readSession(sessionFile); } catch {
+    try {
+      session = readSession(sessionFile);
+    } catch {
       corruptFile = true;
       continue;
     }
@@ -195,12 +211,14 @@ function resolveIdentitySource(fork, targetAgentId, agents, agentMap, agentMapEr
 }
 
 function readSession(sessionFile) {
-  const records = fs.readFileSync(sessionFile, "utf8")
+  const records = fs
+    .readFileSync(sessionFile, "utf8")
     .split("\n")
     .filter(Boolean)
     .map((line) => JSON.parse(line));
   const header = records.find((entry) => entry?.type === "session");
-  if (!header || typeof header.cwd !== "string") throw new Error(`invalid Pi session: ${sessionFile}`);
+  if (!header || typeof header.cwd !== "string")
+    throw new Error(`invalid Pi session: ${sessionFile}`);
   return { header, entries: records.filter((entry) => entry?.type !== "session") };
 }
 
@@ -211,17 +229,24 @@ function assistantEntries(entries, historyBody) {
     const text = textContent(entry.message.content).trim();
     if (!text) continue;
     const needle = `[Assistant] ${text}`;
-    for (let start = historyBody.indexOf(needle); start !== -1; start = historyBody.indexOf(needle, start + 1)) {
+    for (
+      let start = historyBody.indexOf(needle);
+      start !== -1;
+      start = historyBody.indexOf(needle, start + 1)
+    ) {
       if (start && historyBody[start - 1] !== "\n") continue;
       const end = start + needle.length;
       const tail = historyBody.slice(end);
       // Match complete native text first: markers inside it are not delimiters.
-      const trailingTools = /^\n+\[(?!Assistant\]|User\])[^\]\n]+\](?: |\n|$)/.test(tail)
-        && !/^\[(?:Assistant|User)\]/m.test(tail);
+      const trailingTools =
+        /^\n+\[(?!Assistant\]|User\])[^\]\n]+\](?: |\n|$)/.test(tail) &&
+        !/^\[(?:Assistant|User)\]/m.test(tail);
       if (!tail || trailingTools) matches.push({ entry, start, end, trailingTools });
     }
   }
-  return matches.filter((match) => !matches.some((other) => other.start < match.start && other.end > match.start));
+  return matches.filter(
+    (match) => !matches.some((other) => other.start < match.start && other.end > match.start),
+  );
 }
 
 // Query the running session, never infer its active leaf from JSONL append order.
@@ -230,9 +255,18 @@ export function readLiveForkSnapshot(sessionFile) {
   const key = crypto.createHash("sha256").update(path.resolve(sessionFile)).digest("hex");
   let record;
   try {
-    record = JSON.parse(fs.readFileSync(path.join(os.homedir(), ".pi", "paseo-bridge", "runtimes", `${key}.json`), "utf8"));
-  } catch { /* Fall back to the ordinary session socket. */ }
-  const dir = process.env.XDG_RUNTIME_DIR ? path.join(process.env.XDG_RUNTIME_DIR, "pi-paseo") : path.join(os.homedir(), ".pi", "paseo-bridge");
+    record = JSON.parse(
+      fs.readFileSync(
+        path.join(os.homedir(), ".pi", "paseo-bridge", "runtimes", `${key}.json`),
+        "utf8",
+      ),
+    );
+  } catch {
+    /* Fall back to the ordinary session socket. */
+  }
+  const dir = process.env.XDG_RUNTIME_DIR
+    ? path.join(process.env.XDG_RUNTIME_DIR, "pi-paseo")
+    : path.join(os.homedir(), ".pi", "paseo-bridge");
   const socketPath = `${record?.bridgeSocket || path.join(dir, `${key.slice(0, 20)}.sock`)}.fork`;
   const script = `
     const net = require('node:net');
@@ -251,19 +285,34 @@ export function readLiveForkSnapshot(sessionFile) {
         }
       }
     });`;
-  const result = spawnSync(process.execPath, ["-e", script, socketPath], { encoding: "utf8", timeout: 6000, maxBuffer: 64 * 1024 * 1024 });
+  const result = spawnSync(process.execPath, ["-e", script, socketPath], {
+    encoding: "utf8",
+    timeout: 6000,
+    maxBuffer: 64 * 1024 * 1024,
+  });
   let response;
-  try { response = JSON.parse(result.stdout); } catch { /* Fail closed below. */ }
-  if (result.status !== 0 || !response?.success || response.data?.sessionFile !== path.resolve(sessionFile)) {
-    throw new Error("could not obtain the current native branch snapshot; update the source bridge and retry");
+  try {
+    response = JSON.parse(result.stdout);
+  } catch {
+    /* Fail closed below. */
+  }
+  if (
+    result.status !== 0 ||
+    !response?.success ||
+    response.data?.sessionFile !== path.resolve(sessionFile)
+  ) {
+    throw new Error(
+      "could not obtain the current native branch snapshot; update the source bridge and retry",
+    );
   }
   return response.data;
 }
 
 function branchEntries(entries, leafId) {
   const byId = new Map(entries.map((entry) => [entry.id, entry]));
-  const branch = [], seen = new Set();
-  for (let id = leafId; id; ) {
+  const branch = [],
+    seen = new Set();
+  for (let id = leafId; id;) {
     if (seen.has(id) || !byId.has(id)) throw new Error("invalid native branch snapshot");
     seen.add(id);
     const entry = byId.get(id);
@@ -281,8 +330,9 @@ function effectiveForkBranch(branch) {
   if (firstKeptId === compaction.id) {
     return [compaction, ...branch.slice(compactionIndex + 1)];
   }
-  const firstKeptIndex = branch.findIndex((entry, index) =>
-    index < compactionIndex && entry.id === firstKeptId);
+  const firstKeptIndex = branch.findIndex(
+    (entry, index) => index < compactionIndex && entry.id === firstKeptId,
+  );
   if (firstKeptIndex === -1) throw new Error("invalid native compaction checkpoint");
   return [
     compaction,
@@ -296,9 +346,11 @@ function validateToolContext(messages) {
   let batch = null;
   for (const message of messages) {
     if (message.role === "toolResult") {
-      if (!pending.delete(message.toolCallId)) throw new Error("unmatched tool result in native fork context");
+      if (!pending.delete(message.toolCallId))
+        throw new Error("unmatched tool result in native fork context");
     } else {
-      if (pending.size) throw new Error("incomplete tool exchange in native fork context; retry when complete");
+      if (pending.size)
+        throw new Error("incomplete tool exchange in native fork context; retry when complete");
       for (const block of Array.isArray(message.content) ? message.content : []) {
         if (block.type === "toolCall") {
           if (!block.id || pending.has(block.id)) throw new Error("invalid native tool call IDs");
@@ -312,7 +364,8 @@ function validateToolContext(messages) {
 }
 
 export function resolveForkSource(input) {
-  const agentMapFile = input.agentMapFile ?? path.join(os.homedir(), ".pi", "paseo-bridge", "agents.json");
+  const agentMapFile =
+    input.agentMapFile ?? path.join(os.homedir(), ".pi", "paseo-bridge", "agents.json");
   const agentMapState = readAgentMap(agentMapFile);
   const identityMatch = resolveIdentitySource(
     input.fork,
@@ -354,12 +407,20 @@ export function resolveForkSource(input) {
       const callIds = unfinished.content
         .filter((block) => block.type === "toolCall")
         .map((block) => block.id);
-      const index = effectiveBranch.findIndex((entry) => entry.type === "message"
-        && entry.message.role === "assistant"
-        && entry.message.content?.some((block) => block.type === "toolCall"
-          && callIds.includes(block.id)));
-      if (index < 1 || !effectiveBranch.slice(0, index).some((entry) =>
-        entry.type === "message" && entry.message.role === "assistant")) {
+      const index = effectiveBranch.findIndex(
+        (entry) =>
+          entry.type === "message" &&
+          entry.message.role === "assistant" &&
+          entry.message.content?.some(
+            (block) => block.type === "toolCall" && callIds.includes(block.id),
+          ),
+      );
+      if (
+        index < 1 ||
+        !effectiveBranch
+          .slice(0, index)
+          .some((entry) => entry.type === "message" && entry.message.role === "assistant")
+      ) {
         throw new Error("cannot safely trim unfinished tools to a completed native checkpoint");
       }
       identityMatch.sourceEntryId = effectiveBranch[index - 1].id;
@@ -382,7 +443,8 @@ export function resolveForkSource(input) {
     } catch {
       continue;
     }
-    if (input.fork.cwd && normalizePath(session.header.cwd) !== normalizePath(input.fork.cwd)) continue;
+    if (input.fork.cwd && normalizePath(session.header.cwd) !== normalizePath(input.fork.cwd))
+      continue;
     for (const { entry, trailingTools } of assistantEntries(session.entries, input.fork.body)) {
       matches.push({
         sourceAgent: agentsById.get(agentId),
@@ -399,7 +461,9 @@ export function resolveForkSource(input) {
     throw new Error("could not match the Paseo fork context to an attached Pi session entry");
   }
   if (matches.length > 1) {
-    throw new Error("the Paseo fork context matched multiple Pi session entries; refusing an ambiguous fork");
+    throw new Error(
+      "the Paseo fork context matched multiple Pi session entries; refusing an ambiguous fork",
+    );
   }
   const match = matches[0];
   if (match.trailingTools) {
@@ -413,14 +477,28 @@ export function resolveForkSource(input) {
     if (!branch.some((entry) => entry.id === match.sourceEntryId)) {
       throw new Error("the terminal assistant anchor is not on the current native branch");
     }
-    if (!Array.isArray(snapshot.messages)) throw new Error("missing native session context in fork snapshot");
+    if (!Array.isArray(snapshot.messages))
+      throw new Error("missing native session context in fork snapshot");
     const unfinished = validateToolContext(snapshot.messages);
     match.sourceEntryId = snapshot.leafId;
     if (unfinished) {
-      const callIds = unfinished.content.filter((block) => block.type === "toolCall").map((block) => block.id);
-      const index = branch.findIndex((entry) => entry.type === "message" && entry.message.role === "assistant"
-        && entry.message.content?.some((block) => block.type === "toolCall" && callIds.includes(block.id)));
-      if (index < 1 || !branch.slice(0, index).some((entry) => entry.type === "message" && entry.message.role === "assistant")) {
+      const callIds = unfinished.content
+        .filter((block) => block.type === "toolCall")
+        .map((block) => block.id);
+      const index = branch.findIndex(
+        (entry) =>
+          entry.type === "message" &&
+          entry.message.role === "assistant" &&
+          entry.message.content?.some(
+            (block) => block.type === "toolCall" && callIds.includes(block.id),
+          ),
+      );
+      if (
+        index < 1 ||
+        !branch
+          .slice(0, index)
+          .some((entry) => entry.type === "message" && entry.message.role === "assistant")
+      ) {
         throw new Error("cannot safely trim unfinished tools to a completed native checkpoint");
       }
       match.sourceEntryId = branch[index - 1].id;
@@ -433,7 +511,9 @@ export function resolveForkSource(input) {
 
 export function createForkedSession(sourceSessionFile, sourceEntryId, snapshot) {
   const { header, entries } = snapshot ?? readSession(sourceSessionFile);
-  const byId = new Map(entries.filter((entry) => typeof entry?.id === "string").map((entry) => [entry.id, entry]));
+  const byId = new Map(
+    entries.filter((entry) => typeof entry?.id === "string").map((entry) => [entry.id, entry]),
+  );
   const reversed = [];
   let currentId = sourceEntryId;
   const seen = new Set();
@@ -458,7 +538,10 @@ export function createForkedSession(sourceSessionFile, sourceEntryId, snapshot) 
 
   const timestamp = new Date().toISOString();
   const sessionId = crypto.randomUUID();
-  const output = path.join(path.dirname(sourceSessionFile), `${timestamp.replace(/[:.]/g, "-")}_${sessionId}.jsonl`);
+  const output = path.join(
+    path.dirname(sourceSessionFile),
+    `${timestamp.replace(/[:.]/g, "-")}_${sessionId}.jsonl`,
+  );
   const forkHeader = {
     type: "session",
     version: header.version,
@@ -467,7 +550,8 @@ export function createForkedSession(sourceSessionFile, sourceEntryId, snapshot) 
     cwd: header.cwd,
     parentSession: sourceSessionFile,
   };
-  const content = [forkHeader, ...rechained].map((entry) => JSON.stringify(entry)).join("\n") + "\n";
+  const content =
+    [forkHeader, ...rechained].map((entry) => JSON.stringify(entry)).join("\n") + "\n";
   fs.writeFileSync(output, content, { encoding: "utf8", mode: 0o600, flag: "wx" });
   return output;
 }
@@ -489,7 +573,10 @@ export function resolveForkPlan(input) {
     ...source,
     targetAgentId: input.targetAgentId,
     targetWorkspaceId: targetAgent.workspaceId ?? null,
-    placement: source.sourceWorkspaceId && source.sourceWorkspaceId === targetAgent.workspaceId ? "pane" : "window",
+    placement:
+      source.sourceWorkspaceId && source.sourceWorkspaceId === targetAgent.workspaceId
+        ? "pane"
+        : "window",
     nextPrompt: fork.nextPrompt,
     fork,
   };

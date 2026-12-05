@@ -167,7 +167,9 @@ export function ChangeRow({
   }
   return (
     <View style={styles.reviewItem}>
-      <Text style={styles.entryTitle} selectable>{memoryText(entry)}</Text>
+      <Text style={styles.entryTitle} selectable>
+        {memoryText(entry)}
+      </Text>
       <Text style={styles.meta}>{memoryMeta(entry)}</Text>
       <View style={styles.actions}>
         <ActionButton
@@ -224,7 +226,11 @@ export function MemoryRow({
   if (editing) {
     return (
       <View style={[styles.entry, styles.expanded]}>
-        {detail ? <Text style={styles.meta} selectable>{detail}</Text> : null}
+        {detail ? (
+          <Text style={styles.meta} selectable>
+            {detail}
+          </Text>
+        ) : null}
         <MemoryEditor
           entry={entry}
           styles={styles}
@@ -264,7 +270,11 @@ export function MemoryRow({
       </Pressable>
       {open ? (
         <View style={styles.expanded}>
-          {detail ? <Text style={styles.meta} selectable>{detail}</Text> : null}
+          {detail ? (
+            <Text style={styles.meta} selectable>
+              {detail}
+            </Text>
+          ) : null}
           <View style={styles.actions}>
             <ActionButton
               styles={styles}

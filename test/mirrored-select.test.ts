@@ -5,7 +5,9 @@ import { coordinateMirroredSelect } from "../extension/mirrored-select.ts";
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
-  const promise = new Promise<T>((done) => { resolve = done; });
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
   return { promise, resolve };
 }
 
@@ -14,12 +16,17 @@ test("remote selection wins and dismisses the terminal prompt", async () => {
   let localAborted = false;
   const result = coordinateMirroredSelect({
     remoteResult: remote.promise,
-    localSelect: (signal) => new Promise((resolve) => {
-      signal.addEventListener("abort", () => {
-        localAborted = true;
-        resolve(undefined);
-      }, { once: true });
-    }),
+    localSelect: (signal) =>
+      new Promise((resolve) => {
+        signal.addEventListener(
+          "abort",
+          () => {
+            localAborted = true;
+            resolve(undefined);
+          },
+          { once: true },
+        );
+      }),
     resolveLocal: async () => assert.fail("terminal response must not be submitted"),
     finishRemote: () => assert.fail("already-resolved Paseo prompt must not be finished twice"),
   });
@@ -45,7 +52,9 @@ test("terminal selection resolves Paseo and uses the daemon-authoritative answer
         },
       };
     },
-    finishRemote: (value) => { finished = value; },
+    finishRemote: (value) => {
+      finished = value;
+    },
   });
 
   assert.equal(result, "Allow for session");

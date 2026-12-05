@@ -23,9 +23,14 @@ const result = (id: string, callId: string) => ({
 });
 
 test("fork identity defaults to the live native branch leaf", () => {
-  const branch = [user("user-entry"), assistant("answer-entry", "response-1"), {
-    type: "custom", id: "live-leaf",
-  }];
+  const branch = [
+    user("user-entry"),
+    assistant("answer-entry", "response-1"),
+    {
+      type: "custom",
+      id: "live-leaf",
+    },
+  ];
   assert.equal(resolveForkEntryId(branch), "live-leaf");
   assert.equal(resolveForkEntryId([]), null);
 });

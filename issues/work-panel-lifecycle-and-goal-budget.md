@@ -1,6 +1,7 @@
 # Work panel lifecycle, sizing and Goals creation
 
 ## Status
+
 Implemented locally; deployment verification pending.
 
 ## Requirements and implementation

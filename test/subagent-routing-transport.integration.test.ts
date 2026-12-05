@@ -72,7 +72,10 @@ test("the relay carries subagent routing requests on its own socket", async () =
     for (const operation of ["snapshot", "providers", "set"]) {
       assert.deepEqual(await call({ operation, ...scoped }), { ok: true });
     }
-    assert.deepEqual(received.map((request) => request.operation), ["snapshot", "providers", "set"]);
+    assert.deepEqual(
+      received.map((request) => request.operation),
+      ["snapshot", "providers", "set"],
+    );
 
     // Unknown operations, wrong sessions and wrong capabilities never reach Pi.
     await assert.rejects(call({ operation: "start", ...scoped }));

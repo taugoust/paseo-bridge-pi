@@ -34,6 +34,9 @@ export function writeJson(file, value) {
 export function isOurShimCommand(command) {
   return (
     Array.isArray(command) &&
-    command.some((part) => typeof part === "string" && norm(part).toLowerCase().endsWith("/shim/pi-paseo-shim.js"))
+    command.some(
+      (part) =>
+        typeof part === "string" && norm(part).toLowerCase().endsWith("/shim/pi-paseo-shim.js"),
+    )
   );
 }

@@ -8,16 +8,18 @@ const compilerPath = process.env.PASEO_PLUGIN_COMPILER;
 assert.ok(compilerPath, "PASEO_PLUGIN_COMPILER is required");
 const root = fileURLToPath(new URL("../", import.meta.url));
 const require = createRequire(resolve(compilerPath));
-const nodes = (node) => !node || typeof node !== "object"
-  ? []
-  : [node, ...[node.props?.children].flat(Infinity).flatMap(nodes)];
-const text = (node) => typeof node === "string"
-  ? node
-  : Array.isArray(node)
-    ? node.map(text).join(" ")
-    : node && typeof node === "object"
-      ? text(node.props?.children ?? [])
-      : "";
+const nodes = (node) =>
+  !node || typeof node !== "object"
+    ? []
+    : [node, ...[node.props?.children].flat(Infinity).flatMap(nodes)];
+const text = (node) =>
+  typeof node === "string"
+    ? node
+    : Array.isArray(node)
+      ? node.map(text).join(" ")
+      : node && typeof node === "object"
+        ? text(node.props?.children ?? [])
+        : "";
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 
 function renderer() {
@@ -33,11 +35,12 @@ function renderer() {
         active.slots[index] = typeof initial === "function" ? initial() : initial;
       }
       const owner = active;
-      return [owner.slots[index], (value) => {
-        owner.slots[index] = typeof value === "function"
-          ? value(owner.slots[index])
-          : value;
-      }];
+      return [
+        owner.slots[index],
+        (value) => {
+          owner.slots[index] = typeof value === "function" ? value(owner.slots[index]) : value;
+        },
+      ];
     },
     useRef(initial) {
       const [ref] = hooks.useState(() => ({ current: initial }));
@@ -188,8 +191,7 @@ function fixture(clientBundle) {
             assert.equal(request.expected, entry.body);
             data.pending = data.pending.filter((item) => item.id !== request.id);
           } else if (request.kind === "forget") {
-            const entry = [...data.facts, ...data.lessons]
-              .find((item) => item.id === request.id);
+            const entry = [...data.facts, ...data.lessons].find((item) => item.id === request.id);
             assert.equal(request.expected, entry.body);
             data.facts = data.facts.filter((item) => item.id !== request.id);
             data.lessons = data.lessons.filter((item) => item.id !== request.id);
@@ -220,10 +222,15 @@ function fixture(clientBundle) {
       return {
         Fragment: "Fragment",
         ...ui.hooks,
-        createElement: (type, props, ...children) => ui.jsx(type, {
-          ...props,
-          ...(children.length ? { children } : {}),
-        }, props?.key),
+        createElement: (type, props, ...children) =>
+          ui.jsx(
+            type,
+            {
+              ...props,
+              ...(children.length ? { children } : {}),
+            },
+            props?.key,
+          ),
       };
     }
     if (name === "@tanstack/react-query") {
@@ -295,9 +302,15 @@ function fixture(clientBundle) {
     calls,
     invalidations,
     cleanup,
-    setSearchResults(value) { searchResults = value; },
-    setNextMutationError(value) { nextMutationError = value; },
-    setNextSearchError(value) { nextSearchError = value; },
+    setSearchResults(value) {
+      searchResults = value;
+    },
+    setNextMutationError(value) {
+      nextMutationError = value;
+    },
+    setNextSearchError(value) {
+      nextSearchError = value;
+    },
   };
 }
 
@@ -333,16 +346,19 @@ test("compiled Pi memory pane renders and drives its real bridge actions", async
   command.onSelect({ openPanel: (id) => opened.push(id) });
   assert.deepEqual(opened, ["pi-memory"]);
   const render = (overrides = {}) => app.ui.render(panel.Component, { ...props, ...overrides });
-  const findButtonOrNull = (tree, label) => nodes(tree).find((item) => item.type === "Pressable"
-    && item.props.accessibilityLabel === label);
+  const findButtonOrNull = (tree, label) =>
+    nodes(tree).find(
+      (item) => item.type === "Pressable" && item.props.accessibilityLabel === label,
+    );
   const findButton = (tree, label) => {
-    const node = nodes(tree).find((item) => item.type === "Pressable"
-      && item.props.accessibilityLabel === label);
+    const node = nodes(tree).find(
+      (item) => item.type === "Pressable" && item.props.accessibilityLabel === label,
+    );
     assert.ok(node, `expected actionable control ${label}`);
     return node;
   };
-  const callsFor = (kind) => app.calls.filter((call) => call.name === "pi_memory"
-    && call.input.request.kind === kind);
+  const callsFor = (kind) =>
+    app.calls.filter((call) => call.name === "pi_memory" && call.input.request.kind === kind);
   const assertNoIrrelevantActions = (tree) => {
     const labels = nodes(tree)
       .filter((node) => node.type === "Pressable")
@@ -358,34 +374,55 @@ test("compiled Pi memory pane renders and drives its real bridge actions", async
     assert.ok(!text(tree).includes(fact.id), "rows don't show internal ids");
     assert.ok(!text(tree).includes(fact.title), "collapsed facts show their text, not their key");
     assertNoIrrelevantActions(tree);
-    assert.ok(!/Decision|budget|Undo|\[\[/.test(text(tree)),
-      "the Pi pane omits decisions, budgets, Undo and link controls");
-    const review = nodes(tree).find((node) => node.type === "View"
-      && node.props.style?.borderWidth === 1
-      && node.props.style?.backgroundColor === colors.surface1);
+    assert.ok(
+      !/Decision|budget|Undo|\[\[/.test(text(tree)),
+      "the Pi pane omits decisions, budgets, Undo and link controls",
+    );
+    const review = nodes(tree).find(
+      (node) =>
+        node.type === "View" &&
+        node.props.style?.borderWidth === 1 &&
+        node.props.style?.backgroundColor === colors.surface1,
+    );
     assert.ok(review, "pending entries render inside the bordered review surface");
     assert.equal(review.props.style.marginHorizontal, 16);
     assert.equal(review.props.style.borderRadius, 8);
-    const pendingRow = nodes(review).find((node) => node.type === "View"
-      && node.props.style?.paddingHorizontal === 12
-      && nodes(node).some((child) => child.props?.children === pendingFact.body));
+    const pendingRow = nodes(review).find(
+      (node) =>
+        node.type === "View" &&
+        node.props.style?.paddingHorizontal === 12 &&
+        nodes(node).some((child) => child.props?.children === pendingFact.body),
+    );
     assert.ok(pendingRow, "the exact pending value is visible before a decision");
     assert.equal(pendingRow.props.style.paddingVertical, 8);
-    assert.ok(nodes(pendingRow).some((node) => node.type === "Pressable"
-      && node.props.accessibilityLabel === `Accept ${pendingFact.id}`));
-    assert.ok(nodes(pendingRow).some((node) => node.type === "Pressable"
-      && node.props.accessibilityLabel === `Reject ${pendingFact.id}`));
+    assert.ok(
+      nodes(pendingRow).some(
+        (node) =>
+          node.type === "Pressable" && node.props.accessibilityLabel === `Accept ${pendingFact.id}`,
+      ),
+    );
+    assert.ok(
+      nodes(pendingRow).some(
+        (node) =>
+          node.type === "Pressable" && node.props.accessibilityLabel === `Reject ${pendingFact.id}`,
+      ),
+    );
     const compactTree = render({ layout: { platform: "web", compact: true } });
-    const compactReview = nodes(compactTree).find((node) => node.type === "View"
-      && node.props.style?.borderWidth === 1
-      && node.props.style?.backgroundColor === colors.surface1);
+    const compactReview = nodes(compactTree).find(
+      (node) =>
+        node.type === "View" &&
+        node.props.style?.borderWidth === 1 &&
+        node.props.style?.backgroundColor === colors.surface1,
+    );
     assert.equal(compactReview.props.style.marginHorizontal, 12);
     assert.equal(compactReview.props.style.paddingVertical, 4);
-    const compactRow = nodes(compactReview).find((node) => node.type === "View"
-      && node.props.style?.paddingHorizontal === 10);
+    const compactRow = nodes(compactReview).find(
+      (node) => node.type === "View" && node.props.style?.paddingHorizontal === 10,
+    );
     assert.ok(compactRow, "compact review row retains its narrower inset");
-    const compactHeader = nodes(compactTree).find((node) => node.type === "View"
-      && node.props.style?.borderBottomWidth === 1);
+    const compactHeader = nodes(compactTree).find(
+      (node) => node.type === "View" && node.props.style?.borderBottomWidth === 1,
+    );
     assert.equal(compactHeader.props.style.paddingHorizontal, 12);
     assert.equal(compactHeader.props.style.paddingVertical, 10);
     tree = render();
@@ -417,8 +454,9 @@ test("compiled Pi memory pane renders and drives its real bridge actions", async
     tree = render();
     assert.ok(text(tree).includes(fact.body), "expanded accepted facts show their body");
     assert.ok(text(tree).includes(fact.title), "expanded facts show their key");
-    assert.ok(nodes(tree).some((node) => node.type === "Icon"
-      && node.props.name === "ChevronDown"));
+    assert.ok(
+      nodes(tree).some((node) => node.type === "Icon" && node.props.name === "ChevronDown"),
+    );
     await findButton(tree, `Forget ${fact.id}`).props.onPress();
     tree = render();
     assert.deepEqual(callsFor("forget").at(-1).input.request, {
@@ -428,8 +466,9 @@ test("compiled Pi memory pane renders and drives its real bridge actions", async
     });
     assert.ok(!text(tree).includes(fact.body));
 
-    const input = nodes(tree).find((node) => node.type === "TextInput"
-      && node.props.accessibilityLabel === "Search memory");
+    const input = nodes(tree).find(
+      (node) => node.type === "TextInput" && node.props.accessibilityLabel === "Search memory",
+    );
     input.props.onChangeText("  editor setup  ");
     tree = render();
     app.setSearchResults([{ ...fact, body: "Editor search result" }]);
@@ -454,12 +493,17 @@ test("compiled Pi memory pane renders and drives its real bridge actions", async
     tree = render();
     findButton(tree, `Edit ${lesson.id}`).props.onPress();
     tree = render();
-    const editor = nodes(tree).find((node) => node.type === "TextInput"
-      && node.props.accessibilityLabel === `Edit text of ${lesson.id}`);
+    const editor = nodes(tree).find(
+      (node) =>
+        node.type === "TextInput" && node.props.accessibilityLabel === `Edit text of ${lesson.id}`,
+    );
     assert.ok(editor, "editing shows the memory text in an input");
     assert.equal(editor.props.value, lesson.body);
-    assert.equal(findButton(tree, `Save ${lesson.id}`).props.disabled, true,
-      "saving unchanged text is disabled");
+    assert.equal(
+      findButton(tree, `Save ${lesson.id}`).props.disabled,
+      true,
+      "saving unchanged text is disabled",
+    );
     editor.props.onChangeText("Run the focused tests first");
     tree = render();
     await findButton(tree, `Save ${lesson.id}`).props.onPress();
@@ -473,10 +517,7 @@ test("compiled Pi memory pane renders and drives its real bridge actions", async
     assert.ok(findButton(tree, "Close lesson Testing"), "the row stays open after saving");
     tree = render();
     app.setNextMutationError(new Error("Memory changed. Refresh and retry."));
-    await assert.rejects(
-      findButton(tree, `Forget ${lesson.id}`).props.onPress(),
-      /Memory changed/,
-    );
+    await assert.rejects(findButton(tree, `Forget ${lesson.id}`).props.onPress(), /Memory changed/);
     tree = render();
     assert.ok(text(tree).includes("Memory changed. Refresh and retry."));
     assert.deepEqual(callsFor("forget").at(-1).input.request, {
@@ -484,8 +525,7 @@ test("compiled Pi memory pane renders and drives its real bridge actions", async
       id: lesson.id,
       expected: lesson.body,
     });
-    assert.ok(app.invalidations.some((key) => key[0] === "pi-memory"
-      && key[1] === "workspace-a"));
+    assert.ok(app.invalidations.some((key) => key[0] === "pi-memory" && key[1] === "workspace-a"));
     assert.ok(callsFor("list").length >= 3, "stale Forget refetches the snapshot");
     assert.ok(callsFor("search").length >= 2, "stale Forget refreshes visible search results");
     findButton(tree, `Forget ${lesson.id}`);
@@ -498,7 +538,6 @@ test("compiled Pi memory pane renders and drives its real bridge actions", async
       expected: lesson.body,
     });
     assert.ok(!text(tree).includes(lesson.body), "a successful lesson Forget removes that row");
-
   } finally {
     app.ui.unmount();
     app.cleanup();

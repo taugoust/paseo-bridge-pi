@@ -32,16 +32,16 @@ bundles it at `.../Paseo/resources/bin/paseo.cmd` on Windows).
 
 ## Slash commands
 
-| Command | Effect |
-|---|---|
-| `/paseo-bridge install` | Register the shim as Paseo's pi provider command (`~/.paseo/config.json`). |
-| `/paseo-bridge uninstall` | Remove the shim registration (only if it points at this package). |
-| `/paseo-bridge auto on\|off` | Whether new TUI sessions connect to Paseo automatically (default: on). |
-| `/paseo-bridge connect` | Connect the current session to Paseo now. |
-| `/paseo-bridge disconnect` | Stop bridging the current session. |
-| `/paseo-bridge status` | Show shim / auto-connect / session state. |
-| `/reload` | Pi's built-in terminal-only reload; unsupported through the Paseo bridge. |
-| `/remote-reload` | Reload Pi extensions and resources while idle, from Paseo or native RPC when this extension is loaded. |
+| Command                      | Effect                                                                                                 |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `/paseo-bridge install`      | Register the shim as Paseo's pi provider command (`~/.paseo/config.json`).                             |
+| `/paseo-bridge uninstall`    | Remove the shim registration (only if it points at this package).                                      |
+| `/paseo-bridge auto on\|off` | Whether new TUI sessions connect to Paseo automatically (default: on).                                 |
+| `/paseo-bridge connect`      | Connect the current session to Paseo now.                                                              |
+| `/paseo-bridge disconnect`   | Stop bridging the current session.                                                                     |
+| `/paseo-bridge status`       | Show shim / auto-connect / session state.                                                              |
+| `/reload`                    | Pi's built-in terminal-only reload; unsupported through the Paseo bridge.                              |
+| `/remote-reload`             | Reload Pi extensions and resources while idle, from Paseo or native RPC when this extension is loaded. |
 
 ## What you get
 
@@ -168,13 +168,28 @@ newline), then read one JSONL response and close the connection. Each request
 uses a new connection. Status:
 
 ```json
-{"v":1,"type":"permission_gate_mode","id":"request-1","capability":"...","agentId":"...","sessionId":"...","runtimeEpoch":"...","action":"status"}
+{
+  "v": 1,
+  "type": "permission_gate_mode",
+  "id": "request-1",
+  "capability": "...",
+  "agentId": "...",
+  "sessionId": "...",
+  "runtimeEpoch": "...",
+  "action": "status"
+}
 ```
 
 Set mode by adding `"action":"set","enabled":true` (or `false`). Success:
 
 ```json
-{"v":1,"type":"permission_gate_mode","id":"request-1","success":true,"data":{"agentId":"...","sessionId":"...","runtimeEpoch":"...","enabled":true}}
+{
+  "v": 1,
+  "type": "permission_gate_mode",
+  "id": "request-1",
+  "success": true,
+  "data": { "agentId": "...", "sessionId": "...", "runtimeEpoch": "...", "enabled": true }
+}
 ```
 
 Failure uses the same envelope with `"success":false,"error":"..."`. The
@@ -253,20 +268,20 @@ for development only — the supported install is the pi package flow above.
 
 ## Environment variables
 
-| Variable | Effect |
-|---|---|
-| `PI_PASEO_BRIDGE=off` | Disable the extension entirely. |
-| `PI_PASEO_BRIDGE_NO_IMPORT=1` | Open the bridge pipe but skip `paseo import` (session won't auto-appear). |
-| `PI_PASEO_BRIDGE_NO_TITLE=1` | Skip LLM title generation after the first user message. |
-| `PI_PASEO_BRIDGE_DEBUG=1` | Log to `~/.pi/paseo-bridge/debug.log`. |
-| `PI_PASEO_BRIDGE_FORCE=1` | Activate even when pi is not in TUI mode (testing only). |
-| `PASEO_CLI` | Path to the paseo CLI used for registration. |
-| `PASEO_HOST` | Forwarded to `paseo import --host`. |
-| `PASEO_TMUX_TOPOLOGY=1` | Linux: import into the deterministic workspace for the current native tmux window using `--workspace-id`. |
-| `PI_REAL_BIN` | Shim: path to the real pi binary (or its `cli.js`). |
-| `PI_PASEO_TUI_BIN` | Supervised interactive `pi` launcher used for forks whose source session is supervised. |
-| `PI_PASEO_UNSAFE_TUI_BIN` | Interactive `pi-unsafe` launcher used for forks whose source session is unsafe. When neither TUI launcher is configured, Paseo keeps its native text-history fork behavior. |
-| `PI_PASEO_FORK_START_TIMEOUT_MS` | Bounded TUI bridge startup allowance in milliseconds (default `120000`, range `1000`–`600000`) for large session files. |
+| Variable                         | Effect                                                                                                                                                                      |
+| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PI_PASEO_BRIDGE=off`            | Disable the extension entirely.                                                                                                                                             |
+| `PI_PASEO_BRIDGE_NO_IMPORT=1`    | Open the bridge pipe but skip `paseo import` (session won't auto-appear).                                                                                                   |
+| `PI_PASEO_BRIDGE_NO_TITLE=1`     | Skip LLM title generation after the first user message.                                                                                                                     |
+| `PI_PASEO_BRIDGE_DEBUG=1`        | Log to `~/.pi/paseo-bridge/debug.log`.                                                                                                                                      |
+| `PI_PASEO_BRIDGE_FORCE=1`        | Activate even when pi is not in TUI mode (testing only).                                                                                                                    |
+| `PASEO_CLI`                      | Path to the paseo CLI used for registration.                                                                                                                                |
+| `PASEO_HOST`                     | Forwarded to `paseo import --host`.                                                                                                                                         |
+| `PASEO_TMUX_TOPOLOGY=1`          | Linux: import into the deterministic workspace for the current native tmux window using `--workspace-id`.                                                                   |
+| `PI_REAL_BIN`                    | Shim: path to the real pi binary (or its `cli.js`).                                                                                                                         |
+| `PI_PASEO_TUI_BIN`               | Supervised interactive `pi` launcher used for forks whose source session is supervised.                                                                                     |
+| `PI_PASEO_UNSAFE_TUI_BIN`        | Interactive `pi-unsafe` launcher used for forks whose source session is unsafe. When neither TUI launcher is configured, Paseo keeps its native text-history fork behavior. |
+| `PI_PASEO_FORK_START_TIMEOUT_MS` | Bounded TUI bridge startup allowance in milliseconds (default `120000`, range `1000`–`600000`) for large session files.                                                     |
 
 ## Paseo forks in tmux
 
@@ -347,7 +362,15 @@ runtime/session, not automatic revival of the retired one.
 The provider may supply `PI_PASEO_TMUX_TARGET` as JSON:
 
 ```json
-{"version":1,"tmuxSocket":"/run/user/1000/tmux.sock","tmuxServerId":"123:456:789","tmuxSessionId":"$1","tmuxWindowId":"@2","projectId":"project-id","workspaceId":"workspace-id"}
+{
+  "version": 1,
+  "tmuxSocket": "/run/user/1000/tmux.sock",
+  "tmuxServerId": "123:456:789",
+  "tmuxSessionId": "$1",
+  "tmuxWindowId": "@2",
+  "projectId": "project-id",
+  "workspaceId": "workspace-id"
+}
 ```
 
 The server owns project → tmux session and workspace → tmux window mappings.

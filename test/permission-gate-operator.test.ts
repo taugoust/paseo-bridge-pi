@@ -25,9 +25,15 @@ function identity() {
   let statusCalls = 0;
   let applyCalls = 0;
   return {
-    get enabled() { return enabled; },
-    get statusCalls() { return statusCalls; },
-    get applyCalls() { return applyCalls; },
+    get enabled() {
+      return enabled;
+    },
+    get statusCalls() {
+      return statusCalls;
+    },
+    get applyCalls() {
+      return applyCalls;
+    },
     descriptor,
     authority: () => ({
       status(sessionId: string) {
@@ -63,7 +69,10 @@ test("status is read-only and returns exact agent/session/runtime identity", () 
   const state = identity();
   const response = handlePermissionGateOperatorRequest(request(), state) as any;
   assert.deepEqual(response, {
-    v: 1, type: "permission_gate_mode", id: "req-1", success: true,
+    v: 1,
+    type: "permission_gate_mode",
+    id: "req-1",
+    success: true,
     data: { agentId: "agent-1", sessionId: "session-1", runtimeEpoch: "epoch-1", enabled: true },
   });
   assert.equal(state.statusCalls, 1);
@@ -86,9 +95,17 @@ test("set remains available during an active run and applies only the mode opera
       },
     }),
   };
-  const response = handlePermissionGateOperatorRequest(request({ action: "set", enabled: false }), service) as any;
+  const response = handlePermissionGateOperatorRequest(
+    request({ action: "set", enabled: false }),
+    service,
+  ) as any;
   assert.equal(response.success, true);
-  assert.deepEqual(response.data, { agentId: "agent-1", sessionId: "session-1", runtimeEpoch: "epoch-1", enabled: false });
+  assert.deepEqual(response.data, {
+    agentId: "agent-1",
+    sessionId: "session-1",
+    runtimeEpoch: "epoch-1",
+    enabled: false,
+  });
   assert.equal(enabled, false);
   assert.equal(applyCalls, 1);
   active = false;
@@ -111,13 +128,20 @@ test("wrong capability, agent, session, epoch, and unexpected fields fail before
 });
 
 test("authority absence and stale-session exceptions fail closed", () => {
-  const absent = handlePermissionGateOperatorRequest(request(), { descriptor, authority: () => undefined }) as any;
+  const absent = handlePermissionGateOperatorRequest(request(), {
+    descriptor,
+    authority: () => undefined,
+  }) as any;
   assert.equal(absent.success, false);
   const stale = handlePermissionGateOperatorRequest(request(), {
     descriptor,
     authority: () => ({
-      status: () => { throw new Error("stale session"); },
-      applyMode: () => { throw new Error("stale session"); },
+      status: () => {
+        throw new Error("stale session");
+      },
+      applyMode: () => {
+        throw new Error("stale session");
+      },
     }),
   }) as any;
   assert.equal(stale.success, false);
@@ -138,5 +162,7 @@ test("descriptor is private, keyed by agent, and removed only for its exact epoc
     assert.equal((await readdir(join(root, "operators"))).length, 1);
     removePermissionGateOperatorDescriptor(root, "agent-1", "epoch-1");
     assert.deepEqual(await readdir(join(root, "operators")), []);
-  } finally { await rm(root, { recursive: true, force: true }); }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });

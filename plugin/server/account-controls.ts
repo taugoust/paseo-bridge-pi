@@ -26,8 +26,12 @@ export function createAccountControlsHandlers(
     context: PluginHandlerContext,
   ) {
     const current = await context.paseo.agents.ref(input.agentId).refresh();
-    if (!current || current.agent.id !== input.agentId ||
-        current.agent.workspaceId !== input.workspaceId || current.agent.provider !== "pi")
+    if (
+      !current ||
+      current.agent.id !== input.agentId ||
+      current.agent.workspaceId !== input.workspaceId ||
+      current.agent.provider !== "pi"
+    )
       throw new Error("Account-controls request does not match current Pi agent workspace.");
   }
   async function validateStillCurrent(
@@ -37,31 +41,43 @@ export function createAccountControlsHandlers(
   ) {
     await validateTarget(input, context);
     const current = await readDescriptor(input.agentId);
-    if (!validateAccountControlsDescriptor(current, input.agentId) ||
-        current.sessionId !== descriptor.sessionId ||
-        current.runtimeEpoch !== descriptor.runtimeEpoch ||
-        current.serviceEpoch !== descriptor.serviceEpoch)
+    if (
+      !validateAccountControlsDescriptor(current, input.agentId) ||
+      current.sessionId !== descriptor.sessionId ||
+      current.runtimeEpoch !== descriptor.runtimeEpoch ||
+      current.serviceEpoch !== descriptor.serviceEpoch
+    )
       throw new Error("The active Pi or account-controls service changed during the request.");
   }
   async function invoke(
     input: {
-      agentId: string; workspaceId: string; expectedSessionId: string;
-      expectedRuntimeEpoch: string; request: Record<string, unknown>;
+      agentId: string;
+      workspaceId: string;
+      expectedSessionId: string;
+      expectedRuntimeEpoch: string;
+      request: Record<string, unknown>;
     },
     context: PluginHandlerContext,
   ) {
     requireCodex(input.request.providerId);
     await validateTarget(input, context);
     const descriptor = await readDescriptor(input.agentId);
-    if (!validateAccountControlsDescriptor(descriptor, input.agentId) ||
-        descriptor.sessionId !== input.expectedSessionId ||
-        descriptor.runtimeEpoch !== input.expectedRuntimeEpoch)
+    if (
+      !validateAccountControlsDescriptor(descriptor, input.agentId) ||
+      descriptor.sessionId !== input.expectedSessionId ||
+      descriptor.runtimeEpoch !== input.expectedRuntimeEpoch
+    )
       throw new Error("The active Pi session changed. Refresh before switching accounts.");
-    const result: any = await callControls(descriptor, { operation: "switch", request: input.request });
+    const result: any = await callControls(descriptor, {
+      operation: "switch",
+      request: input.request,
+    });
     const parsed = { ...result, snapshot: accountControlsSnapshotSchema.parse(result?.snapshot) };
-    if (parsed.requestId !== input.request.requestId ||
-        parsed.snapshot.sessionId !== descriptor.sessionId ||
-        parsed.snapshot.serviceEpoch !== descriptor.serviceEpoch)
+    if (
+      parsed.requestId !== input.request.requestId ||
+      parsed.snapshot.sessionId !== descriptor.sessionId ||
+      parsed.snapshot.serviceEpoch !== descriptor.serviceEpoch
+    )
       throw new Error("Account-controls service identity mismatch.");
     await validateStillCurrent(input, context, descriptor);
     return parsed;
@@ -76,25 +92,39 @@ export function createAccountControlsHandlers(
       const descriptor = await readDescriptor(input.agentId);
       if (!validateAccountControlsDescriptor(descriptor, input.agentId))
         return {
-          available: false, sessionId: null, runtimeEpoch: null, snapshot: null,
+          available: false,
+          sessionId: null,
+          runtimeEpoch: null,
+          snapshot: null,
           reason: "Account controls are unavailable for this Pi session.",
         };
       try {
-        const snapshot = accountControlsSnapshotSchema.parse(await callControls(descriptor, {
-          operation: "snapshot", sessionId: descriptor.sessionId, providerId: ACCOUNT_PROVIDER_ID,
-        }));
+        const snapshot = accountControlsSnapshotSchema.parse(
+          await callControls(descriptor, {
+            operation: "snapshot",
+            sessionId: descriptor.sessionId,
+            providerId: ACCOUNT_PROVIDER_ID,
+          }),
+        );
         await validateStillCurrent(input, context, descriptor);
-        if (snapshot.sessionId !== descriptor.sessionId ||
-            snapshot.serviceEpoch !== descriptor.serviceEpoch)
+        if (
+          snapshot.sessionId !== descriptor.sessionId ||
+          snapshot.serviceEpoch !== descriptor.serviceEpoch
+        )
           throw new Error("Stale account-controls identity");
         return {
-          available: true, sessionId: descriptor.sessionId,
-          runtimeEpoch: descriptor.runtimeEpoch, snapshot, reason: null,
+          available: true,
+          sessionId: descriptor.sessionId,
+          runtimeEpoch: descriptor.runtimeEpoch,
+          snapshot,
+          reason: null,
         };
       } catch {
         return {
-          available: false, sessionId: descriptor.sessionId,
-          runtimeEpoch: descriptor.runtimeEpoch, snapshot: null,
+          available: false,
+          sessionId: descriptor.sessionId,
+          runtimeEpoch: descriptor.runtimeEpoch,
+          snapshot: null,
           reason: "Codex account controls are unavailable. Refresh to retry.",
         };
       }

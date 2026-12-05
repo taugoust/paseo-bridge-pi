@@ -12,10 +12,7 @@ assert.ok(compilerPath, "PASEO_PLUGIN_COMPILER is required");
 assert.ok(storePath, "PASEO_PI_MEMORY_STORE_MODULE is required");
 const require = createRequire(resolve(compilerPath));
 const aliases = new Map(
-  ["zod", "@getpaseo/plugin"].map((name) => [
-    name,
-    pathToFileURL(require.resolve(name)).href,
-  ]),
+  ["zod", "@getpaseo/plugin"].map((name) => [name, pathToFileURL(require.resolve(name)).href]),
 );
 registerHooks({
   resolve(specifier, context, nextResolve) {
@@ -79,16 +76,26 @@ test("large valid MemoryStore values round-trip through the actual Pi memory RPC
   assert.equal(listedLesson.project, largeLessonProject);
   assert.equal(listedLesson.source, source);
 
-  const accepted = output(await api(input({
-    kind: "accept",
-    id: pendingFact.id,
-    expected: pendingFact.body,
-  }), context));
+  const accepted = output(
+    await api(
+      input({
+        kind: "accept",
+        id: pendingFact.id,
+        expected: pendingFact.body,
+      }),
+      context,
+    ),
+  );
   assert.equal(accepted.facts.find((entry) => entry.id === pendingFact.id)?.body, body);
-  const searched = output(await api(input({
-    kind: "search",
-    query: "memory-search-marker",
-  }), context));
+  const searched = output(
+    await api(
+      input({
+        kind: "search",
+        query: "memory-search-marker",
+      }),
+      context,
+    ),
+  );
   const searchHit = searched.results.find((entry) => entry.id === pendingFact.id);
   assert.equal(searchHit.body, body);
   assert.equal(searchHit.source, source);
@@ -96,19 +103,29 @@ test("large valid MemoryStore values round-trip through the actual Pi memory RPC
   const rejectedKey = `rejected-${"r".repeat(2_200)}`;
   const rejectedBody = `reject-${"x".repeat(20_000)}`;
   store.addSemantic(rejectedKey, rejectedBody, 0.8, source);
-  const rejected = output(await api(input({
-    kind: "reject",
-    id: `fact:${rejectedKey}`,
-    expected: rejectedBody,
-  }), context));
+  const rejected = output(
+    await api(
+      input({
+        kind: "reject",
+        id: `fact:${rejectedKey}`,
+        expected: rejectedBody,
+      }),
+      context,
+    ),
+  );
   assert.equal(store.getSemantic(rejectedKey)?.status, "rejected");
   assert.ok(rejected.pending.some((entry) => entry.id === `fact:${normalKey}`));
 
-  const forgotten = output(await api(input({
-    kind: "forget",
-    id: pendingFact.id,
-    expected: body,
-  }), context));
+  const forgotten = output(
+    await api(
+      input({
+        kind: "forget",
+        id: pendingFact.id,
+        expected: body,
+      }),
+      context,
+    ),
+  );
   assert.ok(!forgotten.facts.some((entry) => entry.id === pendingFact.id));
   assert.ok(forgotten.pending.some((entry) => entry.id === `fact:${normalKey}`));
 });
