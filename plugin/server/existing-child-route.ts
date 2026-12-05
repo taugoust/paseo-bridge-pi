@@ -27,7 +27,7 @@ export function createExistingChildRouteHandler(
         descriptor.sessionId !== input.expectedSessionId ||
         descriptor.runtimeEpoch !== input.expectedRuntimeEpoch
       )
-        throw new Error("The source session changed; reopen its Agents list.");
+        throw new Error("The source session changed. Reopen its Agents list.");
       return descriptor;
     };
     const pinned = await assertParent();

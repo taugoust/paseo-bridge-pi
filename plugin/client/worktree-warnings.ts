@@ -3,7 +3,7 @@
 const summaries: [RegExp, string][] = [
   [
     /^(Still loading some worktrees|Worktree (discovery|inventory) timed out)/,
-    "Still loading some worktrees; showing what was found so far.",
+    "Still loading some worktrees. Showing what was found so far.",
   ],
   [
     /^Some Goal worktree ancestry is unavailable/,

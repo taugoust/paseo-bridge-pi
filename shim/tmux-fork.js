@@ -100,7 +100,7 @@ export function findSourcePane(sourceSessionFile, options = {}) {
   if (!record?.tmuxPane) throw new Error("the source Pi session has no live tmux runtime record");
   if (record.tuiKind !== "supervised" && record.tuiKind !== "unsafe") {
     throw new Error(
-      "the source Pi runtime record has no valid TUI trust mode; reload the source session",
+      "the source Pi runtime record has no valid TUI trust mode. Reload the source session",
     );
   }
   const socketArgs = record.tmuxSocket ? ["-S", record.tmuxSocket] : [];

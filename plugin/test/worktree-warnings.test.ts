@@ -4,13 +4,14 @@ import { worktreeWarningSummary } from "../client/worktree-warnings.ts";
 
 test("each worktree warning gets its own summary", () => {
   for (const timeout of [
+    "Still loading some worktrees. Showing what was found so far. Open a repository directly for a narrower view.",
     "Still loading some worktrees; showing what was found so far. Open a repository directly for a narrower view.",
     "Worktree discovery timed out; cached or partial data is shown. Open a repository directly for a narrower view.",
     "Worktree inventory timed out; open a repository directly for a narrower view.",
   ])
     assert.equal(
       worktreeWarningSummary(timeout),
-      "Still loading some worktrees; showing what was found so far.",
+      "Still loading some worktrees. Showing what was found so far.",
     );
   assert.equal(
     worktreeWarningSummary(

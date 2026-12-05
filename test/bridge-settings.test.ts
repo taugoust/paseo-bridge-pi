@@ -53,7 +53,7 @@ test("writes preserve unrelated canonical keys, replace atomically, and create p
 
 test("refuses malformed existing settings without clobbering bytes", () => {
   put(canonical, "{broken");
-  assert.throws(() => settings.writeBridgeSettings({ auto: false }), /refusing to overwrite/);
+  assert.throws(() => settings.writeBridgeSettings({ auto: false }), /Refusing to overwrite/);
   assert.equal(fs.readFileSync(canonical, "utf8"), "{broken");
 });
 

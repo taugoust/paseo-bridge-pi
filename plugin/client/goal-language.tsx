@@ -62,7 +62,7 @@ const copy = [
   ["inheritHint", "Leave empty to use the configured defaults", "留空以使用已配置的默认值"],
   [
     "limitHint",
-    "Blank limits inherit configured defaults. Counters are preserved; exceeded limits pause at the next safe boundary.",
+    "Blank limits inherit configured defaults. Counters are preserved. Exceeded limits pause at the next safe boundary.",
     "留空的限制继承已配置的默认值。保留计数，超过限制时会在下一个安全边界暂停。",
   ],
   [
@@ -248,7 +248,7 @@ const copy = [
   ["waitUnknown", "Wait deadline unavailable in this runtime", "此运行时无法提供等待截止时间"],
   [
     "waitExternal",
-    "Waiting for an external message or explicit resume; no safety deadline",
+    "Waiting for an external message or explicit resume. No safety deadline",
     "等待外部消息或显式继续，没有安全截止时间",
   ],
   ["pullRequests", "Pull requests", "拉取请求"],

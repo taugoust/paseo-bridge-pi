@@ -43,7 +43,7 @@ export class ReadBudget {
   }
 }
 export const hierarchyDisclosure =
-  "Descendants of exited or unverifiable agents are unavailable; historical ancestry is not inferred.";
+  "Descendants of exited or unverifiable agents are unavailable. Historical ancestry is not inferred.";
 export async function readDescendants(
   page: any,
   source: TaskSource,
@@ -209,7 +209,7 @@ export async function readDescendants(
       ),
       hierarchyPartial: true,
       hierarchyMessage:
-        "Descendant verification exceeded its read budget; showing direct agents only. " +
+        "Descendant verification exceeded its read budget. Showing direct agents only. " +
         hierarchyDisclosure,
     };
   }

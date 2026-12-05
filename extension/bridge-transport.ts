@@ -648,7 +648,7 @@ export class BridgeTransport {
       let response;
       try {
         if (!this.callbacks?.forkSnapshot)
-          throw new Error("Native fork snapshot unavailable; retry after bridge update");
+          throw new Error("Native fork snapshot unavailable. Retry after bridge update");
         response = {
           type: "response",
           id: "fork-snapshot",
@@ -783,7 +783,7 @@ export class BridgeTransport {
             id: command.id,
             command: command.type,
             success: false,
-            error: "Pi runtime reload is in progress; retry after it completes.",
+            error: "Pi runtime reload is in progress. Retry after it completes.",
           });
           continue;
         }

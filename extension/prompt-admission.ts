@@ -3,7 +3,7 @@ import type { IdlePreflightPayload } from "./idle-preflight.js";
 export type PromptRetentionResult = "saved" | "unavailable" | "stale";
 
 export function promptRecoveryMessage(payload: IdlePreflightPayload, saved: boolean): string {
-  if (!saved) return "The original prompt may not have been saved; keep a copy.";
+  if (!saved) return "The original prompt may not have been saved. Keep a copy.";
   const limitations = [
     ...(payload.images?.length ? ["Images"] : []),
     ...(payload.streamingBehavior ? ["delivery settings"] : []),

@@ -92,7 +92,7 @@ export function createHarnessReadOnlyHandlers(readDescriptor = readHarnessDescri
       descriptor.sessionId !== input.expectedSessionId ||
       descriptor.runtimeEpoch !== input.expectedRuntimeEpoch
     )
-      throw new Error("The active Pi session changed; refresh before requesting harness data.");
+      throw new Error("The active Pi session changed. Refresh before requesting harness data.");
     const raw = await run(() =>
       callHarnessReadOnly(
         descriptor,
@@ -266,7 +266,7 @@ export function createHarnessReadOnlyHandlers(readDescriptor = readHarnessDescri
                 ),
                 hierarchyPartial: true,
                 hierarchyMessage:
-                  "Descendant reads are busy; showing direct agents only. " + hierarchyDisclosure,
+                  "Descendant reads are busy. Showing direct agents only. " + hierarchyDisclosure,
               };
         await verifySource(source, total, context);
         return result;

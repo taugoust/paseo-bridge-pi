@@ -73,7 +73,7 @@ function assertMutableTarget(file: string): void {
   // parent is writable. Mode checks also protect read-only files when root.
   if (stat.isSymbolicLink() || !stat.isFile() || !(stat.mode & 0o222)) {
     throw new Error(
-      `Refusing to update immutable or symlinked file ${file}; change its declarative configuration instead.`,
+      `Refusing to update immutable or symlinked file ${file}. Change its declarative configuration instead.`,
     );
   }
   fs.accessSync(file, fs.constants.W_OK);
@@ -92,7 +92,7 @@ export function writeMutableJson(file: string, value: Record<string, unknown>): 
       !(fs.statSync(directory).mode & 0o222)
     ) {
       throw new Error(
-        `Refusing to update immutable directory ${directory}; change its declarative configuration instead.`,
+        `Refusing to update immutable directory ${directory}. Change its declarative configuration instead.`,
       );
     }
     fs.accessSync(directory, fs.constants.W_OK);
@@ -115,7 +115,7 @@ export function writeMutableJson(file: string, value: Record<string, unknown>): 
     temporary = undefined;
   } catch (error) {
     throw new Error(
-      `Cannot save ${file}: ${error instanceof Error ? error.message : String(error)}. Keep mutable preferences writable; manage immutable configuration declaratively.`,
+      `Cannot save ${file}: ${error instanceof Error ? error.message : String(error)}. Keep mutable preferences writable. Manage immutable configuration declaratively.`,
     );
   } finally {
     if (temporary) {
@@ -137,7 +137,7 @@ export function writeBridgeSettings(patch: Record<string, unknown>): void {
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
       throw new Error(
-        `Cannot read ${file}; refusing to overwrite existing settings: ${String(error)}`,
+        `Cannot read ${file}. Refusing to overwrite existing settings: ${String(error)}`,
       );
     }
   }

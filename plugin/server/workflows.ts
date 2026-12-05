@@ -80,7 +80,7 @@ export function createWorkflowsHandlers(read = readWorkflowsDescriptor, call = c
           descriptor[key as keyof AccountControlsDescriptor],
       )
     )
-      throw new Error("Workflow session changed; refresh");
+      throw new Error("Workflow session changed. Refresh");
   }
   return {
     review: async (input: RpcInput<typeof workflowsReviewRpc>, context: PluginHandlerContext) => {
@@ -92,7 +92,7 @@ export function createWorkflowsHandlers(read = readWorkflowsDescriptor, call = c
         d.sessionId !== input.sessionId ||
         d.serviceEpoch !== input.serviceEpoch
       )
-        throw new Error("Goal review session changed; refresh");
+        throw new Error("Goal review session changed. Refresh");
       const result = (await call(d, {
         operation: "review",
         sessionId: input.sessionId,
@@ -150,7 +150,7 @@ export function createWorkflowsHandlers(read = readWorkflowsDescriptor, call = c
         d.sessionId !== input.request.sessionId ||
         d.serviceEpoch !== input.request.serviceEpoch
       )
-        throw new Error("Workflow target changed; no request sent");
+        throw new Error("Workflow target changed. No request sent");
       if (input.request.operation === "send" && input.request.value === true) {
         const state = workflowSnapshotSchema.parse(
           workflowUiPayload(
@@ -173,7 +173,7 @@ export function createWorkflowsHandlers(read = readWorkflowsDescriptor, call = c
           const selectedPath = await realpath(state.protectedPaths[0]);
           let cursor: string | undefined;
           for (let page = 0; ; page++) {
-            if (page >= 25) throw new Error("Cannot verify all open agents; removal refused");
+            if (page >= 25) throw new Error("Cannot verify all open agents. Removal refused");
             const agents = await context.paseo.agents.list({
               scope: "active",
               page: { limit: 200, ...(cursor ? { cursor } : {}) },
@@ -187,10 +187,10 @@ export function createWorkflowsHandlers(read = readWorkflowsDescriptor, call = c
                 );
             }
             if (typeof agents.pageInfo?.hasMore !== "boolean")
-              throw new Error("Incomplete agent inventory; removal refused");
+              throw new Error("Incomplete agent inventory. Removal refused");
             if (!agents.pageInfo.hasMore) break;
             if (!agents.pageInfo.nextCursor || agents.pageInfo.nextCursor === cursor)
-              throw new Error("Incomplete agent inventory; removal refused");
+              throw new Error("Incomplete agent inventory. Removal refused");
             cursor = agents.pageInfo.nextCursor;
           }
           await recheck(input, context, d);
@@ -207,7 +207,7 @@ export function createWorkflowsHandlers(read = readWorkflowsDescriptor, call = c
         input.request.action === "worktree.open"
       ) {
         if (result.openPath !== input.request.path)
-          throw new Error("Worktree path changed; refresh before opening");
+          throw new Error("Worktree path changed. Refresh before opening");
         const parent = await context.paseo.workspaces.ref(input.workspaceId).refresh();
         if (!parent) throw new Error("Parent workspace is unavailable");
         await recheck(input, context, d);

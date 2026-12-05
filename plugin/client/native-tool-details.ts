@@ -162,7 +162,7 @@ export function normalizeToolResult(input: unknown): string {
         const parsed = JSON.parse(value.preview);
         if (envelope(parsed)) return bounded(decode(parsed, depth + 1) + "\n[truncated]");
       } catch {}
-      return "[structured tool output truncated; refresh source]";
+      return "[structured tool output truncated. Refresh source]";
     }
     if (!envelope(value)) return readable(value);
     let output = "";
