@@ -35,6 +35,7 @@ let
     assert bridge.environment.PI_PASEO_BRIDGE_DEFAULT_AUTO_CONNECT == "0";
     assert bridge.shimEnvironment.PI_PASEO_ROOT_TUI_KIND == "supervised";
     assert bridge.pluginSettings.paseo-permission-gate.path == "${package}/plugin";
+    assert bridge.pluginSettings.paseo-permission-gate.enabled;
     assert fails { passwordFile = "/nix/store/secret"; } "environment";
     assert fails { passwordFile = "relative"; } "environment";
     assert fails { rootTrustMode = "implicit"; } "shimEnvironment";

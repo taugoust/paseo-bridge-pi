@@ -99,7 +99,7 @@ The constructor takes the same options except `enable`/`integration` and uses
 | `providerCommand` | List for native `agents.providers.pi.command`                                     |
 | `pluginSettings`  | Fragment for native `plugins`                                                     |
 
-Host-owned native integration, for example:
+Host-owned native integration, for example. The bridge plugin is required with the provider shim because it handles agent archive events and removes only bridge-owned fork panes:
 
 ```nix
 let bridge = config.programs.paseo-bridge-pi.integration; in {
