@@ -45,9 +45,9 @@ test("hidden wakes advertise running before reasoning or tools", () => {
   assert.deepEqual(p.project(tool), [tool]);
   const end = { type: "agent_end", messages: [assistant()] };
   assert.deepEqual(p.project(end), []);
-  assert.deepEqual(p.project({ type: "agent_settled" }), [end]);
+  assert.deepEqual(p.project({ type: "agent_settled" }), [{ ...end, silent: true }]);
 });
-test("repeated silent supervision reports each run and completes it once", () => {
+test("repeated silent supervision does not advertise foreground completion", () => {
   const p = new TurnVisibilityProjection();
   for (let i = 0; i < 8; i++) {
     const events = run(p, hidden, assistant());
@@ -58,6 +58,10 @@ test("repeated silent supervision reports each run and completes it once", () =>
       lifecycle.map((event) => event.type),
       ["agent_start", "turn_start", "agent_end"],
     );
+    assert.deepEqual(
+      events.filter((event) => event.type === "agent_end"),
+      [{ type: "agent_end", messages: [assistant()], silent: true }],
+    );
   }
 });
 test("user turns and fresh internal final answers each complete once", () => {
@@ -65,7 +69,10 @@ test("user turns and fresh internal final answers each complete once", () => {
   for (const input of [{ role: "user", content: "question" }, hidden]) {
     const events = run(p, input, assistant("A fresh answer"));
     assert.equal(events.filter((e) => e.type === "agent_start").length, 1);
-    assert.equal(events.filter((e) => e.type === "agent_end").length, 1);
+    assert.deepEqual(
+      events.filter((e) => e.type === "agent_end"),
+      [{ type: "agent_end", messages: [assistant("A fresh answer")] }],
+    );
     assert(!events.some((e) => e.type === "agent_settled"));
   }
 });
@@ -95,7 +102,7 @@ test("commentary and tool activity pass through and complete only on settlement"
   }
   const end = { type: "agent_end", messages: [assistant()] };
   assert.deepEqual(p.project(end), []);
-  assert.deepEqual(p.project({ type: "agent_settled" }), [end]);
+  assert.deepEqual(p.project({ type: "agent_settled" }), [{ ...end, silent: true }]);
 });
 test("a user message during an internal cycle does not duplicate its lifecycle", () => {
   const p = new TurnVisibilityProjection();
@@ -109,9 +116,43 @@ test("a user message during an internal cycle does not duplicate its lifecycle",
     ["message_start"],
   );
   p.project({ type: "agent_end", messages: [assistant()] });
-  assert.equal(
-    p.project({ type: "agent_settled" }).filter((e) => e.type === "agent_end").length,
-    1,
+  assert.deepEqual(p.project({ type: "agent_settled" }), [
+    { type: "agent_end", messages: [assistant()] },
+  ]);
+});
+test("empty user turns and unknown-origin continuations are not silent", () => {
+  const p = new TurnVisibilityProjection();
+  for (const input of [{ role: "user", content: "Question" }, assistant()]) {
+    assert.deepEqual(
+      run(p, input, assistant()).filter((event) => event.type === "agent_end"),
+      [{ type: "agent_end", messages: [assistant()] }],
+    );
+  }
+});
+test("hidden failures and aborted runs are not silent", () => {
+  for (const stopReason of ["error", "aborted"]) {
+    const last = assistant("", stopReason);
+    const events = run(new TurnVisibilityProjection(), hidden, last);
+    assert.deepEqual(
+      events.filter((event) => event.type === "agent_end"),
+      [{ type: "agent_end", messages: [last] }],
+    );
+  }
+});
+test("length-limited final text is visible but whitespace is silent", () => {
+  for (const stopReason of ["stop", "length"]) {
+    const last = assistant("An answer", stopReason);
+    const events = run(new TurnVisibilityProjection(), hidden, last);
+    assert.deepEqual(
+      events.filter((event) => event.type === "agent_end"),
+      [{ type: "agent_end", messages: [last] }],
+    );
+  }
+  const last = assistant("  \n ");
+  const events = run(new TurnVisibilityProjection(), hidden, last);
+  assert.deepEqual(
+    events.filter((event) => event.type === "agent_end"),
+    [{ type: "agent_end", messages: [last], silent: true }],
   );
 });
 test("errors remain visible and retries do not finish prematurely", () => {
@@ -122,10 +163,7 @@ test("errors remain visible and retries do not finish prematurely", () => {
   const error = assistant("", "error");
   assert.deepEqual(p.project({ type: "agent_end", messages: [error] }), []);
   const events = p.project({ type: "agent_settled" });
-  assert.deepEqual(
-    events.map((e) => e.type),
-    ["agent_end"],
-  );
+  assert.deepEqual(events, [{ type: "agent_end", messages: [error] }]);
   const q = new TurnVisibilityProjection();
   q.project({ type: "agent_start" });
   q.project({ type: "turn_start" });
@@ -136,7 +174,7 @@ test("errors remain visible and retries do not finish prematurely", () => {
   const end = { type: "agent_end", messages: [error, assistant()], willRetry: false };
   assert.deepEqual(q.project(end), []);
   assert.deepEqual(q.project({ type: "agent_settled" }), [
-    { type: "agent_end", messages: [error, assistant()] },
+    { type: "agent_end", messages: [error, assistant()], silent: true },
   ]);
   assert.deepEqual(q.project({ type: "agent_settled" }), []);
 });
