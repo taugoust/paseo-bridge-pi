@@ -4,8 +4,13 @@ import { AgentSession } from "@earendil-works/pi-coding-agent";
 import { buildSessionStats } from "../extension/session-stats.ts";
 
 const usage = {
-  input: 10, output: 20, cacheRead: 30, cacheWrite: 40,
-  reasoning: 7, cacheWrite1h: 9, totalTokens: 999,
+  input: 10,
+  output: 20,
+  cacheRead: 30,
+  cacheWrite: 40,
+  reasoning: 7,
+  cacheWrite1h: 9,
+  totalTokens: 999,
   cost: { input: 0.1, output: 0.2, cacheRead: 0.3, cacheWrite: 0.4, total: 1 },
 };
 function context(entries: any[] = [], contextUsage: any = undefined) {
@@ -14,15 +19,26 @@ function context(entries: any[] = [], contextUsage: any = undefined) {
       getEntries: () => entries,
       getSessionId: () => "session-id",
       getSessionFile: () => "/session.jsonl",
-      getBranch: () => { throw new Error("Accounting must not use the active branch"); },
-      buildContextEntries: () => { throw new Error("Accounting must not use compacted context"); },
+      getBranch: () => {
+        throw new Error("Accounting must not use the active branch");
+      },
+      buildContextEntries: () => {
+        throw new Error("Accounting must not use compacted context");
+      },
     },
     getContextUsage: () => contextUsage,
   } as Parameters<typeof buildSessionStats>[0];
 }
 const assistant = (id: string, parentId: string | null = null, stopReason = "stop") => ({
-  type: "message", id, parentId,
-  message: { role: "assistant", content: [{ type: "toolCall" }, { type: "text" }], usage, stopReason },
+  type: "message",
+  id,
+  parentId,
+  message: {
+    role: "assistant",
+    content: [{ type: "toolCall" }, { type: "text" }],
+    usage,
+    stopReason,
+  },
 });
 
 test("empty and not-yet-started sessions return zero totals", () => {
@@ -59,22 +75,33 @@ test("matches full-session accounting across branches, compaction, edits and nes
   const ctx = context(entries, contextUsage);
   const stats = buildSessionStats(ctx);
   assert.deepEqual(stats, {
-    sessionFile: "/session.jsonl", sessionId: "session-id",
-    userMessages: 1, assistantMessages: 3, toolCalls: 3, toolResults: 2, totalMessages: 8,
+    sessionFile: "/session.jsonl",
+    sessionId: "session-id",
+    userMessages: 1,
+    assistantMessages: 3,
+    toolCalls: 3,
+    toolResults: 2,
+    totalMessages: 8,
     tokens: { input: 80, output: 160, cacheRead: 240, cacheWrite: 320, total: 800 },
-    cost: 8, contextUsage,
+    cost: 8,
+    contextUsage,
   });
   assert.equal(stats.contextUsage, contextUsage);
   const nativeStats = AgentSession.prototype.getSessionStats.call({
     sessionManager: ctx!.sessionManager,
-    sessionFile: "/session.jsonl", sessionId: "session-id",
+    sessionFile: "/session.jsonl",
+    sessionId: "session-id",
     getContextUsage: () => contextUsage,
   } as unknown as AgentSession);
   assert.deepEqual(stats, nativeStats, "must match the pinned Pi RPC implementation");
   assert.deepEqual(buildSessionStats(ctx), stats, "polling must not accumulate totals twice");
   entries.push(assistant("next"));
   assert.equal(buildSessionStats(ctx).tokens.total, 900);
-  assert.equal(buildSessionStats(context()).cost, 0, "session switches must not retain prior totals");
+  assert.equal(
+    buildSessionStats(context()).cost,
+    0,
+    "session switches must not retain prior totals",
+  );
 });
 
 test("context usage is passed through independently of cumulative usage", () => {

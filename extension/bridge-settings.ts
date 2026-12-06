@@ -12,7 +12,9 @@ const legacySettingsFile = path.join(os.homedir(), ".pi", "paseo-bridge", "setti
 
 function readSettings(file: string): Record<string, unknown> {
   const parsed: unknown = JSON.parse(fs.readFileSync(file, "utf8"));
-  return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
+  return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+    ? (parsed as Record<string, unknown>)
+    : {};
 }
 
 export function readBridgeSettings(): Record<string, unknown> {
@@ -41,16 +43,22 @@ export function environmentBoolean(name: string, fallback = true): boolean {
 
 export function isAutoEnabled(): boolean {
   const { auto } = readBridgeSettings();
-  return typeof auto === "boolean" ? auto : environmentBoolean("PI_PASEO_BRIDGE_DEFAULT_AUTO_CONNECT");
+  return typeof auto === "boolean"
+    ? auto
+    : environmentBoolean("PI_PASEO_BRIDGE_DEFAULT_AUTO_CONNECT");
 }
 
 export function isImportEnabled(): boolean {
   // Preserve the old presence/truthiness semantics, including NO_IMPORT=0.
-  return !process.env.PI_PASEO_BRIDGE_NO_IMPORT && environmentBoolean("PI_PASEO_BRIDGE_IMPORT_SESSIONS");
+  return (
+    !process.env.PI_PASEO_BRIDGE_NO_IMPORT && environmentBoolean("PI_PASEO_BRIDGE_IMPORT_SESSIONS")
+  );
 }
 
 export function isTitleGenerationEnabled(): boolean {
-  return !process.env.PI_PASEO_BRIDGE_NO_TITLE && environmentBoolean("PI_PASEO_BRIDGE_GENERATE_TITLES");
+  return (
+    !process.env.PI_PASEO_BRIDGE_NO_TITLE && environmentBoolean("PI_PASEO_BRIDGE_GENERATE_TITLES")
+  );
 }
 
 function assertMutableTarget(file: string): void {
@@ -64,7 +72,9 @@ function assertMutableTarget(file: string): void {
   // Do not follow or replace a declaratively managed symlink, even if its
   // parent is writable. Mode checks also protect read-only files when root.
   if (stat.isSymbolicLink() || !stat.isFile() || !(stat.mode & 0o222)) {
-    throw new Error(`Refusing to update immutable or symlinked file ${file}; change its declarative configuration instead.`);
+    throw new Error(
+      `Refusing to update immutable or symlinked file ${file}. Change its declarative configuration instead.`,
+    );
   }
   fs.accessSync(file, fs.constants.W_OK);
 }
@@ -76,11 +86,20 @@ export function writeMutableJson(file: string, value: Record<string, unknown>): 
     const directory = path.dirname(file);
     fs.mkdirSync(directory, { recursive: true });
     const realDirectory = fs.realpathSync(directory);
-    if (realDirectory === "/nix/store" || realDirectory.startsWith("/nix/store/") || !(fs.statSync(directory).mode & 0o222)) {
-      throw new Error(`Refusing to update immutable directory ${directory}; change its declarative configuration instead.`);
+    if (
+      realDirectory === "/nix/store" ||
+      realDirectory.startsWith("/nix/store/") ||
+      !(fs.statSync(directory).mode & 0o222)
+    ) {
+      throw new Error(
+        `Refusing to update immutable directory ${directory}. Change its declarative configuration instead.`,
+      );
     }
     fs.accessSync(directory, fs.constants.W_OK);
-    const temporaryPath = path.join(directory, `.settings-${process.pid}-${randomBytes(8).toString("hex")}.tmp`);
+    const temporaryPath = path.join(
+      directory,
+      `.settings-${process.pid}-${randomBytes(8).toString("hex")}.tmp`,
+    );
     const fd = fs.openSync(temporaryPath, "wx", 0o600);
     temporary = temporaryPath;
     try {
@@ -95,10 +114,16 @@ export function writeMutableJson(file: string, value: Record<string, unknown>): 
     fs.renameSync(temporary, file);
     temporary = undefined;
   } catch (error) {
-    throw new Error(`Cannot save ${file}: ${error instanceof Error ? error.message : String(error)}. Keep mutable preferences writable; manage immutable configuration declaratively.`);
+    throw new Error(
+      `Cannot save ${file}: ${error instanceof Error ? error.message : String(error)}. Keep mutable preferences writable. Manage immutable configuration declaratively.`,
+    );
   } finally {
     if (temporary) {
-      try { fs.unlinkSync(temporary); } catch { /* preserve the original failure */ }
+      try {
+        fs.unlinkSync(temporary);
+      } catch {
+        /* preserve the original failure */
+      }
     }
   }
 }
@@ -111,7 +136,9 @@ export function writeBridgeSettings(patch: Record<string, unknown>): void {
     current = readSettings(file);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
-      throw new Error(`Cannot read ${file}; refusing to overwrite existing settings: ${String(error)}`);
+      throw new Error(
+        `Cannot read ${file}. Refusing to overwrite existing settings: ${String(error)}`,
+      );
     }
   }
   // Never copy legacy files or credentials/state into the canonical directory.

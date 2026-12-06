@@ -9,6 +9,7 @@ if (expectedHost !== undefined) {
   if (process.env.PASEO_HOST !== expectedHost || "PASEO_HOME" in process.env) process.exit(22);
 } else {
   if (args.join(" ") !== "agent ls -g --json --home /fixture/home") process.exit(23);
-  if (process.env.PASEO_HOME !== "/fixture/home" || process.env.PASEO_HOST !== undefined) process.exit(24);
+  if (process.env.PASEO_HOME !== "/fixture/home" || process.env.PASEO_HOST !== undefined)
+    process.exit(24);
 }
 process.stdout.write(JSON.stringify([{ id: "fixture-agent" }]));

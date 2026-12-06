@@ -13,7 +13,13 @@ import { gateControlsDisabled, gateLabel, hasNativeAccessModes } from "../shared
 import { mayApplyAsyncResult } from "../shared/lifecycle";
 import { isDormantIndependentAgent } from "../shared/independent-state";
 
-type Agent = { id: string; workspaceId?: string | null; provider?: string; archivedAt?: string | null; availableModes?: { id: string }[] };
+type Agent = {
+  id: string;
+  workspaceId?: string | null;
+  provider?: string;
+  archivedAt?: string | null;
+  availableModes?: { id: string }[];
+};
 type Entry = { agent: Agent; registration: PluginButtonRegistration; sequence: number };
 
 export function contributeClient(client: PluginClientContext) {
@@ -30,19 +36,54 @@ export function contributeClient(client: PluginClientContext) {
   const refreshLabel = async (entry: Entry) => {
     const sequence = ++entry.sequence;
     try {
-      const status = await client.rpc(permissionGateStatusRpc, { agentId: entry.agent.id, workspaceId: entry.agent.workspaceId! });
-      if (!mayApplyAsyncResult({ stopped, aborted: lifetime.signal.aborted, sequence, currentSequence: entry.sequence, current: entries.get(entry.agent.id), expected: entry })) return;
+      const status = await client.rpc(permissionGateStatusRpc, {
+        agentId: entry.agent.id,
+        workspaceId: entry.agent.workspaceId!,
+      });
+      if (
+        !mayApplyAsyncResult({
+          stopped,
+          aborted: lifetime.signal.aborted,
+          sequence,
+          currentSequence: entry.sequence,
+          current: entries.get(entry.agent.id),
+          expected: entry,
+        })
+      )
+        return;
       entry.registration.update({
         label: gateLabel(status),
         title: status.available ? gateLabel(status) : "Access mode unavailable · press to retry",
       });
     } catch {
-      if (!mayApplyAsyncResult({ stopped, aborted: lifetime.signal.aborted, sequence, currentSequence: entry.sequence, current: entries.get(entry.agent.id), expected: entry })) return;
-      entry.registration.update({ label: "Access unavailable", title: "Access mode unavailable · press to retry" });
+      if (
+        !mayApplyAsyncResult({
+          stopped,
+          aborted: lifetime.signal.aborted,
+          sequence,
+          currentSequence: entry.sequence,
+          current: entries.get(entry.agent.id),
+          expected: entry,
+        })
+      )
+        return;
+      entry.registration.update({
+        label: "Access unavailable",
+        title: "Access mode unavailable · press to retry",
+      });
     }
   };
   const register = (agent: Agent) => {
-    if (agent.provider !== "pi" || agent.archivedAt || !agent.workspaceId || hasNativeAccessModes(agent.availableModes) || isDormantIndependentAgent(agent)) { remove(agent.id); return; }
+    if (
+      agent.provider !== "pi" ||
+      agent.archivedAt ||
+      !agent.workspaceId ||
+      hasNativeAccessModes(agent.availableModes) ||
+      isDormantIndependentAgent(agent)
+    ) {
+      remove(agent.id);
+      return;
+    }
     if (stopped) return;
     const existing = entries.get(agent.id);
     if (existing && existing.agent.workspaceId === agent.workspaceId) {
@@ -68,22 +109,27 @@ export function contributeClient(client: PluginClientContext) {
   const timer = setInterval(() => {
     for (const entry of entries.values()) void refreshLabel(entry);
   }, 5000);
-  void client.paseo.agents.list({ subscribe: {}, signal: lifetime.signal }).then(({ subscription }) => {
-    if (stopped) return;
-    subscription.subscribe({
-      snapshot: ({ entries: agents }) => {
-        const current = new Set(agents.map(({ agent }) => agent.id));
-        for (const id of [...entries.keys()]) if (!current.has(id)) remove(id);
-        for (const { agent } of agents) register(agent);
-      },
-      update: (message) => {
-        if (message.type !== "agent_update") return;
-        const update = message.payload;
-        if (update.kind === "remove") remove(update.agentId);
-        else register(update.agent);
-      },
+  void client.paseo.agents
+    .list({ subscribe: {}, signal: lifetime.signal })
+    .then(({ subscription }) => {
+      if (stopped) return;
+      subscription.subscribe({
+        snapshot: ({ entries: agents }) => {
+          const current = new Set(agents.map(({ agent }) => agent.id));
+          for (const id of [...entries.keys()]) if (!current.has(id)) remove(id);
+          for (const { agent } of agents) register(agent);
+        },
+        update: (message) => {
+          if (message.type !== "agent_update") return;
+          const update = message.payload;
+          if (update.kind === "remove") remove(update.agentId);
+          else register(update.agent);
+        },
+      });
+    })
+    .catch((error) => {
+      if (!stopped) console.error("Permission gate agent observation failed", error);
     });
-  }).catch((error) => { if (!stopped) console.error("Permission gate agent observation failed", error); });
   return () => {
     stopped = true;
     lifetime.abort();
@@ -94,10 +140,24 @@ export function contributeClient(client: PluginClientContext) {
 
 function PermissionGatePopover(props: PluginButtonContentProps) {
   if (props.context !== "agent") return <View />;
-  return <PermissionGateControls workspaceId={props.workspaceId} agentId={props.agentId} theme={props.theme} />;
+  return (
+    <PermissionGateControls
+      workspaceId={props.workspaceId}
+      agentId={props.agentId}
+      theme={props.theme}
+    />
+  );
 }
 
-function PermissionGateControls({ workspaceId, agentId, theme }: { workspaceId: string; agentId: string; theme: PluginButtonContentProps["theme"] }) {
+function PermissionGateControls({
+  workspaceId,
+  agentId,
+  theme,
+}: {
+  workspaceId: string;
+  agentId: string;
+  theme: PluginButtonContentProps["theme"];
+}) {
   const statusCall = useRpc(permissionGateStatusRpc);
   const setCall = useRpc(permissionGateSetRpc);
   const [message, setMessage] = useState<string | null>(null);
@@ -112,8 +172,15 @@ function PermissionGateControls({ workspaceId, agentId, theme }: { workspaceId: 
     mutationFn: (enabled: boolean) => {
       const sessionId = status.data?.sessionId;
       const runtimeEpoch = status.data?.runtimeEpoch;
-      if (!status.data?.available || !sessionId || !runtimeEpoch) throw new Error("Permission state unavailable. Refresh before changing it.");
-      return setCall({ agentId, workspaceId, expectedSessionId: sessionId, expectedRuntimeEpoch: runtimeEpoch, enabled });
+      if (!status.data?.available || !sessionId || !runtimeEpoch)
+        throw new Error("Permission state unavailable. Refresh before changing it.");
+      return setCall({
+        agentId,
+        workspaceId,
+        expectedSessionId: sessionId,
+        expectedRuntimeEpoch: runtimeEpoch,
+        enabled,
+      });
     },
     onSuccess: async () => {
       setMessage(null);
@@ -124,28 +191,65 @@ function PermissionGateControls({ workspaceId, agentId, theme }: { workspaceId: 
       void status.refetch();
     },
   });
-  useEffect(() => { setMessage(null); }, [agentId, workspaceId]);
+  useEffect(() => {
+    setMessage(null);
+  }, [agentId, workspaceId]);
 
   const available = status.data?.available === true;
   const enabled = status.data?.enabled;
-  const disabled = !status.data?.sessionId || !status.data?.runtimeEpoch || gateControlsDisabled({
-    available, enabled: enabled ?? null, fetching: status.isFetching, stale: status.isStale,
-    error: status.isError, pending: mutation.isPending || status.isPending,
-  });
+  const disabled =
+    !status.data?.sessionId ||
+    !status.data?.runtimeEpoch ||
+    gateControlsDisabled({
+      available,
+      enabled: enabled ?? null,
+      fetching: status.isFetching,
+      stale: status.isStale,
+      error: status.isError,
+      pending: mutation.isPending || status.isPending,
+    });
   const danger = theme.colors.statusDanger;
   return (
     <View style={{ gap: 12 }}>
       <SectionHeading colors={theme.colors} title="Access mode" />
       <Surface colors={theme.colors} padded>
-        {status.isError ? <Metadata colors={theme.colors} alert style={{ color: danger }}>Could not read permission state. Controls are disabled.</Metadata> : null}
+        {status.isError ? (
+          <Metadata colors={theme.colors} alert style={{ color: danger }}>
+            Could not read permission state. Controls are disabled.
+          </Metadata>
+        ) : null}
         {status.isPending ? <Metadata colors={theme.colors}>Checking this agent…</Metadata> : null}
-        {status.data && !status.data.available ? <Metadata colors={theme.colors}>{status.data.reason ?? "Permission control unavailable."}</Metadata> : null}
-        {available ? <Metadata colors={theme.colors}>Applies to this agent and its children.</Metadata> : null}
+        {status.data && !status.data.available ? (
+          <Metadata colors={theme.colors}>
+            {status.data.reason ?? "Permission control unavailable."}
+          </Metadata>
+        ) : null}
+        {available ? (
+          <Metadata colors={theme.colors}>Applies to this agent and its children.</Metadata>
+        ) : null}
         <Metadata colors={theme.colors}>Sandbox and authorization policy stay active.</Metadata>
-        <NativeRow colors={theme.colors} title={`${enabled === true ? "✓ " : ""}Dangerous ask`} detail="Ask when an action needs approval." disabled={disabled || enabled === true} selected={enabled === true} onPress={() => mutation.mutate(true)} />
-        <NativeRow colors={theme.colors} title={`${enabled === false ? "✓ " : ""}Full access`} detail="Turn off approval prompts." disabled={disabled || enabled === false} selected={enabled === false} onPress={() => mutation.mutate(false)} />
+        <NativeRow
+          colors={theme.colors}
+          title={`${enabled === true ? "✓ " : ""}Dangerous ask`}
+          detail="Ask when an action needs approval."
+          disabled={disabled || enabled === true}
+          selected={enabled === true}
+          onPress={() => mutation.mutate(true)}
+        />
+        <NativeRow
+          colors={theme.colors}
+          title={`${enabled === false ? "✓ " : ""}Full access`}
+          detail="Turn off approval prompts."
+          disabled={disabled || enabled === false}
+          selected={enabled === false}
+          onPress={() => mutation.mutate(false)}
+        />
         {mutation.isPending ? <Metadata colors={theme.colors}>Applying…</Metadata> : null}
-        {message ? <Metadata colors={theme.colors} alert style={{ color: danger }}>{message}</Metadata> : null}
+        {message ? (
+          <Metadata colors={theme.colors} alert style={{ color: danger }}>
+            {message}
+          </Metadata>
+        ) : null}
       </Surface>
     </View>
   );

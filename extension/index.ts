@@ -15,16 +15,40 @@ import * as os from "node:os";
 import * as fs from "node:fs";
 import * as crypto from "node:crypto";
 import { spawn } from "node:child_process";
-import { assertNoLiveRuntimeOwner, processStartToken, harnessRuntimeMetadata, resolveTmuxIdentity, markPaseoAgentPane, clearPaseoAgentPane, validRuntimeReapingEvent, REAPED_RUNTIME_ERROR } from "../shim/runtime-registry.js";
+import {
+  assertNoLiveRuntimeOwner,
+  processStartToken,
+  harnessRuntimeMetadata,
+  resolveTmuxIdentity,
+  markPaseoAgentPane,
+  clearPaseoAgentPane,
+  validRuntimeReapingEvent,
+  REAPED_RUNTIME_ERROR,
+} from "../shim/runtime-registry.js";
 import { fileURLToPath } from "node:url";
 import { parseTmuxTarget } from "../shim/tmux-target.js";
-import { paseoImportArgs, importRetryDelay, retryableWorkspaceImportFailure, workspaceIdForPlacement } from "./import-placement.js";
+import {
+  paseoImportArgs,
+  importRetryDelay,
+  retryableWorkspaceImportFailure,
+  workspaceIdForPlacement,
+} from "./import-placement.js";
 import { completeWithSessionModel } from "./session-model-request.ts";
 import { jobTerminalId } from "./job-terminal.ts";
 import { sameReadOnlySession, assertReadOnlyConversationResponse } from "./read-only-session.ts";
-import { buildSessionContext, type ExtensionAPI, type ExtensionContext, type ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
+import {
+  buildSessionContext,
+  type ExtensionAPI,
+  type ExtensionContext,
+  type ExtensionCommandContext,
+} from "@earendil-works/pi-coding-agent";
 import * as sessionManagerApi from "@earendil-works/pi-coding-agent";
-import { BridgeTransport, retainBridgeForReload, takeBridgeAfterReload, discardRetainedBridge } from "./bridge-transport.js";
+import {
+  BridgeTransport,
+  retainBridgeForReload,
+  takeBridgeAfterReload,
+  discardRetainedBridge,
+} from "./bridge-transport.js";
 import {
   permissionGateOperatorSocketPath,
   removePermissionGateOperatorDescriptor,
@@ -34,21 +58,59 @@ import {
   writeHarnessReadOnlyDescriptor,
   removeHarnessReadOnlyDescriptor,
 } from "./permission-gate-operator.js";
-import { foregroundTasksSocketPath, removeForegroundTasksDescriptor, writeForegroundTasksDescriptor } from "./foreground-task-operator.js";
-import { accountControlsSocketPath, removeAccountControlsDescriptor, writeAccountControlsDescriptor } from "./account-controls-operator.js";
+import {
+  foregroundTasksSocketPath,
+  removeForegroundTasksDescriptor,
+  writeForegroundTasksDescriptor,
+} from "./foreground-task-operator.js";
+import {
+  accountControlsSocketPath,
+  removeAccountControlsDescriptor,
+  writeAccountControlsDescriptor,
+} from "./account-controls-operator.js";
 import { btwSocketPath, removeBtwDescriptor, writeBtwDescriptor } from "./btw-operator.js";
-import { workflowsSocketPath, removeWorkflowsDescriptor, writeWorkflowsDescriptor } from "./workflows-operator.js";
-import { isRuntimeReloadCommand, requireIdleReload, validateReloadPrompt } from "./reload-command.js";
+import {
+  workflowsSocketPath,
+  removeWorkflowsDescriptor,
+  writeWorkflowsDescriptor,
+} from "./workflows-operator.js";
+import {
+  removeSubagentRoutingDescriptor,
+  subagentRoutingSocketPath,
+  writeSubagentRoutingDescriptor,
+} from "./subagent-routing-operator.js";
+import { runSubagentRouting, subagentRoutingService } from "./subagent-routing.ts";
+import {
+  isRuntimeReloadCommand,
+  requireIdleReload,
+  validateReloadPrompt,
+} from "./reload-command.js";
 import { abortAndWaitForIdle } from "./abort-dispatch.js";
-import { dispatchPaseoPrompt, isExtensionCommand } from "./prompt-dispatch.js";
+import {
+  dispatchPaseoPrompt,
+  isExtensionCommand,
+  PromptAdmissionError,
+} from "./prompt-dispatch.js";
 import { remoteUserContent } from "./remote-user-content.js";
-import { dispatchAfterIdlePreflight, IDLE_PREFLIGHT_KEY, IDLE_PROMPT_CANCELLED } from "./idle-preflight.js";
+import {
+  promptRecoveryMessage,
+  reportRejectedPrompt,
+  retainPromptIfCurrent,
+} from "./prompt-admission.js";
+import {
+  dispatchAfterIdlePreflight,
+  IDLE_PREFLIGHT_KEY,
+  IDLE_PROMPT_CANCELLED,
+  safePromptError,
+  type IdlePreflightPayload,
+} from "./idle-preflight.js";
 import { coordinateMirroredSelect } from "./mirrored-select.js";
 import { createProviderReconnectLoop } from "./provider-reconnect.js";
 import { unknownRpcCommandError } from "./rpc-compat.js";
 import { buildSessionStats } from "./session-stats.js";
 import { compactWithResult } from "./compaction-command.js";
 import { buildProjectedHistory, projectedUserCaptures } from "./session-projection.js";
+import { resolveForkEntryId } from "./fork-entry-identity.js";
 import { handleSecurityModeRequest } from "./security-mode-operator.js";
 import { featureSnapshot, handleNativeFeatureRequest } from "./native-features.js";
 import { CanonicalNameSync } from "./canonical-name-sync.js";
@@ -58,16 +120,42 @@ import { normalizePiEventForPaseo } from "./tool-result-normalization.js";
 import { SubagentTaskProjection, projectSubagentMessages } from "./subagent-task-projection.js";
 import { TurnVisibilityProjection } from "./turn-visibility.js";
 import { resolvePaseoChildRuntimeLink } from "./read-only-runtime-link.js";
-import { bridgeSettingsFile, isAutoEnabled, isImportEnabled, isTitleGenerationEnabled, writeBridgeSettings, writeMutableJson } from "./bridge-settings.js";
+import {
+  bridgeSettingsFile,
+  isAutoEnabled,
+  isImportEnabled,
+  isTitleGenerationEnabled,
+  writeBridgeSettings,
+  writeMutableJson,
+} from "./bridge-settings.js";
+import { waitForSessionFile } from "./session-file-ready.ts";
+import { turnEndFrame } from "./turn-end-frame.ts";
+import { harnessParentAgentId } from "./harness-parent.ts";
 
 type QuestionnaireUiMetadata = { v: 1; toolCallId: string; index: number; input: boolean };
 type RemoteUiSelectOptions = { signal?: AbortSignal; paseoQuestionnaire?: QuestionnaireUiMetadata };
 type RemoteUiBridgeV1 = {
   isConnected(): boolean;
-  select(title: string, options: string[], settings?: RemoteUiSelectOptions): Promise<string | undefined>;
-  input(title: string, placeholder?: string, settings?: RemoteUiSelectOptions): Promise<string | undefined>;
-  confirm(title: string, message: string, settings?: RemoteUiSelectOptions): Promise<boolean | undefined>;
-  editor(title: string, prefill?: string, settings?: RemoteUiSelectOptions): Promise<string | undefined>;
+  select(
+    title: string,
+    options: string[],
+    settings?: RemoteUiSelectOptions,
+  ): Promise<string | undefined>;
+  input(
+    title: string,
+    placeholder?: string,
+    settings?: RemoteUiSelectOptions,
+  ): Promise<string | undefined>;
+  confirm(
+    title: string,
+    message: string,
+    settings?: RemoteUiSelectOptions,
+  ): Promise<boolean | undefined>;
+  editor(
+    title: string,
+    prefill?: string,
+    settings?: RemoteUiSelectOptions,
+  ): Promise<string | undefined>;
   selectMirrored?(
     title: string,
     options: string[],
@@ -152,14 +240,18 @@ function isOurShimCommand(command: unknown): boolean {
   return (
     Array.isArray(command) &&
     command.some(
-      (part) => typeof part === "string" && part.replaceAll("\\", "/").toLowerCase().endsWith("/shim/pi-paseo-shim.js"),
+      (part) =>
+        typeof part === "string" &&
+        part.replaceAll("\\", "/").toLowerCase().endsWith("/shim/pi-paseo-shim.js"),
     )
   );
 }
 
 // Returns a user-facing result message. Throws only on unreadable JSON.
 function installShimIntoPaseoConfig(): { ok: boolean; message: string } {
-  const config = fs.existsSync(paseoConfigFile) ? JSON.parse(fs.readFileSync(paseoConfigFile, "utf8")) : {};
+  const config = fs.existsSync(paseoConfigFile)
+    ? JSON.parse(fs.readFileSync(paseoConfigFile, "utf8"))
+    : {};
   config.agents = config.agents ?? {};
   config.agents.providers = config.agents.providers ?? {};
   const current = config.agents.providers.pi?.command;
@@ -177,7 +269,10 @@ function installShimIntoPaseoConfig(): { ok: boolean; message: string } {
     command: [process.execPath.replaceAll("\\", "/"), bridgeShimPath().replaceAll("\\", "/")],
   };
   writeMutableJson(paseoConfigFile, config);
-  return { ok: true, message: "Paseo shim installed. Restart the Paseo daemon to apply: paseo restart" };
+  return {
+    ok: true,
+    message: "Paseo shim installed. Restart the Paseo daemon to apply: paseo restart",
+  };
 }
 
 function uninstallShimFromPaseoConfig(): { ok: boolean; message: string } {
@@ -198,7 +293,10 @@ function uninstallShimFromPaseoConfig(): { ok: boolean; message: string } {
   if (Object.keys(config.agents.providers).length === 0) delete config.agents.providers;
   if (Object.keys(config.agents).length === 0) delete config.agents;
   writeMutableJson(paseoConfigFile, config);
-  return { ok: true, message: "Paseo shim removed. Restart the Paseo daemon to apply: paseo restart" };
+  return {
+    ok: true,
+    message: "Paseo shim removed. Restart the Paseo daemon to apply: paseo restart",
+  };
 }
 
 function decodeCommandPayload(raw: string): Record<string, unknown> | null {
@@ -223,7 +321,8 @@ function resolvePaseoCli(): string | null {
   const override = process.env.PASEO_CLI;
   if (override && fs.existsSync(override)) return override;
   const pathDirs = (process.env.PATH ?? "").split(path.delimiter).filter(Boolean);
-  const names = process.platform === "win32" ? ["paseo.cmd", "paseo.bat", "paseo.exe", "paseo"] : ["paseo"];
+  const names =
+    process.platform === "win32" ? ["paseo.cmd", "paseo.bat", "paseo.exe", "paseo"] : ["paseo"];
   for (const dir of pathDirs) {
     for (const name of names) {
       const candidate = path.join(dir, name);
@@ -235,13 +334,24 @@ function resolvePaseoCli(): string | null {
     }
   }
   if (process.platform === "win32" && process.env.LOCALAPPDATA) {
-    const desktop = path.join(process.env.LOCALAPPDATA, "Programs", "Paseo", "resources", "bin", "paseo.cmd");
+    const desktop = path.join(
+      process.env.LOCALAPPDATA,
+      "Programs",
+      "Paseo",
+      "resources",
+      "bin",
+      "paseo.cmd",
+    );
     if (fs.existsSync(desktop)) return desktop;
   }
   return null;
 }
 
-function runPaseoCli(cli: string, args: string[], onDone: (code: number | null, output: string) => void): void {
+function runPaseoCli(
+  cli: string,
+  args: string[],
+  onDone: (code: number | null, output: string) => void,
+): void {
   let child;
   const password = readPaseoPassword();
   const env = password ? { ...process.env, PASEO_PASSWORD: password } : process.env;
@@ -283,13 +393,18 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
   const pendingCommandReplies = new Map<symbol, (reason: string) => void>();
   let lifecycleClosed = false;
   let preflightAbortController = new AbortController();
+  let importWaitAbortController = new AbortController();
+  let sessionEpoch = 0;
   // Stop cancels pending prompt admission without closing the bridge lifetime.
   let promptAbortController = new AbortController();
   let placementTimer: ReturnType<typeof setInterval> | undefined;
   let lastPlacement = "";
   let lastAgentTag = "";
   const paneOwnerIdentity = { pid: process.pid, startToken: processStartToken() };
-  let ownedPaneTag: { placement: ReturnType<typeof resolveTmuxIdentity>; agentId: string | null } | null = null;
+  let ownedPaneTag: {
+    placement: ReturnType<typeof resolveTmuxIdentity>;
+    agentId: string | null;
+  } | null = null;
   let reapedRuntime: { workerEpoch: string; reapSealedAt: string } | null = null;
   const runtimeReapingIdentity = {
     PI_HARNESS_RUNTIME_ID: process.env.PI_HARNESS_RUNTIME_ID,
@@ -298,7 +413,12 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
     PI_HARNESS_ATTEMPT: process.env.PI_HARNESS_ATTEMPT,
   };
   const unsubscribeReaping = pi.events.on("harness-runtime-reaping", (event: any) => {
-    if (process.platform !== "linux" || lifecycleClosed || !validRuntimeReapingEvent(event, runtimeReapingIdentity)) return;
+    if (
+      process.platform !== "linux" ||
+      lifecycleClosed ||
+      !validRuntimeReapingEvent(event, runtimeReapingIdentity)
+    )
+      return;
     const file = currentSessionFile ?? latestCtx?.sessionManager.getSessionFile();
     if (!file || !latestCtx) return;
     reapedRuntime ??= { workerEpoch: event.workerEpoch, reapSealedAt: new Date().toISOString() };
@@ -359,7 +479,12 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
           lastAgentTag = JSON.stringify([placement.tmuxSocket, placement.tmuxPane, currentAgentId]);
         }
       } else if (ownedPaneTag) {
-        clearPaseoAgentPane(ownedPaneTag.placement, ownedPaneTag.agentId, undefined, paneOwnerIdentity);
+        clearPaseoAgentPane(
+          ownedPaneTag.placement,
+          ownedPaneTag.agentId,
+          undefined,
+          paneOwnerIdentity,
+        );
         ownedPaneTag = null;
         lastAgentTag = "";
       }
@@ -373,7 +498,9 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
       ? ["set-option", "-p", "-t", pane, "@paseo_pi_agent_pid", String(process.pid)]
       : ["set-option", "-p", "-u", "-t", pane, "@paseo_pi_agent_pid"];
     const child = spawn("tmux", args, { stdio: "ignore" });
-    child.on("error", (err) => debugLog(`could not ${active ? "mark" : "unmark"} tmux pane: ${String(err)}`));
+    child.on("error", (err) =>
+      debugLog(`could not ${active ? "mark" : "unmark"} tmux pane: ${String(err)}`),
+    );
     child.unref();
     markedTmuxPane = active ? pane : null;
   }
@@ -398,7 +525,15 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
   }
 
   function startRemoteDialog(
-    request: { method: PendingRemoteUiRequest["method"]; title: string; options?: string[]; placeholder?: string; message?: string; prefill?: string; paseoQuestionnaire?: QuestionnaireUiMetadata },
+    request: {
+      method: PendingRemoteUiRequest["method"];
+      title: string;
+      options?: string[];
+      placeholder?: string;
+      message?: string;
+      prefill?: string;
+      paseoQuestionnaire?: QuestionnaireUiMetadata;
+    },
     signal?: AbortSignal,
   ): { id: string; result: Promise<string | undefined> } | null {
     if (!remoteUiConnected() || signal?.aborted) return null;
@@ -410,7 +545,9 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
           // The server can map this raw dialog to a batched form/input request.
           // Keep the existing WS mirror as a compatibility fallback.
           send({ type: "extension_ui_cancel", id });
-          void resolvePaseoSelect(id, undefined).finally(() => finishRemoteUiRequest(id, undefined));
+          void resolvePaseoSelect(id, undefined).finally(() =>
+            finishRemoteUiRequest(id, undefined),
+          );
         };
         signal.addEventListener("abort", pending.abort, { once: true });
       }
@@ -423,28 +560,66 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
   const remoteUiBridge: RemoteUiBridgeV1 = {
     isConnected: remoteUiConnected,
     select(title, options, settings = {}) {
-      return startRemoteDialog({ method: "select", title, options, ...(settings.paseoQuestionnaire ? { paseoQuestionnaire: settings.paseoQuestionnaire } : {}) }, settings.signal)?.result ?? Promise.resolve(undefined);
+      return (
+        startRemoteDialog(
+          {
+            method: "select",
+            title,
+            options,
+            ...(settings.paseoQuestionnaire
+              ? { paseoQuestionnaire: settings.paseoQuestionnaire }
+              : {}),
+          },
+          settings.signal,
+        )?.result ?? Promise.resolve(undefined)
+      );
     },
     input(title, placeholder, settings = {}) {
-      return startRemoteDialog({ method: "input", title, placeholder, ...(settings.paseoQuestionnaire ? { paseoQuestionnaire: settings.paseoQuestionnaire } : {}) }, settings.signal)?.result ?? Promise.resolve(undefined);
+      return (
+        startRemoteDialog(
+          {
+            method: "input",
+            title,
+            placeholder,
+            ...(settings.paseoQuestionnaire
+              ? { paseoQuestionnaire: settings.paseoQuestionnaire }
+              : {}),
+          },
+          settings.signal,
+        )?.result ?? Promise.resolve(undefined)
+      );
     },
     async confirm(title, message, settings = {}) {
-      const value = await (startRemoteDialog({ method: "confirm", title, message }, settings.signal)?.result ?? Promise.resolve(undefined));
+      const value = await (startRemoteDialog({ method: "confirm", title, message }, settings.signal)
+        ?.result ?? Promise.resolve(undefined));
       return value === undefined ? undefined : value === "Yes";
     },
     async editor(title, prefill, settings = {}) {
       // Stock Paseo clients cannot prefill an editor. Offer an explicit,
       // non-destructive replacement flow using their existing native dialogs.
       if (prefill) {
-        const choice = await remoteUiBridge.select(`${title}\n\nCurrent text:\n${prefill}`,
-          ["Keep existing text", "Write replacement"], settings);
+        const choice = await remoteUiBridge.select(
+          `${title}\n\nCurrent text:\n${prefill}`,
+          ["Keep existing text", "Write replacement"],
+          settings,
+        );
         if (choice === "Keep existing text") return prefill;
         if (choice !== "Write replacement") return undefined;
       }
       return remoteUiBridge.input(title, "Write replacement text", settings);
     },
     async selectMirrored(title, options, localSelect, settings = {}) {
-      const remote = startRemoteDialog({ method: "select", title, options, ...(settings.paseoQuestionnaire ? { paseoQuestionnaire: settings.paseoQuestionnaire } : {}) }, settings.signal);
+      const remote = startRemoteDialog(
+        {
+          method: "select",
+          title,
+          options,
+          ...(settings.paseoQuestionnaire
+            ? { paseoQuestionnaire: settings.paseoQuestionnaire }
+            : {}),
+        },
+        settings.signal,
+      );
       if (!remote) return await localSelect(settings.signal ?? new AbortController().signal);
 
       return await coordinateMirroredSelect({
@@ -474,7 +649,10 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
   // state the daemon only accepts as client requests (it caches
   // model/thinking/titles and prefers the cache over anything visible
   // through the provider RPC surface).
-  function openPaseoWs(onSession?: (message: any) => void, onFailure?: (error: Error) => void): {
+  function openPaseoWs(
+    onSession?: (message: any) => void,
+    onFailure?: (error: Error) => void,
+  ): {
     request: (build: (requestId: string) => Record<string, unknown>) => Promise<any>;
     requestWithId: (requestId: string, message: Record<string, unknown>) => Promise<any>;
     close: () => void;
@@ -490,23 +668,31 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
     const protocols = password ? [`paseo.bearer.${password}`] : undefined;
     const ws = new WebSocketCtor(url, protocols);
     debugLog(`paseo sync websocket connecting to ${url}`);
-    return createPaseoWsConnection(ws, {
-      type: "hello",
-      clientId: `pi-paseo-bridge-${process.pid}`,
-      clientType: "cli",
-      protocolVersion: 1,
-      appVersion: PASEO_CLIENT_APP_VERSION,
-    }, { log: debugLog, onSession, onFailure });
+    return createPaseoWsConnection(
+      ws,
+      {
+        type: "hello",
+        clientId: `pi-paseo-bridge-${process.pid}`,
+        clientType: "cli",
+        protocolVersion: 1,
+        appVersion: PASEO_CLIENT_APP_VERSION,
+      },
+      { log: debugLog, onSession, onFailure },
+    );
   }
 
-  async function resolvePaseoSelect(requestId: string, value: string | undefined): Promise<unknown> {
+  async function resolvePaseoSelect(
+    requestId: string,
+    value: string | undefined,
+  ): Promise<unknown> {
     if (!currentAgentId) return null;
     const conn = openPaseoWs();
     if (!conn) return null;
     try {
-      const response = value === undefined
-        ? { behavior: "deny" }
-        : { behavior: "allow", updatedInput: { answers: { Response: value } } };
+      const response =
+        value === undefined
+          ? { behavior: "deny" }
+          : { behavior: "allow", updatedInput: { answers: { Response: value } } };
       return await conn.requestWithId(requestId, {
         type: "agent_permission_response",
         agentId: currentAgentId,
@@ -521,7 +707,10 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
     }
   }
 
-  function paseoSessionRequest(buildMessage: (requestId: string) => Record<string, unknown>, label: string): void {
+  function paseoSessionRequest(
+    buildMessage: (requestId: string) => Record<string, unknown>,
+    label: string,
+  ): void {
     const conn = openPaseoWs();
     if (!conn) return;
     conn
@@ -541,10 +730,16 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
     if (!conn) return false;
     const workspaceTitle = title;
     try {
-      const fetched = await conn.request((requestId) => ({ type: "fetch_agent_request", agentId, requestId }));
+      const fetched = await conn.request((requestId) => ({
+        type: "fetch_agent_request",
+        agentId,
+        requestId,
+      }));
       const workspaceId = fetched?.agent?.workspaceId;
       if (!workspaceId) {
-        debugLog(`workspace title: agent ${agentId} has no workspaceId (${fetched?.error ?? "no error"})`);
+        debugLog(
+          `workspace title: agent ${agentId} has no workspaceId (${fetched?.error ?? "no error"})`,
+        );
         return false;
       }
       const result = await conn.request((requestId) => ({
@@ -553,7 +748,9 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
         title: workspaceTitle,
         requestId,
       }));
-      debugLog(`paseo sync workspace title "${workspaceTitle}": ${result.accepted ? "accepted" : `rejected: ${result.error}`}`);
+      debugLog(
+        `paseo sync workspace title "${workspaceTitle}": ${result.accepted ? "accepted" : `rejected: ${result.error}`}`,
+      );
       return result.accepted === true;
     } catch (err) {
       debugLog(`workspace title failed: ${String(err)}`);
@@ -610,7 +807,9 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
     };
   }
 
-  function capturedUserEntries(ctx: ExtensionContext): Array<{ id: string; parentId: string | null; text: string }> {
+  function capturedUserEntries(
+    ctx: ExtensionContext,
+  ): Array<{ id: string; parentId: string | null; text: string }> {
     return ctx.sessionManager
       .getEntries()
       .filter((entry: any) => entry.type === "message" && entry.message?.role === "user")
@@ -627,28 +826,48 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
       if (!entry) continue;
       submittedUserMessages.splice(index, 1);
       index -= 1;
-      notifyEvent(`${SUBMITTED_USER_ENTRY_MARKER} ${JSON.stringify({ entry: toCapturedUserEntry(entry) })}`);
+      notifyEvent(
+        `${SUBMITTED_USER_ENTRY_MARKER} ${JSON.stringify({ entry: toCapturedUserEntry(entry) })}`,
+      );
     }
   }
 
-  function emitEntryCapture(ctx: ExtensionContext | null, reason: string, requestId?: string): void {
+  function emitEntryCapture(
+    ctx: ExtensionContext | null,
+    reason: string,
+    requestId?: string,
+    reference?: unknown,
+  ): void {
     if (!ctx) return;
     try {
       const sm = ctx.sessionManager;
       const treeEntries = capturedUserEntries(ctx);
+      const forkEntryId = resolveForkEntryId(sm.getBranch(), reference);
       const history = buildProjectedHistory(sm.getEntries(), sm.getLeafId(), sessionManagerApi);
       const contextEntries = history.hasProjection
         ? projectedUserCaptures(history.projectedEntries)
-        : sm.buildContextEntries()
-          .filter((entry: any) => entry.type === "message" && entry.message?.role === "user")
-          .map(toCapturedUserEntry);
-      notifyEvent(`${ENTRY_CAPTURE_MARKER} ${JSON.stringify({ reason, requestId, treeEntries, contextEntries })}`);
+        : sm
+            .buildContextEntries()
+            .filter((entry: any) => entry.type === "message" && entry.message?.role === "user")
+            .map(toCapturedUserEntry);
+      notifyEvent(
+        `${ENTRY_CAPTURE_MARKER} ${JSON.stringify({
+          reason,
+          requestId,
+          forkEntryId,
+          treeEntries,
+          contextEntries,
+        })}`,
+      );
     } catch (err) {
       debugLog(`entry capture failed: ${String(err)}`);
     }
   }
 
-  function emitCommandResult(requestId: string, result: { ok: boolean; result?: unknown; error?: string }): void {
+  function emitCommandResult(
+    requestId: string,
+    result: { ok: boolean; result?: unknown; error?: string },
+  ): void {
     notifyEvent(`${COMMAND_RESULT_MARKER} ${JSON.stringify({ requestId, ...result })}`);
   }
 
@@ -679,54 +898,125 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
       sessionFile: sm?.getSessionFile(),
       sessionId: sm?.getSessionId(),
       sessionName: sm?.getSessionName(),
-      bridgeCapabilities: { supportsRewindConversation: false, supportsAutoCompactionControl: false },
+      bridgeCapabilities: {
+        supportsRewindConversation: false,
+        supportsAutoCompactionControl: false,
+      },
       messageCount,
       pendingMessageCount: ctx?.hasPendingMessages() ? 1 : 0,
       contextUsage: ctx?.getContextUsage(),
     };
   }
 
-  async function preflightUserPrompt(id: string, commandType: string, send: (frame: unknown) => void): Promise<() => boolean> {
+  type PromptAdmissionLease = {
+    capability: unknown;
+    sessionId: string | null | undefined;
+    sessionEpoch: number;
+    signal: AbortSignal;
+    canDispatch(): boolean;
+  };
+
+  function promptLeaseIsCurrent(lease: PromptAdmissionLease): boolean {
+    if (lease.signal.aborted || lease.sessionEpoch !== sessionEpoch) return false;
+    try {
+      const currentSessionId = latestCtx?.sessionManager.getSessionId();
+      const currentCapability = (globalThis as Record<string, unknown>)[IDLE_PREFLIGHT_KEY];
+      return currentSessionId === lease.sessionId && currentCapability === lease.capability;
+    } catch {
+      return false;
+    }
+  }
+
+  async function preflightUserPrompt(
+    id: string,
+    commandType: string,
+    send: (frame: unknown) => void,
+    payload: IdlePreflightPayload,
+  ): Promise<PromptAdmissionLease> {
+    const sessionId = latestCtx?.sessionManager.getSessionId();
     const capability = (globalThis as Record<string, unknown>)[IDLE_PREFLIGHT_KEY];
+    const leaseEpoch = sessionEpoch;
     const signal = AbortSignal.any([preflightAbortController.signal, promptAbortController.signal]);
+    let dispatchAllowed = false;
+    const lease: PromptAdmissionLease = {
+      capability,
+      sessionId,
+      sessionEpoch: leaseEpoch,
+      signal,
+      canDispatch: () => {
+        if (!dispatchAllowed) return false;
+        if (promptLeaseIsCurrent(lease)) return true;
+        send(failure(id, commandType, IDLE_PROMPT_CANCELLED));
+        return false;
+      },
+    };
     const gated = await dispatchAfterIdlePreflight(capability, signal, async () => true);
     if (!gated.dispatched) {
-      const error = gated.outcome === "cancel" ? IDLE_PROMPT_CANCELLED :
-        "Prompt not sent: pre-send confirmation could not complete.";
-      send(failure(id, commandType, error));
-      return () => false;
-    }
-    // Recheck in the caller's dispatch stack: Stop may arrive after preflight
-    // resolved but before the caller resumes. No await may separate this guard
-    // from sendUserMessage, or a cancelled admission could start a new turn.
-    return () => {
-      if (!signal.aborted) return true;
+      if (gated.outcome === "error" && promptLeaseIsCurrent(lease)) {
+        const reason = safePromptError(gated.error);
+        const retention = await retainPromptIfCurrent({
+          capability: lease.capability,
+          payload,
+          reason,
+          signal: lease.signal,
+          isCurrent: () => promptLeaseIsCurrent(lease),
+        });
+        if (retention === "stale") {
+          send(failure(id, commandType, IDLE_PROMPT_CANCELLED));
+          return lease;
+        }
+        const recovery = promptRecoveryMessage(payload, retention === "saved");
+        send(
+          failure(
+            id,
+            commandType,
+            `Prompt not sent: idle preflight failed: ${reason}. ${recovery}`,
+          ),
+        );
+        return lease;
+      }
       send(failure(id, commandType, IDLE_PROMPT_CANCELLED));
-      return false;
-    };
+      return lease;
+    }
+    // Recheck before dispatch: Stop or session replacement may have raced preflight.
+    dispatchAllowed = true;
+    lease.canDispatch();
+    return lease;
   }
 
   function commandNotices(reply: (frame: unknown) => void) {
-    return (message: string, notifyType: "info" | "warning" | "error") => reply({
-      type: "extension_ui_request", id: crypto.randomUUID(), method: "notify", message, notifyType,
-    });
+    return (message: string, notifyType: "info" | "warning" | "error") =>
+      reply({
+        type: "extension_ui_request",
+        id: crypto.randomUUID(),
+        method: "notify",
+        message,
+        notifyType,
+      });
   }
 
   async function handlePrompt(cmd: any, send: (frame: unknown) => void): Promise<void> {
     const message: string = typeof cmd.message === "string" ? cmd.message : "";
     if (/^\/reload(?:\s|$)/.test(message.trim())) {
-      throw new Error("Unsupported command: /reload is terminal-only. Use /remote-reload to reload Pi from Paseo while idle.");
+      throw new Error(
+        "Unsupported command: /reload is terminal-only. Use /remote-reload to reload Pi from Paseo while idle.",
+      );
     }
     if (isRuntimeReloadCommand(message)) {
       validateReloadPrompt(message, cmd.images);
-      requireIdleReload(latestCtx, { reloading: reloadRequested, compacting: isCompacting,
-        pendingUi: pendingRemoteUiRequests.size > 0, pendingRpc: commandsInFlight > 1 });
+      requireIdleReload(latestCtx, {
+        reloading: reloadRequested,
+        compacting: isCompacting,
+        pendingUi: pendingRemoteUiRequests.size > 0,
+        pendingRpc: commandsInFlight > 1,
+      });
       reloadRequested = true;
       // Acknowledge acceptance before teardown. Completion is emitted by the
       // replacement session_start handler, never through the stale Pi API.
       send(success(cmd.id, "prompt", { agentInvoked: false, reloadAccepted: true }));
-      try { pi.sendUserMessage("/remote-reload", { expandPromptTemplates: true }); }
-      catch (error) {
+      try {
+        pi.sendUserMessage("/remote-reload", { expandPromptTemplates: true });
+      } catch (error) {
         reloadRequested = false;
         notifyEvent(`Pi runtime reload failed: ${String(error).slice(0, 2000)}`);
       }
@@ -734,7 +1024,12 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
     }
     if (message.startsWith(`/${CAPTURE_COMMAND}`)) {
       const payload = decodeCommandPayload(message.slice(CAPTURE_COMMAND.length + 1));
-      emitEntryCapture(latestCtx, "command", typeof payload?.requestId === "string" ? payload.requestId : undefined);
+      emitEntryCapture(
+        latestCtx,
+        "command",
+        typeof payload?.requestId === "string" ? payload.requestId : undefined,
+        payload?.reference,
+      );
       send(success(cmd.id, "prompt"));
       return;
     }
@@ -752,21 +1047,61 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
     if (await handleBridgeManagement(cmd, send)) return;
     const content = remoteUserContent(message, cmd.images);
     const streaming = latestCtx ? !latestCtx.isIdle() : false;
+    const promptPayload: IdlePreflightPayload = {
+      text: message,
+      ...(Array.isArray(cmd.images) ? { images: cmd.images } : {}),
+      ...(streaming ? { streamingBehavior: "followUp" } : {}),
+    };
+    let admissionLease: PromptAdmissionLease | undefined;
     if (!isExtensionCommand(pi, message)) {
-      const canDispatch = await preflightUserPrompt(cmd.id, "prompt", send);
-      if (!canDispatch()) return;
+      admissionLease = await preflightUserPrompt(cmd.id, "prompt", send, promptPayload);
+      if (!admissionLease.canDispatch()) return;
     }
-    const dispatch = () => dispatchPaseoPrompt(pi, content as any, message, streaming, (err) =>
-      debugLog(`prompt failed after acceptance: ${String(err)}`), commandNotices(send), undefined, promptAbortController.signal,
-    );
-    const result = await dispatch();
+    const signal = admissionLease?.signal ?? promptAbortController.signal;
+    const dispatch = () =>
+      dispatchPaseoPrompt(
+        pi,
+        content as any,
+        message,
+        streaming,
+        (err) => debugLog(`prompt failed after acceptance: ${String(err)}`),
+        commandNotices(send),
+        undefined,
+        signal,
+      );
+    let result: { agentInvoked?: boolean };
+    try {
+      result = await dispatch();
+    } catch (error) {
+      if (
+        admissionLease &&
+        error instanceof PromptAdmissionError &&
+        (await reportRejectedPrompt({
+          reason: safePromptError(error.cause ?? error),
+          cancelledMessage: IDLE_PROMPT_CANCELLED,
+          capability: admissionLease.capability,
+          payload: promptPayload,
+          signal: admissionLease.signal,
+          isCurrent: () => promptLeaseIsCurrent(admissionLease!),
+          sendFailure: (message) => send(failure(cmd.id, "prompt", message)),
+        }))
+      )
+        return;
+      throw error;
+    }
     send(success(cmd.id, "prompt", result));
   }
 
-  async function handleBridgeManagement(cmd: any, send: (frame: unknown) => void): Promise<boolean> {
+  async function handleBridgeManagement(
+    cmd: any,
+    send: (frame: unknown) => void,
+  ): Promise<boolean> {
     const message = typeof cmd.message === "string" ? cmd.message : "";
     if (message !== "/paseo-bridge" && !message.startsWith("/paseo-bridge ")) return false;
-    if (Array.isArray(cmd.images) && cmd.images.length) throw new Error("Extension commands do not accept image attachments. Send images as an ordinary prompt.");
+    if (Array.isArray(cmd.images) && cmd.images.length)
+      throw new Error(
+        "Extension commands do not accept image attachments. Send images as an ordinary prompt.",
+      );
     if (!latestCtx) throw new Error("Pi session is not ready.");
     const args = message.slice("/paseo-bridge".length).trimStart();
     // Disconnect is acceptance-only: the transport cannot report its own
@@ -794,11 +1129,12 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
         settled = true;
         pendingCommandReplies.delete(lease);
       }
-      if (owner && owner === transport && owner.connected && owner.operatorEpoch === epoch) owner.send(frame);
+      if (owner && owner === transport && owner.connected && owner.operatorEpoch === epoch)
+        owner.send(frame);
     };
     const id = cmd.id;
     const type: string = cmd.type;
-    pendingCommandReplies.set(lease, reason => send(failure(id, type, reason)));
+    pendingCommandReplies.set(lease, (reason) => send(failure(id, type, reason)));
     commandsInFlight += 1;
     try {
       if (reapedRuntime) {
@@ -806,7 +1142,7 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
         return;
       }
       if (reloadRequested) {
-        send(failure(id, type, "Pi runtime reload is in progress; retry after it completes."));
+        send(failure(id, type, "Pi runtime reload is in progress. Retry after it completes."));
         return;
       }
       switch (type) {
@@ -820,13 +1156,45 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
             throw new Error("Reload must be sent as an ordinary prompt while Pi is idle.");
           }
           if (await handleBridgeManagement(cmd, send)) return;
+          const promptPayload: IdlePreflightPayload = {
+            text: cmd.message,
+            ...(Array.isArray(cmd.images) ? { images: cmd.images } : {}),
+            streamingBehavior: type === "steer" ? "steer" : "followUp",
+          };
+          let admissionLease: PromptAdmissionLease | undefined;
           if (!isExtensionCommand(pi, cmd.message)) {
-            const canDispatch = await preflightUserPrompt(id, type, send);
-            if (!canDispatch()) return;
+            admissionLease = await preflightUserPrompt(id, type, send, promptPayload);
+            if (!admissionLease.canDispatch()) return;
           }
-          const result = await dispatchPaseoPrompt(pi, remoteUserContent(cmd.message, cmd.images) as any,
-            cmd.message, false, err => debugLog(`queued prompt failed after acceptance: ${String(err)}`),
-            commandNotices(send), type === "steer" ? "steer" : "followUp", promptAbortController.signal);
+          let result: { agentInvoked?: boolean };
+          try {
+            result = await dispatchPaseoPrompt(
+              pi,
+              remoteUserContent(cmd.message, cmd.images) as any,
+              cmd.message,
+              false,
+              (err) => debugLog(`queued prompt failed after acceptance: ${String(err)}`),
+              commandNotices(send),
+              type === "steer" ? "steer" : "followUp",
+              admissionLease?.signal ?? promptAbortController.signal,
+            );
+          } catch (error) {
+            if (
+              admissionLease &&
+              error instanceof PromptAdmissionError &&
+              (await reportRejectedPrompt({
+                reason: safePromptError(error.cause ?? error),
+                cancelledMessage: IDLE_PROMPT_CANCELLED,
+                capability: admissionLease.capability,
+                payload: promptPayload,
+                signal: admissionLease.signal,
+                isCurrent: () => promptLeaseIsCurrent(admissionLease!),
+                sendFailure: (message) => send(failure(id, type, message)),
+              }))
+            )
+              return;
+            throw error;
+          }
           send(success(id, type, result));
           return;
         }
@@ -845,7 +1213,17 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
           return;
         case "get_pi_features":
         case "set_pi_feature":
-          send(success(id, type, await handleNativeFeatureRequest(cmd, () => latestCtx, () => transport)));
+          send(
+            success(
+              id,
+              type,
+              await handleNativeFeatureRequest(
+                cmd,
+                () => latestCtx,
+                () => transport,
+              ),
+            ),
+          );
           return;
         case "get_security_mode":
         case "set_security_mode": {
@@ -896,18 +1274,21 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
           send(success(id, type, buildSessionStats(latestCtx)));
           return;
         case "get_commands":
-          send(success(id, type, {
-            commands: pi.getCommands(),
-            // Enumeration is not an execution guarantee. Stock Pi exposes
-            // third-party metadata without an observable command outcome API.
-            bridgeCommandSupport: {
-              owned: ["paseo-bridge", "remote-reload", CAPTURE_COMMAND],
-              unsupported: [TREE_COMMAND, "reload"],
-              arbitraryExtensionCommands: typeof (pi as any).dispatchExtensionCommand === "function",
-              disconnectReceipt: "accepted",
-              reloadReceipt: "accepted",
-            },
-          }));
+          send(
+            success(id, type, {
+              commands: pi.getCommands(),
+              // Enumeration is not an execution guarantee. Stock Pi exposes
+              // third-party metadata without an observable command outcome API.
+              bridgeCommandSupport: {
+                owned: ["paseo-bridge", "remote-reload", CAPTURE_COMMAND],
+                unsupported: [TREE_COMMAND, "reload"],
+                arbitraryExtensionCommands:
+                  typeof (pi as any).dispatchExtensionCommand === "function",
+                disconnectReceipt: "accepted",
+                reloadReceipt: "accepted",
+              },
+            }),
+          );
           return;
         case "compact": {
           if (!latestCtx) throw new Error("No active session context");
@@ -923,14 +1304,23 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
           return;
         }
         case "set_auto_compaction":
-          send(failure(id, type, "Auto-compaction control is unsupported by this Pi extension API"));
+          send(
+            failure(id, type, "Auto-compaction control is unsupported by this Pi extension API"),
+          );
           return;
         case "extension_ui_response": {
           const requestId = String(cmd.id ?? "");
           const pending = pendingRemoteUiRequests.get(requestId);
-          const value = cmd.cancelled === true ? undefined
-            : pending?.method === "confirm" && typeof cmd.confirmed === "boolean" ? (cmd.confirmed ? "Yes" : "No")
-            : typeof cmd.value === "string" ? cmd.value : undefined;
+          const value =
+            cmd.cancelled === true
+              ? undefined
+              : pending?.method === "confirm" && typeof cmd.confirmed === "boolean"
+                ? cmd.confirmed
+                  ? "Yes"
+                  : "No"
+                : typeof cmd.value === "string"
+                  ? cmd.value
+                  : undefined;
           finishRemoteUiRequest(requestId, value);
           return;
         }
@@ -948,11 +1338,19 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
     }
   }
 
-  function activePermissionGateOperatorDescriptor(): PermissionGateOperatorDescriptorV1 | undefined {
+  function activePermissionGateOperatorDescriptor():
+    PermissionGateOperatorDescriptorV1 | undefined {
     const activeTransport = transport;
     const ctx = latestCtx;
     const agentId = currentAgentId;
-    if (!activeTransport || !activeTransport.connected || !ctx || !agentId || currentSessionFile !== activeTransport.sessionFile) return undefined;
+    if (
+      !activeTransport ||
+      !activeTransport.connected ||
+      !ctx ||
+      !agentId ||
+      currentSessionFile !== activeTransport.sessionFile
+    )
+      return undefined;
     const sessionId = ctx.sessionManager.getSessionId();
     if (typeof sessionId !== "string" || !sessionId) return undefined;
     return {
@@ -982,7 +1380,10 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
         revokePermissionGateOperatorDescriptor();
         return;
       }
-      writePermissionGateOperatorDescriptor(path.join(os.homedir(), ".pi", "paseo-bridge"), descriptor);
+      writePermissionGateOperatorDescriptor(
+        path.join(os.homedir(), ".pi", "paseo-bridge"),
+        descriptor,
+      );
     } catch {
       // Missing/stale/non-guard authority must not leave an operator descriptor available.
       revokePermissionGateOperatorDescriptor();
@@ -992,19 +1393,25 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
   function publishSecurityModeChangeHint(): void {
     const activeTransport = transport;
     const ctx = latestCtx;
-    if (!activeTransport?.connected || !ctx || currentSessionFile !== activeTransport.sessionFile) return;
+    if (!activeTransport?.connected || !ctx || currentSessionFile !== activeTransport.sessionFile)
+      return;
     const sessionId = ctx.sessionManager.getSessionId();
     const identityPrefix = `${sessionId}:${activeTransport.operatorEpoch}:`;
     let signature: string;
     try {
       const service = (globalThis as Record<string, any>).__PAE_PERMISSION_GATE_OPERATOR_V1__;
-      if (service?.version !== 1 || typeof service.status !== "function") signature = `${identityPrefix}unavailable`;
+      if (service?.version !== 1 || typeof service.status !== "function")
+        signature = `${identityPrefix}unavailable`;
       else {
         const state = service.status(sessionId);
-        signature = state?.sessionId === sessionId && typeof state.enabled === "boolean"
-          ? `${identityPrefix}available:${state.enabled}` : `${identityPrefix}unavailable`;
+        signature =
+          state?.sessionId === sessionId && typeof state.enabled === "boolean"
+            ? `${identityPrefix}available:${state.enabled}`
+            : `${identityPrefix}unavailable`;
       }
-    } catch { signature = `${identityPrefix}unavailable`; }
+    } catch {
+      signature = `${identityPrefix}unavailable`;
+    }
     signature += JSON.stringify(featureSnapshot(sessionId));
     if (signature === lastSecurityModeStatus) return;
     lastSecurityModeStatus = signature;
@@ -1015,7 +1422,9 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
   function revokePermissionGateOperatorDescriptor(): void {
     if (!transport || !currentAgentId) return;
     removePermissionGateOperatorDescriptor(
-      path.join(os.homedir(), ".pi", "paseo-bridge"), currentAgentId, transport.operatorEpoch,
+      path.join(os.homedir(), ".pi", "paseo-bridge"),
+      currentAgentId,
+      transport.operatorEpoch,
     );
   }
 
@@ -1027,112 +1436,295 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
     const activeTransport = transport;
     const ctx = latestCtx;
     const agentId = currentAgentId;
-    if (!activeTransport || !activeTransport.connected || !ctx || !agentId || currentSessionFile !== activeTransport.sessionFile) {
-      revokeHarnessReadOnlyDescriptor(); return;
+    if (
+      !activeTransport ||
+      !activeTransport.connected ||
+      !ctx ||
+      !agentId ||
+      currentSessionFile !== activeTransport.sessionFile
+    ) {
+      revokeHarnessReadOnlyDescriptor();
+      return;
     }
     try {
       const sessionId = ctx.sessionManager.getSessionId();
       if (typeof sessionId !== "string" || !sessionId) throw new Error("Session unavailable");
       writeHarnessReadOnlyDescriptor(path.join(os.homedir(), ".pi", "paseo-bridge"), {
-        version: 1, socketPath: activeTransport.harnessReadOnlySocketPath,
-        capability: activeTransport.harnessReadOnlyCapability, agentId, sessionId, runtimeEpoch: activeTransport.operatorEpoch,
+        version: 1,
+        socketPath: activeTransport.harnessReadOnlySocketPath,
+        capability: activeTransport.harnessReadOnlyCapability,
+        agentId,
+        sessionId,
+        runtimeEpoch: activeTransport.operatorEpoch,
       });
-    } catch { revokeHarnessReadOnlyDescriptor(); }
+    } catch {
+      revokeHarnessReadOnlyDescriptor();
+    }
   }
 
   function revokeHarnessReadOnlyDescriptor(): void {
-    if (transport && currentAgentId) removeHarnessReadOnlyDescriptor(
-      path.join(os.homedir(), ".pi", "paseo-bridge"), currentAgentId, transport.operatorEpoch,
-    );
+    if (transport && currentAgentId)
+      removeHarnessReadOnlyDescriptor(
+        path.join(os.homedir(), ".pi", "paseo-bridge"),
+        currentAgentId,
+        transport.operatorEpoch,
+      );
   }
 
   function activeForegroundTasksService() {
     const service = (globalThis as Record<string, any>).__paeForegroundTasksV1;
     const ctx = latestCtx;
-    if (!service || service.protocol !== 1 || typeof service.sessionId !== "string" || typeof service.epoch !== "string"
-      || typeof service.execute !== "function" || !ctx || service.sessionId !== ctx.sessionManager.getSessionId()) return undefined;
+    if (
+      !service ||
+      service.protocol !== 1 ||
+      typeof service.sessionId !== "string" ||
+      typeof service.epoch !== "string" ||
+      typeof service.execute !== "function" ||
+      !ctx ||
+      service.sessionId !== ctx.sessionManager.getSessionId()
+    )
+      return undefined;
     return service;
   }
 
   function activeForegroundTasksDescriptor() {
-    const activeTransport = transport, ctx = latestCtx, agentId = currentAgentId, service = activeForegroundTasksService();
-    if (!activeTransport || !activeTransport.connected || !ctx || !agentId || !service || currentSessionFile !== activeTransport.sessionFile) return undefined;
-    return { version: 1 as const, socketPath: foregroundTasksSocketPath(activeTransport.pipePath), capability: activeTransport.foregroundTasksCapability,
-      agentId, sessionId: ctx.sessionManager.getSessionId(), runtimeEpoch: activeTransport.operatorEpoch, serviceEpoch: service.epoch };
+    const activeTransport = transport,
+      ctx = latestCtx,
+      agentId = currentAgentId,
+      service = activeForegroundTasksService();
+    if (
+      !activeTransport ||
+      !activeTransport.connected ||
+      !ctx ||
+      !agentId ||
+      !service ||
+      currentSessionFile !== activeTransport.sessionFile
+    )
+      return undefined;
+    return {
+      version: 1 as const,
+      socketPath: foregroundTasksSocketPath(activeTransport.pipePath),
+      capability: activeTransport.foregroundTasksCapability,
+      agentId,
+      sessionId: ctx.sessionManager.getSessionId(),
+      runtimeEpoch: activeTransport.operatorEpoch,
+      serviceEpoch: service.epoch,
+    };
   }
 
   function publishForegroundTasksDescriptor(): void {
     const descriptor = activeForegroundTasksDescriptor();
-    if (!descriptor) { revokeForegroundTasksDescriptor(); return; }
-    try { writeForegroundTasksDescriptor(path.join(os.homedir(), ".pi", "paseo-bridge"), descriptor); }
-    catch { revokeForegroundTasksDescriptor(); }
+    if (!descriptor) {
+      revokeForegroundTasksDescriptor();
+      return;
+    }
+    try {
+      writeForegroundTasksDescriptor(path.join(os.homedir(), ".pi", "paseo-bridge"), descriptor);
+    } catch {
+      revokeForegroundTasksDescriptor();
+    }
   }
 
   function revokeForegroundTasksDescriptor(): void {
-    if (transport && currentAgentId) removeForegroundTasksDescriptor(
-      path.join(os.homedir(), ".pi", "paseo-bridge"), currentAgentId, transport.operatorEpoch,
-    );
+    if (transport && currentAgentId)
+      removeForegroundTasksDescriptor(
+        path.join(os.homedir(), ".pi", "paseo-bridge"),
+        currentAgentId,
+        transport.operatorEpoch,
+      );
   }
 
   function activeWorkflowsService() {
     const service = (globalThis as any).__paeWorkflowsV1;
-    return service?.protocol === 1 && service.sessionId === latestCtx?.sessionManager.getSessionId()
-      && typeof service.serviceEpoch === "string" && typeof service.handle === "function" ? service : undefined;
+    return service?.protocol === 1 &&
+      service.sessionId === latestCtx?.sessionManager.getSessionId() &&
+      typeof service.serviceEpoch === "string" &&
+      typeof service.handle === "function"
+      ? service
+      : undefined;
   }
   function activeWorkflowsDescriptor() {
-    const t = transport, ctx = latestCtx, service = activeWorkflowsService();
-    if (!t?.connected || !ctx || !currentAgentId || !service || currentSessionFile !== t.sessionFile) return undefined;
-    return { version: 1 as const, socketPath: workflowsSocketPath(t.pipePath), capability: t.workflowsCapability,
-      agentId: currentAgentId, sessionId: ctx.sessionManager.getSessionId(), runtimeEpoch: t.operatorEpoch, serviceEpoch: service.serviceEpoch };
+    const t = transport,
+      ctx = latestCtx,
+      service = activeWorkflowsService();
+    if (
+      !t?.connected ||
+      !ctx ||
+      !currentAgentId ||
+      !service ||
+      currentSessionFile !== t.sessionFile
+    )
+      return undefined;
+    return {
+      version: 1 as const,
+      socketPath: workflowsSocketPath(t.pipePath),
+      capability: t.workflowsCapability,
+      agentId: currentAgentId,
+      sessionId: ctx.sessionManager.getSessionId(),
+      runtimeEpoch: t.operatorEpoch,
+      serviceEpoch: service.serviceEpoch,
+    };
   }
-  function revokeWorkflowsDescriptor() { if (transport && currentAgentId) removeWorkflowsDescriptor(path.join(os.homedir(), ".pi", "paseo-bridge"), currentAgentId, transport.operatorEpoch); }
+  function revokeWorkflowsDescriptor() {
+    if (transport && currentAgentId)
+      removeWorkflowsDescriptor(
+        path.join(os.homedir(), ".pi", "paseo-bridge"),
+        currentAgentId,
+        transport.operatorEpoch,
+      );
+  }
   function publishWorkflowsDescriptor() {
     const descriptor = activeWorkflowsDescriptor();
-    if (!descriptor) { revokeWorkflowsDescriptor(); return; }
-    try { writeWorkflowsDescriptor(path.join(os.homedir(), ".pi", "paseo-bridge"), descriptor); } catch { revokeWorkflowsDescriptor(); }
+    if (!descriptor) {
+      revokeWorkflowsDescriptor();
+      return;
+    }
+    try {
+      writeWorkflowsDescriptor(path.join(os.homedir(), ".pi", "paseo-bridge"), descriptor);
+    } catch {
+      revokeWorkflowsDescriptor();
+    }
+  }
+  function activeSubagentRoutingDescriptor() {
+    const t = transport,
+      ctx = latestCtx,
+      agentId = currentAgentId;
+    if (!t?.connected || !ctx || !agentId || currentSessionFile !== t.sessionFile) return undefined;
+    const sessionId = ctx.sessionManager.getSessionId();
+    const service = subagentRoutingService(sessionId);
+    if (!service) return undefined;
+    return {
+      version: 1 as const,
+      socketPath: subagentRoutingSocketPath(t.pipePath),
+      capability: t.subagentRoutingCapability,
+      agentId,
+      sessionId,
+      runtimeEpoch: t.operatorEpoch,
+      serviceEpoch: service.serviceEpoch,
+    };
+  }
+  function revokeSubagentRoutingDescriptor() {
+    if (!transport || !currentAgentId) return;
+    const base = path.join(os.homedir(), ".pi", "paseo-bridge");
+    removeSubagentRoutingDescriptor(base, currentAgentId, transport.operatorEpoch);
+  }
+  function publishSubagentRoutingDescriptor() {
+    const descriptor = activeSubagentRoutingDescriptor();
+    if (!descriptor) return revokeSubagentRoutingDescriptor();
+    try {
+      const base = path.join(os.homedir(), ".pi", "paseo-bridge");
+      writeSubagentRoutingDescriptor(base, descriptor);
+    } catch {
+      revokeSubagentRoutingDescriptor();
+    }
   }
   function activeBtwService() {
     const service = (globalThis as any).__paeBtwV1;
-    return service?.protocol === 1 && service.sessionId === latestCtx?.sessionManager.getSessionId()
-      && typeof service.serviceEpoch === "string" && typeof service.handle === "function" ? service : undefined;
+    return service?.protocol === 1 &&
+      service.sessionId === latestCtx?.sessionManager.getSessionId() &&
+      typeof service.serviceEpoch === "string" &&
+      typeof service.handle === "function"
+      ? service
+      : undefined;
   }
   function activeBtwDescriptor() {
-    const t = transport, ctx = latestCtx, service = activeBtwService();
-    if (!t?.connected || !ctx || !currentAgentId || !service || currentSessionFile !== t.sessionFile) return undefined;
-    return { version: 1 as const, socketPath: btwSocketPath(t.pipePath), capability: t.btwCapability,
-      agentId: currentAgentId, sessionId: ctx.sessionManager.getSessionId(), runtimeEpoch: t.operatorEpoch, serviceEpoch: service.serviceEpoch };
+    const t = transport,
+      ctx = latestCtx,
+      service = activeBtwService();
+    if (
+      !t?.connected ||
+      !ctx ||
+      !currentAgentId ||
+      !service ||
+      currentSessionFile !== t.sessionFile
+    )
+      return undefined;
+    return {
+      version: 1 as const,
+      socketPath: btwSocketPath(t.pipePath),
+      capability: t.btwCapability,
+      agentId: currentAgentId,
+      sessionId: ctx.sessionManager.getSessionId(),
+      runtimeEpoch: t.operatorEpoch,
+      serviceEpoch: service.serviceEpoch,
+    };
   }
   function revokeBtwDescriptor() {
-    if (transport && currentAgentId) removeBtwDescriptor(path.join(os.homedir(), ".pi", "paseo-bridge"), currentAgentId, transport.operatorEpoch);
+    if (transport && currentAgentId)
+      removeBtwDescriptor(
+        path.join(os.homedir(), ".pi", "paseo-bridge"),
+        currentAgentId,
+        transport.operatorEpoch,
+      );
   }
   function publishBtwDescriptor() {
     const descriptor = activeBtwDescriptor();
-    if (!descriptor) { revokeBtwDescriptor(); return; }
-    try { writeBtwDescriptor(path.join(os.homedir(), ".pi", "paseo-bridge"), descriptor); } catch { revokeBtwDescriptor(); }
+    if (!descriptor) {
+      revokeBtwDescriptor();
+      return;
+    }
+    try {
+      writeBtwDescriptor(path.join(os.homedir(), ".pi", "paseo-bridge"), descriptor);
+    } catch {
+      revokeBtwDescriptor();
+    }
   }
 
   function activeAccountControlsService() {
     const service = (globalThis as Record<string, any>).__paeAccountControlsV1;
     const sessionId = latestCtx?.sessionManager.getSessionId();
-    if (!service || service.protocol !== 1 || typeof service.sessionId !== "string" || typeof service.serviceEpoch !== "string"
-      || typeof service.getSnapshot !== "function" || typeof service.switchAccount !== "function" || !sessionId || service.sessionId !== sessionId) return undefined;
+    if (
+      !service ||
+      service.protocol !== 1 ||
+      typeof service.sessionId !== "string" ||
+      typeof service.serviceEpoch !== "string" ||
+      typeof service.getSnapshot !== "function" ||
+      typeof service.switchAccount !== "function" ||
+      !sessionId ||
+      service.sessionId !== sessionId
+    )
+      return undefined;
     return service;
   }
   function activeAccountControlsDescriptor() {
-    const t = transport, ctx = latestCtx, agentId = currentAgentId, service = activeAccountControlsService();
-    if (!t || !t.connected || !ctx || !agentId || !service || currentSessionFile !== t.sessionFile) return undefined;
-    return { version: 1 as const, socketPath: accountControlsSocketPath(t.pipePath), capability: t.accountControlsCapability,
-      agentId, sessionId: ctx.sessionManager.getSessionId(), runtimeEpoch: t.operatorEpoch, serviceEpoch: service.serviceEpoch };
+    const t = transport,
+      ctx = latestCtx,
+      agentId = currentAgentId,
+      service = activeAccountControlsService();
+    if (!t || !t.connected || !ctx || !agentId || !service || currentSessionFile !== t.sessionFile)
+      return undefined;
+    return {
+      version: 1 as const,
+      socketPath: accountControlsSocketPath(t.pipePath),
+      capability: t.accountControlsCapability,
+      agentId,
+      sessionId: ctx.sessionManager.getSessionId(),
+      runtimeEpoch: t.operatorEpoch,
+      serviceEpoch: service.serviceEpoch,
+    };
   }
   function publishAccountControlsDescriptor() {
     publishWorkflowsDescriptor();
+    publishSubagentRoutingDescriptor();
     publishBtwDescriptor();
     const descriptor = activeAccountControlsDescriptor();
-    if (!descriptor) { revokeAccountControlsDescriptor(); return; }
-    try { writeAccountControlsDescriptor(path.join(os.homedir(), ".pi", "paseo-bridge"), descriptor); } catch { revokeAccountControlsDescriptor(); }
+    if (!descriptor) {
+      revokeAccountControlsDescriptor();
+      return;
+    }
+    try {
+      writeAccountControlsDescriptor(path.join(os.homedir(), ".pi", "paseo-bridge"), descriptor);
+    } catch {
+      revokeAccountControlsDescriptor();
+    }
   }
   function revokeAccountControlsDescriptor() {
-    if (transport && currentAgentId) removeAccountControlsDescriptor(path.join(os.homedir(), ".pi", "paseo-bridge"), currentAgentId, transport.operatorEpoch);
+    if (transport && currentAgentId)
+      removeAccountControlsDescriptor(
+        path.join(os.homedir(), ".pi", "paseo-bridge"),
+        currentAgentId,
+        transport.operatorEpoch,
+      );
   }
 
   function bindTransport(): void {
@@ -1143,56 +1735,131 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
         const activeTransport = transport;
         const ctx = latestCtx;
         const agentId = currentAgentId;
-        if (!activeTransport || !ctx || !agentId || !activeTransport.connected || currentSessionFile !== activeTransport.sessionFile
-          || request.agentId !== agentId || request.sessionId !== ctx.sessionManager.getSessionId()
-          || request.runtimeEpoch !== activeTransport.operatorEpoch || request.capability !== activeTransport.harnessReadOnlyCapability) {
+        if (
+          !activeTransport ||
+          !ctx ||
+          !agentId ||
+          !activeTransport.connected ||
+          currentSessionFile !== activeTransport.sessionFile ||
+          request.agentId !== agentId ||
+          request.sessionId !== ctx.sessionManager.getSessionId() ||
+          request.runtimeEpoch !== activeTransport.operatorEpoch ||
+          request.capability !== activeTransport.harnessReadOnlyCapability
+        ) {
           throw new Error("Read-only harness authentication failed");
         }
         const method = request.method;
-        const registryKey = method === "observability.snapshot" || (method === "status" && !(globalThis as any).__paeHarnessReadOnlyV1)
-          ? "__paeObservabilityV1" : "__paeHarnessReadOnlyV1";
+        const registryKey =
+          method === "observability.snapshot" ||
+          (method === "status" && !(globalThis as any).__paeHarnessReadOnlyV1)
+            ? "__paeObservabilityV1"
+            : "__paeHarnessReadOnlyV1";
         let service: any;
         const assertCurrent = () => {
           const liveRegistry = (globalThis as any)[registryKey];
-          const liveService = method === "observability.snapshot" ? liveRegistry?.[request.payload?.feature] : method.startsWith("jobs.") ? liveRegistry?.jobs : method.startsWith("subagents.") ? liveRegistry?.subagents : undefined;
-          if (transport !== activeTransport || !sameReadOnlySession(lifecycle, readOnlySessionLifecycle, request.sessionId, latestCtx) || currentAgentId !== agentId
-            || currentSessionFile !== activeTransport.sessionFile || !activeTransport.connected
-            || ctx.sessionManager.getSessionId() !== request.sessionId || activeTransport.operatorEpoch !== request.runtimeEpoch
-            || activeTransport.harnessReadOnlyCapability !== request.capability
-            || liveRegistry !== registry || (service && liveService !== service)) throw new Error("Read-only harness session changed during request");
+          const liveService =
+            method === "observability.snapshot"
+              ? liveRegistry?.[request.payload?.feature]
+              : method.startsWith("jobs.")
+                ? liveRegistry?.jobs
+                : method.startsWith("subagents.")
+                  ? liveRegistry?.subagents
+                  : undefined;
+          if (
+            transport !== activeTransport ||
+            !sameReadOnlySession(
+              lifecycle,
+              readOnlySessionLifecycle,
+              request.sessionId,
+              latestCtx,
+            ) ||
+            currentAgentId !== agentId ||
+            currentSessionFile !== activeTransport.sessionFile ||
+            !activeTransport.connected ||
+            ctx.sessionManager.getSessionId() !== request.sessionId ||
+            activeTransport.operatorEpoch !== request.runtimeEpoch ||
+            activeTransport.harnessReadOnlyCapability !== request.capability ||
+            liveRegistry !== registry ||
+            (service && liveService !== service)
+          )
+            throw new Error("Read-only harness session changed during request");
         };
         const registry = (globalThis as any)[registryKey];
-        if (!registry || registry.protocol !== 1) throw new Error("Read-only harness service unavailable");
+        if (!registry || registry.protocol !== 1)
+          throw new Error("Read-only harness service unavailable");
         const payload = request.payload;
-        if (!payload || typeof payload !== "object" || Array.isArray(payload) || payload.sessionId !== request.sessionId) throw new Error("Invalid read-only payload");
+        if (
+          !payload ||
+          typeof payload !== "object" ||
+          Array.isArray(payload) ||
+          payload.sessionId !== request.sessionId
+        )
+          throw new Error("Invalid read-only payload");
         const exactKeys = (required: string[], optional: string[] = []) => {
           const keys = Object.keys(payload);
-          return required.every(key => keys.includes(key)) && keys.every(key => required.includes(key) || optional.includes(key));
+          return (
+            required.every((key) => keys.includes(key)) &&
+            keys.every((key) => required.includes(key) || optional.includes(key))
+          );
         };
         if (method === "status") {
           if (!exactKeys(["sessionId"])) throw new Error("Unexpected status payload fields");
           assertCurrent();
-          return { available: true, sessionId: request.sessionId,
-          jobs: Boolean(registry.jobs?.protocol === 1 && registry.jobs.sessionId === request.sessionId),
-          subagents: Boolean(registry.subagents?.protocol === 1 && registry.subagents.sessionId === request.sessionId) };
+          return {
+            available: true,
+            sessionId: request.sessionId,
+            jobs: Boolean(
+              registry.jobs?.protocol === 1 && registry.jobs.sessionId === request.sessionId,
+            ),
+            subagents: Boolean(
+              registry.subagents?.protocol === 1 &&
+              registry.subagents.sessionId === request.sessionId,
+            ),
+          };
         }
         if (method === "observability.snapshot") {
-          if (!exactKeys(["sessionId", "feature"]) || !["stamp", "progress", "cache"].includes(payload.feature)) throw new Error("Invalid observability request");
+          if (
+            !exactKeys(["sessionId", "feature"]) ||
+            !["stamp", "progress", "cache"].includes(payload.feature)
+          )
+            throw new Error("Invalid observability request");
           service = registry[payload.feature];
-          if (!service || service.protocol !== 1 || service.sessionId !== request.sessionId) throw new Error("Observability extension is not active for this session");
+          if (!service || service.protocol !== 1 || service.sessionId !== request.sessionId)
+            throw new Error("Observability extension is not active for this session");
           const snapshot = await service.snapshot({ sessionId: request.sessionId });
           assertCurrent();
-          if (snapshot?.protocol !== 1 || snapshot.sessionId !== request.sessionId || snapshot.feature !== payload.feature || Buffer.byteLength(JSON.stringify(snapshot)) > 48 * 1024) throw new Error("Invalid observability snapshot");
+          if (
+            snapshot?.protocol !== 1 ||
+            snapshot.sessionId !== request.sessionId ||
+            snapshot.feature !== payload.feature ||
+            Buffer.byteLength(JSON.stringify(snapshot)) > 48 * 1024
+          )
+            throw new Error("Invalid observability snapshot");
           return snapshot;
         }
-        service = method.startsWith("jobs.") ? registry.jobs : method.startsWith("subagents.") ? registry.subagents : undefined;
-        if (!service || service.protocol !== 1 || service.sessionId !== request.sessionId) throw new Error("Read-only service unavailable for this session");
+        service = method.startsWith("jobs.")
+          ? registry.jobs
+          : method.startsWith("subagents.")
+            ? registry.subagents
+            : undefined;
+        if (!service || service.protocol !== 1 || service.sessionId !== request.sessionId)
+          throw new Error("Read-only service unavailable for this session");
         if (method === "jobs.list" || method === "subagents.list") {
-          if (!exactKeys(["sessionId"], ["limit", "cursor"])) throw new Error("Unexpected list payload fields");
+          if (!exactKeys(["sessionId"], ["limit", "cursor"]))
+            throw new Error("Unexpected list payload fields");
           const { sessionId, limit, cursor } = payload;
-          if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 1 || limit > 50)) throw new Error("Invalid page limit");
-          if (cursor !== undefined && (typeof cursor !== "string" || Buffer.byteLength(cursor) > 1024)) throw new Error("Invalid page cursor");
-          const page = await service.list({ sessionId, ...(limit === undefined ? {} : { limit }), ...(cursor === undefined ? {} : { cursor }) });
+          if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 1 || limit > 50))
+            throw new Error("Invalid page limit");
+          if (
+            cursor !== undefined &&
+            (typeof cursor !== "string" || Buffer.byteLength(cursor) > 1024)
+          )
+            throw new Error("Invalid page cursor");
+          const page = await service.list({
+            sessionId,
+            ...(limit === undefined ? {} : { limit }),
+            ...(cursor === undefined ? {} : { cursor }),
+          });
           assertCurrent();
           // Running jobs get the ID of their Paseo terminal tab, so the Work tab can open it.
           if (method === "jobs.list" && Array.isArray(page?.items)) {
@@ -1208,94 +1875,235 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
           return page;
         }
         if (method === "subagents.independentSource") {
-          if (!exactKeys(["sessionId", "taskId", "childId", "attempt", "runtimeId"])
-            || !/^subagent-task-[0-9a-f]{24}$/.test(payload.taskId) || !/^subagent-child-[0-9a-f]{24}$/.test(payload.childId)
-            || !Number.isSafeInteger(payload.attempt) || payload.attempt < 1
-            || (payload.runtimeId !== null && (typeof payload.runtimeId !== "string" || payload.runtimeId.length > 256))) throw new Error("Invalid independent source request");
-          if (typeof service.independentSource !== "function") throw new Error("Reload Pi to enable independent conversations");
+          if (
+            !exactKeys(["sessionId", "taskId", "childId", "attempt", "runtimeId"]) ||
+            !/^subagent-task-[0-9a-f]{24}$/.test(payload.taskId) ||
+            !/^subagent-child-[0-9a-f]{24}$/.test(payload.childId) ||
+            !Number.isSafeInteger(payload.attempt) ||
+            payload.attempt < 1 ||
+            (payload.runtimeId !== null &&
+              (typeof payload.runtimeId !== "string" || payload.runtimeId.length > 256))
+          )
+            throw new Error("Invalid independent source request");
+          if (typeof service.independentSource !== "function")
+            throw new Error("Reload Pi to enable independent conversations");
           const result = await service.independentSource(payload);
           assertCurrent();
-          if (result.sessionId !== request.sessionId || Buffer.byteLength(JSON.stringify(result)) > 16384) throw new Error("Invalid independent source response");
+          if (
+            result.sessionId !== request.sessionId ||
+            Buffer.byteLength(JSON.stringify(result)) > 16384
+          )
+            throw new Error("Invalid independent source response");
           return result;
         }
         if (method === "subagents.conversation") {
-          if (!exactKeys(["sessionId", "taskId", "childId", "attempt", "runtimeId"], ["cursor"])
-            || !/^subagent-task-[0-9a-f]{24}$/.test(payload.taskId)
-            || !/^subagent-child-[0-9a-f]{24}$/.test(payload.childId)
-            || !Number.isSafeInteger(payload.attempt) || payload.attempt < 1
-            || (payload.runtimeId !== null && (typeof payload.runtimeId !== "string" || payload.runtimeId.length > 256))
-            || (payload.cursor !== undefined && (!Number.isSafeInteger(payload.cursor) || payload.cursor < 0))) throw new Error("Invalid conversation request");
-          if (typeof service.conversation !== "function") throw new Error("Reload Pi to enable retained conversations");
+          if (
+            !exactKeys(["sessionId", "taskId", "childId", "attempt", "runtimeId"], ["cursor"]) ||
+            !/^subagent-task-[0-9a-f]{24}$/.test(payload.taskId) ||
+            !/^subagent-child-[0-9a-f]{24}$/.test(payload.childId) ||
+            !Number.isSafeInteger(payload.attempt) ||
+            payload.attempt < 1 ||
+            (payload.runtimeId !== null &&
+              (typeof payload.runtimeId !== "string" || payload.runtimeId.length > 256)) ||
+            (payload.cursor !== undefined &&
+              (!Number.isSafeInteger(payload.cursor) || payload.cursor < 0))
+          )
+            throw new Error("Invalid conversation request");
+          if (typeof service.conversation !== "function")
+            throw new Error("Reload Pi to enable retained conversations");
           const result = await service.conversation(payload);
           assertCurrent();
           assertReadOnlyConversationResponse(result, request.sessionId);
-          if (result.item && (result.item.taskId !== payload.taskId || result.item.childId !== payload.childId
-            || result.item.attempt !== payload.attempt || result.item.runtimeId !== payload.runtimeId)) throw new Error("Conversation identity changed");
+          if (
+            result.item &&
+            (result.item.taskId !== payload.taskId ||
+              result.item.childId !== payload.childId ||
+              result.item.attempt !== payload.attempt ||
+              result.item.runtimeId !== payload.runtimeId)
+          )
+            throw new Error("Conversation identity changed");
           return result;
         }
         if (["jobs.output", "subagents.report"].includes(method)) {
           const key = method === "jobs.output" ? "jobId" : "taskId";
-          if (!exactKeys(["sessionId", key], ["maxBytes"])) throw new Error("Unexpected detail payload fields");
-          if (typeof payload[key] !== "string" || !payload[key] || Buffer.byteLength(payload[key]) > 128) throw new Error("Invalid read-only item ID");
+          if (!exactKeys(["sessionId", key], ["maxBytes"]))
+            throw new Error("Unexpected detail payload fields");
+          if (
+            typeof payload[key] !== "string" ||
+            !payload[key] ||
+            Buffer.byteLength(payload[key]) > 128
+          )
+            throw new Error("Invalid read-only item ID");
           const maxBytes = payload.maxBytes ?? 48 * 1024;
-          if (!Number.isSafeInteger(maxBytes) || maxBytes < 1 || maxBytes > 48 * 1024) throw new Error("Invalid read-only byte limit");
+          if (!Number.isSafeInteger(maxBytes) || maxBytes < 1 || maxBytes > 48 * 1024)
+            throw new Error("Invalid read-only byte limit");
           if (method === "jobs.output") {
-            const output = await service.output({ sessionId: request.sessionId, jobId: payload.jobId, maxBytes });
+            const output = await service.output({
+              sessionId: request.sessionId,
+              jobId: payload.jobId,
+              maxBytes,
+            });
             assertCurrent();
             return output;
           }
-          const report = await service.report({ sessionId: request.sessionId, taskId: payload.taskId, maxBytes });
+          const report = await service.report({
+            sessionId: request.sessionId,
+            taskId: payload.taskId,
+            maxBytes,
+          });
           assertCurrent();
-          if (!report?.item || typeof report.item.taskId !== "string" || typeof report.item.childId !== "string"
-            || typeof report.item.groupId !== "string" || typeof report.item.runtimeId !== "string" || !Number.isSafeInteger(report.item.attempt)) return report;
+          if (
+            !report?.item ||
+            typeof report.item.taskId !== "string" ||
+            typeof report.item.childId !== "string" ||
+            typeof report.item.groupId !== "string" ||
+            typeof report.item.runtimeId !== "string" ||
+            !Number.isSafeInteger(report.item.attempt)
+          )
+            return report;
           const link = resolveExactLiveChildLink(request.sessionId, report.item);
-          return link.available ? { ...report, item: { ...report.item, paseoAgentId: link.agentId, paseoWorkspaceId: link.workspaceId } } : report;
+          return link.available
+            ? {
+                ...report,
+                item: {
+                  ...report.item,
+                  paseoAgentId: link.agentId,
+                  paseoWorkspaceId: link.workspaceId,
+                },
+              }
+            : report;
         }
         throw new Error("Unsupported read-only harness method");
       },
-      workflowsIdentity() { return activeWorkflowsDescriptor(); },
+      workflowsIdentity() {
+        return activeWorkflowsDescriptor();
+      },
       async workflows(request: any) {
-        const service = activeWorkflowsService(), identity = activeWorkflowsDescriptor(), t = transport, ctx = latestCtx;
-        if (!service || !identity || !t || !ctx || request?.sessionId !== identity.sessionId || request?.serviceEpoch !== identity.serviceEpoch) throw new Error("Workflow session unavailable");
+        const service = activeWorkflowsService(),
+          identity = activeWorkflowsDescriptor(),
+          t = transport,
+          ctx = latestCtx;
+        if (
+          !service ||
+          !identity ||
+          !t ||
+          !ctx ||
+          request?.sessionId !== identity.sessionId ||
+          request?.serviceEpoch !== identity.serviceEpoch
+        )
+          throw new Error("Workflow session unavailable");
         const result = await service.handle(request);
         // Goal can start a turn while this request settles. Fresh event-context wrappers
         // are expected; bind to session/runtime/service identity, not wrapper identity.
-        if (transport !== t || activeWorkflowsService() !== service || !t.connected || t.operatorEpoch !== identity.runtimeEpoch || currentAgentId !== identity.agentId
-          || currentSessionFile !== t.sessionFile || latestCtx?.sessionManager.getSessionId() !== identity.sessionId) throw new Error("Workflow session changed");
+        if (
+          transport !== t ||
+          activeWorkflowsService() !== service ||
+          !t.connected ||
+          t.operatorEpoch !== identity.runtimeEpoch ||
+          currentAgentId !== identity.agentId ||
+          currentSessionFile !== t.sessionFile ||
+          latestCtx?.sessionManager.getSessionId() !== identity.sessionId
+        )
+          throw new Error("Workflow session changed");
         return result;
       },
-      btwIdentity() { return activeBtwDescriptor(); },
+      subagentRoutingIdentity() {
+        return activeSubagentRoutingDescriptor();
+      },
+      async subagentRouting(request: any) {
+        const identity = activeSubagentRoutingDescriptor();
+        const service = subagentRoutingService(identity?.sessionId);
+        const t = transport,
+          ctx = latestCtx;
+        if (!identity || !service || !t || !ctx) throw new Error("Subagent routing unavailable");
+        const result = await runSubagentRouting(service, ctx, request);
+        // The session or bridge may have changed while Pi handled the request.
+        const current = activeSubagentRoutingDescriptor();
+        const unchanged =
+          transport === t &&
+          current?.sessionId === identity.sessionId &&
+          current.runtimeEpoch === identity.runtimeEpoch &&
+          current.serviceEpoch === identity.serviceEpoch &&
+          current.agentId === identity.agentId;
+        if (!unchanged) throw new Error("Subagent routing session changed");
+        return result;
+      },
+      btwIdentity() {
+        return activeBtwDescriptor();
+      },
       async btw(request: any) {
-        const service = activeBtwService(), identity = activeBtwDescriptor(), t = transport, ctx = latestCtx;
-        if (!service || !identity || !t || !ctx || request?.sessionId !== identity.sessionId || request?.serviceEpoch !== identity.serviceEpoch) throw new Error("BTW session unavailable");
+        const service = activeBtwService(),
+          identity = activeBtwDescriptor(),
+          t = transport,
+          ctx = latestCtx;
+        if (
+          !service ||
+          !identity ||
+          !t ||
+          !ctx ||
+          request?.sessionId !== identity.sessionId ||
+          request?.serviceEpoch !== identity.serviceEpoch
+        )
+          throw new Error("BTW session unavailable");
         const result = await service.handle(request);
-        if (transport !== t || latestCtx !== ctx || activeBtwService() !== service || !t.connected || t.operatorEpoch !== identity.runtimeEpoch || currentAgentId !== identity.agentId) throw new Error("BTW session changed");
+        if (
+          transport !== t ||
+          latestCtx !== ctx ||
+          activeBtwService() !== service ||
+          !t.connected ||
+          t.operatorEpoch !== identity.runtimeEpoch ||
+          currentAgentId !== identity.agentId
+        )
+          throw new Error("BTW session changed");
         return result;
       },
       accountControlsIdentity() {
         const descriptor = activeAccountControlsDescriptor();
-        return descriptor ? { ...descriptor, capability: transport!.accountControlsCapability } : undefined;
+        return descriptor
+          ? { ...descriptor, capability: transport!.accountControlsCapability }
+          : undefined;
       },
       async accountControls(request: any) {
-        const service = activeAccountControlsService(), identity = activeAccountControlsDescriptor(), t = transport, ctx = latestCtx;
-        if (!service || !identity || !t || !ctx) throw new Error("Account-controls service unavailable or stale");
+        const service = activeAccountControlsService(),
+          identity = activeAccountControlsDescriptor(),
+          t = transport,
+          ctx = latestCtx;
+        if (!service || !identity || !t || !ctx)
+          throw new Error("Account-controls service unavailable or stale");
         const assertCurrent = () => {
-          if (transport !== t || (globalThis as any).__paeAccountControlsV1 !== service || activeAccountControlsService() !== service || !t.connected
-            || currentAgentId !== identity.agentId || currentSessionFile !== t.sessionFile || latestCtx?.sessionManager.getSessionId() !== identity.sessionId || t.operatorEpoch !== identity.runtimeEpoch)
+          if (
+            transport !== t ||
+            (globalThis as any).__paeAccountControlsV1 !== service ||
+            activeAccountControlsService() !== service ||
+            !t.connected ||
+            currentAgentId !== identity.agentId ||
+            currentSessionFile !== t.sessionFile ||
+            latestCtx?.sessionManager.getSessionId() !== identity.sessionId ||
+            t.operatorEpoch !== identity.runtimeEpoch
+          )
             throw new Error("Account-controls identity changed during request");
         };
         // Only openai-codex has managed accounts; every request must name it.
         const codex = "openai-codex";
         let result: unknown;
-        if (request?.operation === "snapshot" && request.sessionId === identity.sessionId
-          && request.providerId === codex)
+        if (
+          request?.operation === "snapshot" &&
+          request.sessionId === identity.sessionId &&
+          request.providerId === codex
+        )
           result = await service.getSnapshot({ sessionId: identity.sessionId, providerId: codex });
-        else if (request?.operation === "switch" && request.request?.providerId === codex
-          && request.request.expectedSessionId === identity.sessionId
-          && request.request.expectedServiceEpoch === identity.serviceEpoch)
+        else if (
+          request?.operation === "switch" &&
+          request.request?.providerId === codex &&
+          request.request.expectedSessionId === identity.sessionId &&
+          request.request.expectedServiceEpoch === identity.serviceEpoch
+        )
           result = await service.switchAccount(request.request);
-        else if (request?.operation === "manage" && request.request?.providerId === codex
-          && request.request.sessionId === identity.sessionId)
+        else if (
+          request?.operation === "manage" &&
+          request.request?.providerId === codex &&
+          request.request.sessionId === identity.sessionId
+        )
           result = await service.manageAccount(request.request);
         else throw new Error("Invalid account-controls operation");
         assertCurrent();
@@ -1312,13 +2120,27 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
         const identity = activeForegroundTasksDescriptor();
         const activeTransport = transport;
         const ctx = latestCtx;
-        if (!service || !identity || !activeTransport || !ctx || request?.sessionId !== service.sessionId || request?.epoch !== service.epoch) {
+        if (
+          !service ||
+          !identity ||
+          !activeTransport ||
+          !ctx ||
+          request?.sessionId !== service.sessionId ||
+          request?.epoch !== service.epoch
+        ) {
           throw new Error("Foreground-task service unavailable or stale");
         }
         const result = await service.execute(request);
-        if (transport !== activeTransport || latestCtx !== ctx || activeForegroundTasksService() !== service
-          || !activeTransport.connected || currentAgentId !== identity.agentId || currentSessionFile !== activeTransport.sessionFile
-          || ctx.sessionManager.getSessionId() !== identity.sessionId || activeTransport.operatorEpoch !== identity.runtimeEpoch) {
+        if (
+          transport !== activeTransport ||
+          latestCtx !== ctx ||
+          activeForegroundTasksService() !== service ||
+          !activeTransport.connected ||
+          currentAgentId !== identity.agentId ||
+          currentSessionFile !== activeTransport.sessionFile ||
+          ctx.sessionManager.getSessionId() !== identity.sessionId ||
+          activeTransport.operatorEpoch !== identity.runtimeEpoch
+        ) {
           throw new Error("Foreground-task identity changed during request");
         }
         return result;
@@ -1332,11 +2154,22 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
         const identity: PermissionGateOperatorIdentityV1 = {
           descriptor,
           authority() {
-            if (transport !== activeTransport || latestCtx !== ctx || currentAgentId !== agentId
-              || currentSessionFile !== activeTransport.sessionFile || !activeTransport.connected
-              || ctx.sessionManager.getSessionId() !== descriptor.sessionId) return undefined;
+            if (
+              transport !== activeTransport ||
+              latestCtx !== ctx ||
+              currentAgentId !== agentId ||
+              currentSessionFile !== activeTransport.sessionFile ||
+              !activeTransport.connected ||
+              ctx.sessionManager.getSessionId() !== descriptor.sessionId
+            )
+              return undefined;
             const service = (globalThis as Record<string, any>).__PAE_PERMISSION_GATE_OPERATOR_V1__;
-            if (service?.version !== 1 || typeof service.status !== "function" || typeof service.applyMode !== "function") return undefined;
+            if (
+              service?.version !== 1 ||
+              typeof service.status !== "function" ||
+              typeof service.applyMode !== "function"
+            )
+              return undefined;
             return service;
           },
         };
@@ -1350,13 +2183,17 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
         return {
           sessionFile: sm.getSessionFile(),
           leafId: sm.getLeafId(),
-          messages: buildSessionContext(sm.getEntries(), sm.getLeafId()).messages.map((message: any) => ({
-            role: message.role,
-            ...(message.role === "toolResult" ? { toolCallId: message.toolCallId } : {}),
-            content: Array.isArray(message.content)
-              ? message.content.filter((block: any) => block.type === "toolCall").map((block: any) => ({ type: "toolCall", id: block.id }))
-              : [],
-          })),
+          messages: buildSessionContext(sm.getEntries(), sm.getLeafId()).messages.map(
+            (message: any) => ({
+              role: message.role,
+              ...(message.role === "toolResult" ? { toolCallId: message.toolCallId } : {}),
+              content: Array.isArray(message.content)
+                ? message.content
+                    .filter((block: any) => block.type === "toolCall")
+                    .map((block: any) => ({ type: "toolCall", id: block.id }))
+                : [],
+            }),
+          ),
         };
       },
       attached() {
@@ -1376,7 +2213,11 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
         revokeAccountControlsDescriptor();
         revokeBtwDescriptor();
         revokeWorkflowsDescriptor();
-        for (const reject of [...pendingCommandReplies.values()]) reject("Paseo controller disconnected before the command completed; its outcome is unknown.");
+        revokeSubagentRoutingDescriptor();
+        for (const reject of [...pendingCommandReplies.values()])
+          reject(
+            "Paseo controller disconnected before the command completed. Its outcome is unknown.",
+          );
         transport?.rotateOperatorEpoch();
         cancelPendingRemoteUiRequests();
         preflightAbortController.abort();
@@ -1395,6 +2236,7 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
     revokeAccountControlsDescriptor();
     revokeBtwDescriptor();
     revokeWorkflowsDescriptor();
+    revokeSubagentRoutingDescriptor();
     providerReconnect.stop();
     cancelPendingRemoteUiRequests();
     preflightAbortController.abort();
@@ -1434,7 +2276,10 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
       try {
         const existing = JSON.parse(fs.readFileSync(destination, "utf8"));
         if (existing.lifecycle === "reaped") {
-          reapedRuntime ??= { workerEpoch: existing.workerEpoch, reapSealedAt: existing.reapSealedAt };
+          reapedRuntime ??= {
+            workerEpoch: existing.workerEpoch,
+            reapSealedAt: existing.reapSealedAt,
+          };
           return; // A reload or late timer must never erase an explicit reap.
         }
       } catch (error) {
@@ -1443,29 +2288,50 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
       const temporary = `${destination}.${process.pid}.tmp`;
       const placement = resolveTmuxIdentity();
       const target = parseTmuxTarget();
-      const sameProject = target && target.tmuxSocket === placement.tmuxSocket
-        && target.tmuxServerId === placement.tmuxServerId && target.tmuxSessionId === placement.tmuxSessionId;
-      const workspaceId = process.platform === "linux" && (target || process.env.PASEO_TMUX_TOPOLOGY === "1")
-        && placement.tmuxSocket && placement.tmuxServerId && placement.tmuxWindowId
-        ? workspaceIdForPlacement(placement) : null;
-      fs.writeFileSync(temporary, `${JSON.stringify({
-        schemaVersion: 2,
-        lifecycle: reapedRuntime ? "reaped" : "active",
-        ...(reapedRuntime ?? {}),
-        projectId: sameProject ? target.projectId : null,
-        workspaceId,
-        tmuxServerId: placement.tmuxServerId ?? null,
-        ...harnessRuntimeMetadata(),
-        processStartToken: processStartToken(),
-        sessionFile: path.resolve(sessionFile),
-        bridgeSocket: pipePathForSession(sessionFile),
-        agentId: currentAgentId ?? (reapedRuntime ? readAgentMap()[agentMapKey(sessionFile)] ?? null : null),
-        cwd,
-        pid: process.pid,
-        tuiKind: process.env.PI_SUPERVISED === "1" ? "supervised" : "unsafe",
-        forkCreated: process.env.PI_PASEO_FORK_CREATED !== "0" && !process.env.PI_HARNESS_RUNTIME_ID?.trim() && Boolean(process.env.PI_PASEO_EXISTING_AGENT_ID?.trim()),
-        ...placement,
-      }, null, 2)}\n`, { mode: 0o600 });
+      const sameProject =
+        target &&
+        target.tmuxSocket === placement.tmuxSocket &&
+        target.tmuxServerId === placement.tmuxServerId &&
+        target.tmuxSessionId === placement.tmuxSessionId;
+      const workspaceId =
+        process.platform === "linux" &&
+        (target || process.env.PASEO_TMUX_TOPOLOGY === "1") &&
+        placement.tmuxSocket &&
+        placement.tmuxServerId &&
+        placement.tmuxWindowId
+          ? workspaceIdForPlacement(placement)
+          : null;
+      fs.writeFileSync(
+        temporary,
+        `${JSON.stringify(
+          {
+            schemaVersion: 2,
+            lifecycle: reapedRuntime ? "reaped" : "active",
+            ...(reapedRuntime ?? {}),
+            projectId: sameProject ? target.projectId : null,
+            workspaceId,
+            tmuxServerId: placement.tmuxServerId ?? null,
+            ...harnessRuntimeMetadata(),
+            processStartToken: processStartToken(),
+            sessionFile: path.resolve(sessionFile),
+            bridgeSocket: pipePathForSession(sessionFile),
+            agentId:
+              currentAgentId ??
+              (reapedRuntime ? (readAgentMap()[agentMapKey(sessionFile)] ?? null) : null),
+            cwd,
+            pid: process.pid,
+            tuiKind: process.env.PI_SUPERVISED === "1" ? "supervised" : "unsafe",
+            forkCreated:
+              process.env.PI_PASEO_FORK_CREATED !== "0" &&
+              !process.env.PI_HARNESS_RUNTIME_ID?.trim() &&
+              Boolean(process.env.PI_PASEO_EXISTING_AGENT_ID?.trim()),
+            ...placement,
+          },
+          null,
+          2,
+        )}\n`,
+        { mode: 0o600 },
+      );
       fs.renameSync(temporary, destination);
     } catch (err) {
       debugLog(`could not write runtime record: ${String(err)}`);
@@ -1510,7 +2376,10 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
   function tagAgentPane(placement = resolveTmuxIdentity()): void {
     if (process.platform !== "linux" || !currentAgentId || !placement.tmuxPane) return;
     const key = JSON.stringify([placement.tmuxSocket, placement.tmuxPane, currentAgentId]);
-    if (key !== lastAgentTag && markPaseoAgentPane(placement, currentAgentId, undefined, paneOwnerIdentity)) {
+    if (
+      key !== lastAgentTag &&
+      markPaseoAgentPane(placement, currentAgentId, undefined, paneOwnerIdentity)
+    ) {
       lastAgentTag = key;
       ownedPaneTag = { placement, agentId: currentAgentId };
     }
@@ -1526,11 +2395,20 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
   }
 
   function startCanonicalNameSync(): void {
-    if (process.env.PI_SUBAGENT_CANONICAL_NAMES !== "1" || lifecycleClosed || !latestCtx || !currentAgentId) return;
+    if (
+      process.env.PI_SUBAGENT_CANONICAL_NAMES !== "1" ||
+      lifecycleClosed ||
+      !latestCtx ||
+      !currentAgentId
+    )
+      return;
     const operator = (globalThis as any).__paeCanonicalTaskNameV1;
     const sessionId = latestCtx.sessionManager.getSessionId();
     if (operator?.protocol !== 1 || operator.sessionId !== sessionId) return;
-    if (canonicalNameBinding?.agentId === currentAgentId && canonicalNameBinding.operator === operator) {
+    if (
+      canonicalNameBinding?.agentId === currentAgentId &&
+      canonicalNameBinding.operator === operator
+    ) {
       canonicalNameSync?.changed();
       return;
     }
@@ -1538,41 +2416,78 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
     const agentId = currentAgentId;
     const sessionFile = currentSessionFile;
     const binding = { agentId, sessionId, operator };
-    const isCurrent = () => !lifecycleClosed && currentAgentId === agentId && currentSessionFile === sessionFile
-      && latestCtx?.sessionManager.getSessionId() === sessionId && (globalThis as any).__paeCanonicalTaskNameV1 === operator;
+    const isCurrent = () =>
+      !lifecycleClosed &&
+      currentAgentId === agentId &&
+      currentSessionFile === sessionFile &&
+      latestCtx?.sessionManager.getSessionId() === sessionId &&
+      (globalThis as any).__paeCanonicalTaskNameV1 === operator;
     let sync: CanonicalNameSync;
     let sawSubscribedName = false;
-    const connection = openPaseoWs(message => {
-      if (!isCurrent() || message?.type !== "agent_update" || message.payload?.kind !== "upsert") return;
-      const agent = message.payload.agent;
-      if (agent?.id === agentId) { sawSubscribedName = true; sync?.observe(agent.title ?? null, message.payload); }
-    }, () => {
-      if (canonicalNameBinding === binding) stopCanonicalNameSync();
-    });
+    const connection = openPaseoWs(
+      (message) => {
+        if (!isCurrent() || message?.type !== "agent_update" || message.payload?.kind !== "upsert")
+          return;
+        const agent = message.payload.agent;
+        if (agent?.id === agentId) {
+          sawSubscribedName = true;
+          sync?.observe(agent.title ?? null, message.payload);
+        }
+      },
+      () => {
+        if (canonicalNameBinding === binding) stopCanonicalNameSync();
+      },
+    );
     if (!connection) return;
     canonicalNameBinding = binding;
     canonicalNameConnection = connection;
-    sync = new CanonicalNameSync({ authority: operator, isCurrent,
-      warn: message => { debugLog(message); notifyTui(message); notifyEvent(message); },
+    sync = new CanonicalNameSync({
+      authority: operator,
+      isCurrent,
+      warn: (message) => {
+        debugLog(message);
+        notifyTui(message);
+        notifyEvent(message);
+      },
       write: async (name, updateAgent) => {
         if (!isCurrent()) throw new Error("Stale canonical naming session");
         if (updateAgent) {
-          const result = await connection.request(requestId => ({ type: "update_agent_request", agentId, name, requestId }));
-          if (result.accepted !== true) throw new Error(result.error ?? "Native title update rejected");
+          const result = await connection.request((requestId) => ({
+            type: "update_agent_request",
+            agentId,
+            name,
+            requestId,
+          }));
+          if (result.accepted !== true)
+            throw new Error(result.error ?? "Native title update rejected");
         }
-        if (isCurrent() && !await setPaseoWorkspaceTitle(agentId, name)) throw new Error("Native workspace title update unavailable");
+        if (isCurrent() && !(await setPaseoWorkspaceTitle(agentId, name)))
+          throw new Error("Native workspace title update unavailable");
       },
     });
     canonicalNameSync = sync;
     // Directory subscription includes background titles only; it never moves,
     // promotes, imports, or recreates a worker or its existing chat.
-    void connection.request(requestId => ({ type: "fetch_agents_request", requestId, includeBackground: true, subscribe: {}, page: { limit: 1 } }))
-      .then(() => connection.request(requestId => ({ type: "fetch_agent_request", agentId, requestId })))
-      .then(result => {
+    void connection
+      .request((requestId) => ({
+        type: "fetch_agents_request",
+        requestId,
+        includeBackground: true,
+        subscribe: {},
+        page: { limit: 1 },
+      }))
+      .then(() =>
+        connection.request((requestId) => ({ type: "fetch_agent_request", agentId, requestId })),
+      )
+      .then((result) => {
         if (!isCurrent() || result.agent?.id !== agentId) return;
         if (!sawSubscribedName) sync.observe(result.agent.title ?? null);
-      }).catch(error => {
-        if (canonicalNameBinding === binding) { debugLog(`canonical name subscription failed: ${String(error)}`); stopCanonicalNameSync(); }
+      })
+      .catch((error) => {
+        if (canonicalNameBinding === binding) {
+          debugLog(`canonical name subscription failed: ${String(error)}`);
+          stopCanonicalNameSync();
+        }
       });
   }
 
@@ -1585,12 +2500,59 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
     canonicalNameSync?.changed();
   });
 
+  /** The Paseo agent of the session that launched this harness worker, if it has one. */
+  function readHarnessParentAgentId(): string | null {
+    const parentSessionId = process.env.PI_HARNESS_PARENT_SESSION_ID?.trim();
+    if (!parentSessionId) return null;
+    let files: string[];
+    try {
+      files = fs.readdirSync(runtimeRegistryDir);
+    } catch {
+      return null;
+    }
+    const records: unknown[] = [];
+    for (const file of files) {
+      if (!file.endsWith(".json")) continue;
+      try {
+        records.push(JSON.parse(fs.readFileSync(path.join(runtimeRegistryDir, file), "utf8")));
+      } catch {
+        // Skip records that are being rewritten.
+      }
+    }
+    return harnessParentAgentId(parentSessionId, records);
+  }
+
+  let labelledParentFor: string | null = null;
+
+  /** Shows a harness worker as a child of its parent chat in Paseo's subagent pill. */
+  function labelHarnessParent(agentId: string): void {
+    if (labelledParentFor === agentId) return;
+    const parentAgentId = readHarnessParentAgentId();
+    if (!parentAgentId || parentAgentId === agentId) return;
+    const cli = resolvePaseoCli();
+    if (!cli) return;
+    labelledParentFor = agentId;
+    const label = `paseo.parent-agent-id=${parentAgentId}`;
+    const hostArgs = process.env.PASEO_HOST ? ["--host", process.env.PASEO_HOST] : [];
+    const args = ["agent", "update", agentId, "--label", label, "--json", ...hostArgs];
+    runPaseoCli(cli, args, (code, output) => {
+      debugLog(`parent label for ${agentId} exited ${code}: ${output.slice(0, 200)}`);
+      if (code !== 0) labelledParentFor = null;
+    });
+  }
+
   function adoptAgent(agentId: string, reused: boolean): void {
     if (currentAgentId && currentAgentId !== agentId && transport) {
       removePermissionGateOperatorDescriptor(
-        path.join(os.homedir(), ".pi", "paseo-bridge"), currentAgentId, transport.operatorEpoch,
+        path.join(os.homedir(), ".pi", "paseo-bridge"),
+        currentAgentId,
+        transport.operatorEpoch,
       );
-      removeHarnessReadOnlyDescriptor(path.join(os.homedir(), ".pi", "paseo-bridge"), currentAgentId, transport.operatorEpoch);
+      removeHarnessReadOnlyDescriptor(
+        path.join(os.homedir(), ".pi", "paseo-bridge"),
+        currentAgentId,
+        transport.operatorEpoch,
+      );
     }
     if (currentAgentId !== agentId) stopCanonicalNameSync();
     currentAgentId = agentId;
@@ -1599,6 +2561,7 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
     publishHarnessReadOnlyDescriptor();
     tagAgentPane();
     if (currentSessionFile && latestCtx) writeRuntimeRecord(currentSessionFile, latestCtx.cwd);
+    labelHarnessParent(agentId);
     debugLog(`paseo agent id: ${agentId}${reused ? " (reused)" : ""}`);
     // Align Paseo's cached model/thinking with the TUI's live values. The
     // import-time descriptor scan can be stale or empty.
@@ -1611,7 +2574,13 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
   }
 
   function registerWithPaseo(sessionFile: string, cwd: string): void {
-    if (reapedRuntime || importAttempted.has(sessionFile) || lifecycleClosed || Date.now() < importRetryAt) return;
+    if (
+      reapedRuntime ||
+      importAttempted.has(sessionFile) ||
+      lifecycleClosed ||
+      Date.now() < importRetryAt
+    )
+      return;
     // Harness staging panes are real TUIs but not separate Paseo tabs yet.
     // The placement timer imports them automatically after promotion.
     if (resolveTmuxIdentity().infrastructure) return;
@@ -1640,8 +2609,13 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
     const runImport = () => {
       let args: string[];
       try {
-        args = paseoImportArgs({ sessionFile, cwd, host: process.env.PASEO_HOST,
-          topology: process.platform === "linux" && process.env.PASEO_TMUX_TOPOLOGY === "1", placement: resolveTmuxIdentity() });
+        args = paseoImportArgs({
+          sessionFile,
+          cwd,
+          host: process.env.PASEO_HOST,
+          topology: process.platform === "linux" && process.env.PASEO_TMUX_TOPOLOGY === "1",
+          placement: resolveTmuxIdentity(),
+        });
       } catch (error) {
         debugLog(String(error));
         retryImport();
@@ -1651,7 +2625,12 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
         if (!isCurrent()) return;
         debugLog(`paseo import exited ${code}: ${output.slice(0, 500)}`);
         if (code !== 0) {
-          if (process.platform === "linux" && process.env.PASEO_TMUX_TOPOLOGY === "1" && retryableWorkspaceImportFailure(code, output)) retryImport();
+          if (
+            process.platform === "linux" &&
+            process.env.PASEO_TMUX_TOPOLOGY === "1" &&
+            retryableWorkspaceImportFailure(code, output)
+          )
+            retryImport();
           return;
         }
         try {
@@ -1667,47 +2646,60 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
         }
       });
     };
-    // Re-importing a session Paseo already knows creates a duplicate agent,
-    // so check the last known agent for this session file first.
-    const knownAgentId = readAgentMap()[agentMapKey(sessionFile)];
-    if (!knownAgentId) {
-      runImport();
-      return;
-    }
-    runPaseoCli(cli, ["inspect", knownAgentId, "--json", ...hostArgs], (code, output) => {
-      if (!isCurrent()) return;
-      let exists = false;
-      try {
-        if (code === 0) {
-          const jsonStart = output.indexOf("{");
-          const info = jsonStart === -1 ? null : JSON.parse(output.slice(jsonStart));
-          exists = Boolean(info) && info.Archived !== true;
-        }
-      } catch (err) {
-        debugLog(`inspect of known agent failed: ${String(err)}`);
-      }
-      if (!exists) {
-        runImport();
-        return;
-      }
-      // The daemon's provider session for this agent died with the previous
-      // TUI process; reload restarts it so it reattaches to the new pipe.
-      runPaseoCli(cli, ["agent", "reload", knownAgentId, "--json", ...hostArgs], (reloadCode, reloadOutput) => {
-        if (!isCurrent()) return;
-        debugLog(`paseo agent reload exited ${reloadCode}: ${reloadOutput.slice(0, 200)}`);
-        if (reloadCode === 0) {
-          adoptAgent(knownAgentId, true);
-        } else {
+    void waitForSessionFile(sessionFile, importWaitAbortController.signal)
+      .then((ready) => {
+        if (!ready || !isCurrent()) return;
+        // Re-importing a session Paseo already knows creates a duplicate agent,
+        // so check the last known agent for this session file first.
+        const knownAgentId = readAgentMap()[agentMapKey(sessionFile)];
+        if (!knownAgentId) {
           runImport();
+          return;
         }
+        runPaseoCli(cli, ["inspect", knownAgentId, "--json", ...hostArgs], (code, output) => {
+          if (!isCurrent()) return;
+          let exists = false;
+          try {
+            if (code === 0) {
+              const jsonStart = output.indexOf("{");
+              const info = jsonStart === -1 ? null : JSON.parse(output.slice(jsonStart));
+              exists = Boolean(info) && info.Archived !== true;
+            }
+          } catch (err) {
+            debugLog(`inspect of known agent failed: ${String(err)}`);
+          }
+          if (!exists) {
+            runImport();
+            return;
+          }
+          // The daemon's provider session for this agent died with the previous
+          // TUI process; reload restarts it so it reattaches to the new pipe.
+          runPaseoCli(
+            cli,
+            ["agent", "reload", knownAgentId, "--json", ...hostArgs],
+            (reloadCode, reloadOutput) => {
+              if (!isCurrent()) return;
+              debugLog(`paseo agent reload exited ${reloadCode}: ${reloadOutput.slice(0, 200)}`);
+              if (reloadCode === 0) {
+                adoptAgent(knownAgentId, true);
+              } else {
+                runImport();
+              }
+            },
+          );
+        });
+      })
+      .catch((error) => {
+        if (isCurrent()) debugLog(`session file wait failed: ${String(error)}`);
       });
-    });
   }
 
   function connectSession(ctx: ExtensionContext): string {
     const file = ctx.sessionManager.getSessionFile();
-    if (!file) return "This session is ephemeral (--no-session); nothing to bridge.";
+    if (!file) return "This session is ephemeral (--no-session). Nothing to bridge.";
     if (file !== currentSessionFile) {
+      importWaitAbortController.abort();
+      importWaitAbortController = new AbortController();
       stopServer();
       startServer(file);
     }
@@ -1720,15 +2712,19 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
   }
 
   pi.on("session_start", async (event, ctx) => {
+    sessionEpoch += 1;
     readOnlySessionLifecycle = {};
     preflightAbortController.abort();
     preflightAbortController = new AbortController();
     latestCtx = ctx;
-    const retained = event.reason === "reload"
-      ? takeBridgeAfterReload(ctx.sessionManager.getSessionFile())
-      : (discardRetainedBridge(), undefined);
+    const retained =
+      event.reason === "reload"
+        ? takeBridgeAfterReload(ctx.sessionManager.getSessionFile())
+        : (discardRetainedBridge(), undefined);
     try {
-      const force = ["1", "true", "on"].includes((process.env.PI_PASEO_BRIDGE_FORCE ?? "").toLowerCase());
+      const force = ["1", "true", "on"].includes(
+        (process.env.PI_PASEO_BRIDGE_FORCE ?? "").toLowerCase(),
+      );
       if (ctx.mode !== "tui" && !force) {
         retained?.transport.close();
         if (event.reason === "reload" && ctx.hasUI) ctx.ui.notify("Pi runtime reloaded.", "info");
@@ -1767,11 +2763,13 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
         publishForegroundTasksDescriptor();
         publishAccountControlsDescriptor();
         startCanonicalNameSync();
-        if (!placement.infrastructure && !currentAgentId) registerWithPaseo(currentSessionFile, latestCtx.cwd);
+        if (!placement.infrastructure && !currentAgentId)
+          registerWithPaseo(currentSessionFile, latestCtx.cwd);
         tagAgentPane(placement);
       }, 2000);
       placementTimer.unref?.();
-      if (event.reason === "reload") notifyEvent("Pi runtime reloaded. Background jobs were not cancelled.");
+      if (event.reason === "reload")
+        notifyEvent("Pi runtime reloaded. Background jobs were not cancelled.");
     } catch (err) {
       retained?.transport.close();
       debugLog(`session_start failed: ${String(err)}`);
@@ -1779,15 +2777,19 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
   });
 
   pi.on("session_shutdown", async (event) => {
+    sessionEpoch += 1;
     readOnlySessionLifecycle = {};
     // Reload retains the controller socket: settle old command RPCs before its
     // owner is suspended, rather than hanging them or replying into a new binding.
     for (const reject of [...pendingCommandReplies.values()]) {
-      reject(event.reason === "reload"
-        ? "Pi runtime reloaded before the command completed; its outcome is unknown."
-        : "Pi session closed before the command completed; its outcome is unknown.");
+      reject(
+        event.reason === "reload"
+          ? "Pi runtime reloaded before the command completed. Its outcome is unknown."
+          : "Pi session closed before the command completed. Its outcome is unknown.",
+      );
     }
     lifecycleClosed = true;
+    importWaitAbortController.abort();
     stopCanonicalNameSync();
     preflightAbortController.abort();
     latestCtx = null;
@@ -1802,6 +2804,7 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
       revokeAccountControlsDescriptor();
       revokeBtwDescriptor();
       revokeWorkflowsDescriptor();
+      revokeSubagentRoutingDescriptor();
       providerReconnect.stop();
       cancelPendingRemoteUiRequests();
       preflightAbortController.abort();
@@ -1890,13 +2893,21 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
           systemPrompt:
             "You name coding agent sessions. Given the user's first message, reply with only a short session title: 3 to 8 words, plain text, no quotes, no trailing punctuation.",
           messages: [
-            { role: "user", content: [{ type: "text", text: firstMessage.slice(0, 4000) }], timestamp: Date.now() } as any,
+            {
+              role: "user",
+              content: [{ type: "text", text: firstMessage.slice(0, 4000) }],
+              timestamp: Date.now(),
+            } as any,
           ],
         },
         { maxTokens: 1024, reasoning: "off" },
       );
       if (lifecycleClosed) return;
-      let title = readTextContent(response.content).trim().split("\n")[0].trim().replace(/^["']+|["']+$/g, "");
+      let title = readTextContent(response.content)
+        .trim()
+        .split("\n")[0]
+        .trim()
+        .replace(/^["']+|["']+$/g, "");
       if (!title) {
         debugLog(`title generation: empty response (stopReason=${(response as any).stopReason})`);
         return;
@@ -1920,7 +2931,7 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
 
   pi.on("turn_end", async (event, ctx) => {
     latestCtx = ctx;
-    send(event);
+    send(turnEndFrame(event));
     emitSubmittedUserEntries(ctx);
     emitEntryCapture(ctx, "turn_end");
     void maybeGenerateSessionTitle(ctx);
@@ -1936,13 +2947,22 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
   pi.on("session_compact", async (event: any, ctx) => {
     latestCtx = ctx;
     isCompacting = false;
-    send({ type: "compaction_end", reason: event?.reason, ...(event?.compactionEntry ? { result: event.compactionEntry } : {}) });
+    send({
+      type: "compaction_end",
+      reason: event?.reason,
+      ...(event?.compactionEntry ? { result: event.compactionEntry } : {}),
+    });
   });
 
   pi.on("session_compact_failed", async (event: any, ctx) => {
     latestCtx = ctx;
     isCompacting = false;
-    send({ type: "compaction_end", reason: event?.reason, errorMessage: event?.error?.message ?? event?.errorMessage, aborted: event?.aborted === true });
+    send({
+      type: "compaction_end",
+      reason: event?.reason,
+      errorMessage: event?.error?.message ?? event?.errorMessage,
+      aborted: event?.aborted === true,
+    });
   });
 
   pi.on("model_select", async (event, ctx) => {
@@ -1966,12 +2986,16 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
 
   const reloadRuntime = async (args: string, ctx: ExtensionCommandContext) => {
     validateReloadPrompt(`/remote-reload ${args}`);
-    requireIdleReload(ctx, { reloading: reloadExecuting, compacting: isCompacting,
-      pendingUi: pendingRemoteUiRequests.size > 0, pendingRpc: commandsInFlight > (reloadRequested ? 1 : 0) });
+    requireIdleReload(ctx, {
+      reloading: reloadExecuting,
+      compacting: isCompacting,
+      pendingUi: pendingRemoteUiRequests.size > 0,
+      pendingRpc: commandsInFlight > (reloadRequested ? 1 : 0),
+    });
     reloadRequested = true;
     reloadExecuting = true;
     const connection = transport;
-    notifyEvent("Reloading Pi runtime; the Pi process and background jobs will keep running.");
+    notifyEvent("Reloading runtime");
     try {
       await ctx.reload();
       return; // The old pi/ctx are invalid after reload.
@@ -1979,87 +3003,110 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
       reloadRequested = false;
       reloadExecuting = false;
       // Only the independently owned transport is safe to use after teardown.
-      connection?.send({ type: "extension_ui_request", id: crypto.randomUUID(), method: "notify",
-        message: `Pi runtime reload failed: ${String(error).slice(0, 2000)}`, notifyType: "error" });
+      connection?.send({
+        type: "extension_ui_request",
+        id: crypto.randomUUID(),
+        method: "notify",
+        message: `Pi runtime reload failed: ${String(error).slice(0, 2000)}`,
+        notifyType: "error",
+      });
       throw error;
     }
   };
   pi.registerCommand("remote-reload", {
-    description: "Reload Pi extensions and resources while idle, without restarting Pi or cancelling background jobs",
+    description:
+      "Reload Pi extensions and resources while idle, without restarting Pi or cancelling background jobs",
     handler: reloadRuntime,
   });
 
-  async function runBridgeManagement(args: string, ctx: ExtensionContext, reportFailure = false,
-    notify: (message: string, type: "info" | "warning" | "error") => void = (message, type) => ctx.ui.notify(message, type),
+  async function runBridgeManagement(
+    args: string,
+    ctx: ExtensionContext,
+    reportFailure = false,
+    notify: (message: string, type: "info" | "warning" | "error") => void = (message, type) =>
+      ctx.ui.notify(message, type),
   ): Promise<void> {
-      const parts = args.trim().split(/\s+/).filter(Boolean);
-      const sub = parts[0] ?? "status";
-      try {
-        switch (sub) {
-          case "install": {
-            const result = installShimIntoPaseoConfig();
-            if (reportFailure && !result.ok) throw new Error(result.message);
-            notify(result.message, result.ok ? "info" : "error");
-            return;
-          }
-          case "uninstall": {
-            const result = uninstallShimFromPaseoConfig();
-            if (reportFailure && !result.ok) throw new Error(result.message);
-            notify(result.message, result.ok ? "info" : "error");
-            return;
-          }
-          case "auto": {
-            const value = parts[1]?.toLowerCase();
-            if (value !== "on" && value !== "off") {
-              notify(`Auto-connect is ${isAutoEnabled() ? "on" : "off"}. Use /paseo-bridge auto on|off to change.`, "info");
-              return;
-            }
-            writeBridgeSettings({ auto: value === "on" });
-            notify(`Auto-connect ${value}: new TUI sessions will ${value === "on" ? "" : "not "}appear in Paseo automatically.`, "info");
-            return;
-          }
-          case "connect":
-            notify(connectSession(ctx), "info");
-            return;
-          case "disconnect":
-            if (!transport) {
-              notify("Bridge is not connected.", "info");
-              return;
-            }
-            stopServer();
-            notify("Bridge disconnected. Use /paseo-bridge connect to reattach.", "info");
-            return;
-          case "status": {
-            let shimInstalled = false;
-            try {
-              shimInstalled = isOurShimCommand(
-                JSON.parse(fs.readFileSync(paseoConfigFile, "utf8"))?.agents?.providers?.pi?.command,
-              );
-            } catch {
-              // unreadable config counts as not installed
-            }
-            const lines = [
-              `shim: ${shimInstalled ? "installed" : "not installed (run /paseo-bridge install)"}`,
-              `auto-connect: ${isAutoEnabled() ? "on" : "off"}`,
-              `settings: ${bridgeSettingsFile()}`,
-              `session import: ${isImportEnabled() ? "on" : "off"}`,
-              `title generation: ${isTitleGenerationEnabled() ? "on" : "off"}`,
-              `session: ${transport ? (currentAgentId ? `bridged as Paseo agent ${currentAgentId}` : "bridged (not yet imported)") : "not bridged"}`,
-            ];
-            notify(`Paseo bridge status\n${lines.join("\n")}`, "info");
-            return;
-          }
-          default:
-            if (reportFailure) throw new Error("Usage: /paseo-bridge install | uninstall | auto [on|off] | connect | disconnect | status");
-            notify("Usage: /paseo-bridge install | uninstall | auto [on|off] | connect | disconnect | status", "warning");
+    const parts = args.trim().split(/\s+/).filter(Boolean);
+    const sub = parts[0] ?? "status";
+    try {
+      switch (sub) {
+        case "install": {
+          const result = installShimIntoPaseoConfig();
+          if (reportFailure && !result.ok) throw new Error(result.message);
+          notify(result.message, result.ok ? "info" : "error");
+          return;
         }
-      } catch (err) {
-        if (reportFailure) throw err;
-        notify(`paseo-bridge: ${err instanceof Error ? err.message : String(err)}`, "error");
+        case "uninstall": {
+          const result = uninstallShimFromPaseoConfig();
+          if (reportFailure && !result.ok) throw new Error(result.message);
+          notify(result.message, result.ok ? "info" : "error");
+          return;
+        }
+        case "auto": {
+          const value = parts[1]?.toLowerCase();
+          if (value !== "on" && value !== "off") {
+            notify(
+              `Auto-connect is ${isAutoEnabled() ? "on" : "off"}. Use /paseo-bridge auto on|off to change.`,
+              "info",
+            );
+            return;
+          }
+          writeBridgeSettings({ auto: value === "on" });
+          notify(
+            `Auto-connect ${value}: new TUI sessions will ${value === "on" ? "" : "not "}appear in Paseo automatically.`,
+            "info",
+          );
+          return;
+        }
+        case "connect":
+          notify(connectSession(ctx), "info");
+          return;
+        case "disconnect":
+          if (!transport) {
+            notify("Bridge is not connected.", "info");
+            return;
+          }
+          stopServer();
+          notify("Bridge disconnected. Use /paseo-bridge connect to reattach.", "info");
+          return;
+        case "status": {
+          let shimInstalled = false;
+          try {
+            shimInstalled = isOurShimCommand(
+              JSON.parse(fs.readFileSync(paseoConfigFile, "utf8"))?.agents?.providers?.pi?.command,
+            );
+          } catch {
+            // unreadable config counts as not installed
+          }
+          const lines = [
+            `shim: ${shimInstalled ? "installed" : "not installed (run /paseo-bridge install)"}`,
+            `auto-connect: ${isAutoEnabled() ? "on" : "off"}`,
+            `settings: ${bridgeSettingsFile()}`,
+            `session import: ${isImportEnabled() ? "on" : "off"}`,
+            `title generation: ${isTitleGenerationEnabled() ? "on" : "off"}`,
+            `session: ${transport ? (currentAgentId ? `bridged as Paseo agent ${currentAgentId}` : "bridged (not yet imported)") : "not bridged"}`,
+          ];
+          notify(`Paseo bridge status\n${lines.join("\n")}`, "info");
+          return;
+        }
+        default:
+          if (reportFailure)
+            throw new Error(
+              "Usage: /paseo-bridge install | uninstall | auto [on|off] | connect | disconnect | status",
+            );
+          notify(
+            "Usage: /paseo-bridge install | uninstall | auto [on|off] | connect | disconnect | status",
+            "warning",
+          );
       }
+    } catch (err) {
+      if (reportFailure) throw err;
+      notify(`paseo-bridge: ${err instanceof Error ? err.message : String(err)}`, "error");
+    }
   }
   pi.registerCommand("paseo-bridge", {
-    description: "Manage the Paseo bridge: install | uninstall | auto [on|off] | connect | disconnect | status",
+    description:
+      "Manage the Paseo bridge: install | uninstall | auto [on|off] | connect | disconnect | status",
     handler: (args, ctx) => runBridgeManagement(args, ctx),
   });
 }

@@ -26,13 +26,18 @@ test("native spinner wall-clock phase and opacity matrix match Paseo", () => {
     [0, 158, 159, 316, 317, 474, 475, 633, 634, 791, 792, 949, 950].map(getNativeSpinnerStep),
     [0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 0],
   );
-  assert.deepEqual(Array.from({ length: 6 }, (_, step) => Array.from({ length: 6 }, (_, dot) => getNativeSpinnerOpacity(step, dot))), [
-    [1, 0, 0.78, 0, 0.56, 0.34],
-    [0.78, 1, 0.56, 0, 0.34, 0],
-    [0.56, 0.78, 0.34, 1, 0, 0],
-    [0.34, 0.56, 0, 0.78, 0, 1],
-    [0, 0.34, 0, 0.56, 1, 0.78],
-    [0, 0, 1, 0.34, 0.78, 0.56],
-  ]);
+  assert.deepEqual(
+    Array.from({ length: 6 }, (_, step) =>
+      Array.from({ length: 6 }, (_, dot) => getNativeSpinnerOpacity(step, dot)),
+    ),
+    [
+      [1, 0, 0.78, 0, 0.56, 0.34],
+      [0.78, 1, 0.56, 0, 0.34, 0],
+      [0.56, 0.78, 0.34, 1, 0, 0],
+      [0.34, 0.56, 0, 0.78, 0, 1],
+      [0, 0.34, 0, 0.56, 1, 0.78],
+      [0, 0, 1, 0.34, 0.78, 0.56],
+    ],
+  );
   assert.equal(getNativeSpinnerOpacity(-1, 0), 0);
 });

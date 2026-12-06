@@ -6,8 +6,16 @@ import { registerSessionAccountUsage } from "./server/session-account-usage";
 import { createHandlers, readOperatorDescriptor } from "./server/operator";
 import { permissionGateSetRpc, permissionGateStatusRpc } from "./shared/permission-gate";
 import { createExistingChildRouteHandler } from "./server/existing-child-route";
-import { harnessJobsListRpc, harnessJobsOutputRpc, harnessSubagentsListRpc, harnessSubagentReportRpc, harnessSubagentConversationRpc, harnessSubagentRouteRpc, harnessStatusRpc } from "./shared/harness-readonly";
-import { observabilitySnapshotRpc } from './shared/observability';
+import {
+  harnessJobsListRpc,
+  harnessJobsOutputRpc,
+  harnessSubagentsListRpc,
+  harnessSubagentReportRpc,
+  harnessSubagentConversationRpc,
+  harnessSubagentRouteRpc,
+  harnessStatusRpc,
+} from "./shared/harness-readonly";
+import { observabilitySnapshotRpc } from "./shared/observability";
 import { createHarnessReadOnlyHandlers } from "./server/harness-readonly";
 import { createForegroundTasksHandlers } from "./server/foreground-tasks";
 import { foregroundTasksRpc, foregroundTasksStatusRpc } from "./shared/foreground-tasks";
@@ -17,6 +25,8 @@ import { createWorkflowsHandlers } from "./server/workflows";
 import { workflowsStatusRpc, workflowsControlRpc, workflowsReviewRpc } from "./shared/workflows";
 import { btwStatusRpc, btwControlRpc } from "./shared/btw";
 import { accountControlsStatusRpc, accountControlsSwitchRpc } from "./shared/account-controls";
+import { piMemoryRpc } from "./shared/memory";
+import { createMemoryHandlers } from "./server/memory";
 
 export default function contribute(server: PluginServerContext) {
   server.registerSettings(workSourceSettings);
@@ -47,5 +57,6 @@ export default function contribute(server: PluginServerContext) {
   const accountControls = createAccountControlsHandlers();
   server.handle(accountControlsStatusRpc, accountControls.status);
   server.handle(accountControlsSwitchRpc, accountControls.switch);
+  server.handle(piMemoryRpc, createMemoryHandlers());
   return registerIndependentAgents(server);
 }

@@ -2,6 +2,7 @@
   config,
   lib,
   pkgs,
+  pi-agent-extensions ? null,
   ...
 }:
 let
@@ -9,7 +10,9 @@ let
   integration = import ./integration.nix { inherit pkgs cfg; };
 in
 {
-  options.programs.paseo-bridge-pi = import ./options.nix { inherit lib pkgs; };
+  options.programs.paseo-bridge-pi = import ./options.nix {
+    inherit lib pkgs pi-agent-extensions;
+  };
   config = lib.mkIf cfg.enable {
     programs.paseo-bridge-pi.integration = integration;
     environment.systemPackages = [

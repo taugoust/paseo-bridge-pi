@@ -6,11 +6,25 @@ export function isRuntimeReloadCommand(message: string): boolean {
 
 export function requireIdleReload(
   ctx: IdleContext | null,
-  options: { reloading?: boolean; compacting?: boolean; pendingUi?: boolean; pendingRpc?: boolean } = {},
+  options: {
+    reloading?: boolean;
+    compacting?: boolean;
+    pendingUi?: boolean;
+    pendingRpc?: boolean;
+  } = {},
 ): void {
   if (options.reloading) throw new Error("Pi runtime reload is already in progress.");
-  if (!ctx || !ctx.isIdle() || ctx.hasPendingMessages() || options.compacting || options.pendingUi || options.pendingRpc) {
-    throw new Error("Pi must be idle before reloading. Finish or interrupt the parent's current turn first; do not cancel its background jobs.");
+  if (
+    !ctx ||
+    !ctx.isIdle() ||
+    ctx.hasPendingMessages() ||
+    options.compacting ||
+    options.pendingUi ||
+    options.pendingRpc
+  ) {
+    throw new Error(
+      "Pi must be idle before reloading. Finish or interrupt the parent's current turn first. Do not cancel its background jobs.",
+    );
   }
 }
 

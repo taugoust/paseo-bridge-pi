@@ -18,18 +18,23 @@ export function inspectAgentArchived(agentId, options = {}) {
   const cli = options.paseoCli ?? (process.env.PASEO_CLI?.trim() || "paseo");
   const target = paseoTargetOptions(process.env);
   return new Promise((resolve) => {
-    run(cli, ["agent", "inspect", agentId, "--json", ...target.args], {
-      encoding: "utf8",
-      env: target.env,
-      timeout: 5_000,
-      maxBuffer: 1024 * 1024,
-    }, (error, stdout) => {
-      if (error) {
-        resolve(null);
-        return;
-      }
-      resolve(parseAgentArchived(stdout));
-    });
+    run(
+      cli,
+      ["agent", "inspect", agentId, "--json", ...target.args],
+      {
+        encoding: "utf8",
+        env: target.env,
+        timeout: 5_000,
+        maxBuffer: 1024 * 1024,
+      },
+      (error, stdout) => {
+        if (error) {
+          resolve(null);
+          return;
+        }
+        resolve(parseAgentArchived(stdout));
+      },
+    );
   });
 }
 
@@ -38,7 +43,10 @@ export async function reconcileForkArchive(agentId, options = {}) {
   if (!record) return "not-fork";
   const archived = await (options.inspectArchived ?? inspectAgentArchived)(agentId, options);
   if (archived !== true) return archived === false ? "active" : "unavailable";
-  return (options.killForkPane ?? killForkPaneForAgent)(agentId, { ...options, runtimeRecord: record })
+  return (options.killForkPane ?? killForkPaneForAgent)(agentId, {
+    ...options,
+    runtimeRecord: record,
+  })
     ? "killed"
     : "stale";
 }

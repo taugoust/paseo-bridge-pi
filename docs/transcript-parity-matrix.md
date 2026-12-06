@@ -8,39 +8,39 @@ Current transport regression: **153 cases; 146 typed canonical projections; 7 ex
 
 ## Supported categories
 
-| Native family | Actual managed path / implementation | Regression and browser family |
-| --- | --- | --- |
-| bash / shell | Same native mapper and error helper; mapped command/output/exit data | normal, failed, canceled/interrupted, running; 4.5KB command survives old argument clipping |
-| read | Same native read parser/detail; mapped path/content/offset | explicit41/42 gutters; nullable options; malformed known input uses native fallback |
-| write | Same native write detail | exact source content, no result-derived file identity |
-| edit | Same native edit detail; exact fragments or typed result diff; shared highlighting | old/new fragments and unified diff; no fabricated positions |
-| find / grep / ls | Same native search detail | native schemas/content/files |
-| web search / supported aliases | Native query and result validation | explicit search leaves, namespaced aliases, q/search_term/queries/batch variants, native hit groups/annotations |
-| background_job | Native custom detail + shared lifecycle formatter/error helper | all actions; exact reported start raw/typed; read-only vs managed adopt; independent stderr vs combined body |
-| subagent launch / resume | Shared native adapter pure projection and normal mapper precedence | before-marker start, plain failure, managed terminal marker, synthetic historical ID; actual installed adapter9/9 reference comparison |
-| subagent controls/results | Same generic mapper and canonical current task summary | list/status/output/result/prompt/resume/tasks/wait variants/reap/cancel/promote/idle_decision; displayName |
-| subagent list/tasks overview | Published dfe1 canonical resolver via generic entry | latest stable task attempt; Running/Needs attention/Finished; Needs follow-up/Reported complete/verified Complete/Status unavailable |
-| goal_manage / goal helpers | Same native objective/reason/evidence projection | create/update/status/pause/resume/clear; complete/blocked/wait |
-| update_progress | Same native tool detail text | structured steps; separate native todo activity classified out-of-band below |
-| questionnaire | Same native human question/answer detail | prompt/chosen label; pending interactive controls unchanged |
-| fetch | Same native method/URL caption and prose | readable text, literal JSON not reparsed by transport |
-| task_outcome | Same native outcome/acceptance/remaining projection | partial/report/next action; no unverified success inference |
-| notify_parent | Same native input-message/receipt policy | queued receipt becomes real message where native does |
-| sandbox controls | Same native custom-tool policy | all four existing path/read-path/domain/socket tool names |
-| public Paseo catalog | Same native mapper + Paseo display/detail sections | all62 names in corpus and security whitelist; real prose/field UI family |
-| truly unknown names / malformed known args | Actual native generic fallback, no guessed aliases | custom_tool, functions.read, malformed Read; reserved prototype names safely remain unclassified |
+| Native family                              | Actual managed path / implementation                                               | Regression and browser family                                                                                                          |
+| ------------------------------------------ | ---------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| bash / shell                               | Same native mapper and error helper; mapped command/output/exit data               | normal, failed, canceled/interrupted, running; 4.5KB command survives old argument clipping                                            |
+| read                                       | Same native read parser/detail; mapped path/content/offset                         | explicit41/42 gutters; nullable options; malformed known input uses native fallback                                                    |
+| write                                      | Same native write detail                                                           | exact source content, no result-derived file identity                                                                                  |
+| edit                                       | Same native edit detail; exact fragments or typed result diff; shared highlighting | old/new fragments and unified diff; no fabricated positions                                                                            |
+| find / grep / ls                           | Same native search detail                                                          | native schemas/content/files                                                                                                           |
+| web search / supported aliases             | Native query and result validation                                                 | explicit search leaves, namespaced aliases, q/search_term/queries/batch variants, native hit groups/annotations                        |
+| background_job                             | Native custom detail + shared lifecycle formatter/error helper                     | all actions; exact reported start raw/typed; read-only vs managed adopt; independent stderr vs combined body                           |
+| subagent launch / resume                   | Shared native adapter pure projection and normal mapper precedence                 | before-marker start, plain failure, managed terminal marker, synthetic historical ID; actual installed adapter9/9 reference comparison |
+| subagent controls/results                  | Same generic mapper and canonical current task summary                             | list/status/output/result/prompt/resume/tasks/wait variants/reap/cancel/promote/idle_decision; displayName                             |
+| subagent list/tasks overview               | Published dfe1 canonical resolver via generic entry                                | latest stable task attempt; Running/Needs attention/Finished; Needs follow-up/Reported complete/verified Complete/Status unavailable   |
+| goal_manage / goal helpers                 | Same native objective/reason/evidence projection                                   | create/update/status/pause/resume/clear; complete/blocked/wait                                                                         |
+| update_progress                            | Same native tool detail text                                                       | structured steps; separate native todo activity classified out-of-band below                                                           |
+| questionnaire                              | Same native human question/answer detail                                           | prompt/chosen label; pending interactive controls unchanged                                                                            |
+| fetch                                      | Same native method/URL caption and prose                                           | readable text, literal JSON not reparsed by transport                                                                                  |
+| task_outcome                               | Same native outcome/acceptance/remaining projection                                | partial/report/next action; no unverified success inference                                                                            |
+| notify_parent                              | Same native input-message/receipt policy                                           | queued receipt becomes real message where native does                                                                                  |
+| sandbox controls                           | Same native custom-tool policy                                                     | all four existing path/read-path/domain/socket tool names                                                                              |
+| public Paseo catalog                       | Same native mapper + Paseo display/detail sections                                 | all62 names in corpus and security whitelist; real prose/field UI family                                                               |
+| truly unknown names / malformed known args | Actual native generic fallback, no guessed aliases                                 | custom_tool, functions.read, malformed Read; reserved prototype names safely remain unclassified                                       |
 
 ## Every Work path
 
-| Path | Producer / consumer | Invariant / evidence |
-| --- | --- | --- |
-| Background history | retained-conversation → WorkerConversation | typed projection before clipping; call/result metadata by ID/name; old text retained; actual native history content/details assembly |
-| Background live | worker conversation events → readonly live projection → same badge | authenticated epoch/sequence; full safe start args survive schema-added undefined end fields; metadata/text/origin selected together |
-| Foreground history/live activity | headless-foreground readHistory/readMessages → Jobs foreground section → same badge/model | explicit ID/phase/status; safe arguments only by exact bound call; unknown/old opaque input kept; no JSON argument reconstruction |
-| Old snapshots / bad metadata | optional fields absent/rejected | text/resultFormat unchanged; invalid metadata omitted independently; raw header prose never establishes job state |
-| Error / cancellation | native error helper + authoritative lifecycle | separate stderr where native requires; no default exit0; cancellation text never proves successful outcome |
-| Open child chat | existing route helper/source tuple | source session/runtime + task/child/group/attempt/runtime still checked; presentation IDs/verification labels never route authority |
-| Descendant tree | reviewed b6 baseline untouched | source/parentKey, limits/pagination and after-read identity preserved |
+| Path                             | Producer / consumer                                                                       | Invariant / evidence                                                                                                                 |
+| -------------------------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Background history               | retained-conversation → WorkerConversation                                                | typed projection before clipping; call/result metadata by ID/name; old text retained; actual native history content/details assembly |
+| Background live                  | worker conversation events → readonly live projection → same badge                        | authenticated epoch/sequence; full safe start args survive schema-added undefined end fields; metadata/text/origin selected together |
+| Foreground history/live activity | headless-foreground readHistory/readMessages → Jobs foreground section → same badge/model | explicit ID/phase/status; safe arguments only by exact bound call; unknown/old opaque input kept; no JSON argument reconstruction    |
+| Old snapshots / bad metadata     | optional fields absent/rejected                                                           | text/resultFormat unchanged; invalid metadata omitted independently; raw header prose never establishes job state                    |
+| Error / cancellation             | native error helper + authoritative lifecycle                                             | separate stderr where native requires; no default exit0; cancellation text never proves successful outcome                           |
+| Open child chat                  | existing route helper/source tuple                                                        | source session/runtime + task/child/group/attempt/runtime still checked; presentation IDs/verification labels never route authority  |
+| Descendant tree                  | reviewed b6 baseline untouched                                                            | source/parentKey, limits/pagination and after-read identity preserved                                                                |
 
 ## Browser evidence
 

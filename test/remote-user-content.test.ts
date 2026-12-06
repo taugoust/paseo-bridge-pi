@@ -3,7 +3,7 @@ import test from "node:test";
 import { remoteUserContent } from "../extension/remote-user-content.ts";
 
 test("text-only remote messages keep their exact string representation", () => {
-  const message = "  literal JSON {\"x\":1}\nsecond line  ";
+  const message = '  literal JSON {"x":1}\nsecond line  ';
   assert.equal(remoteUserContent(message), message);
   assert.equal(remoteUserContent(message, []), message);
 });

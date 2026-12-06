@@ -17,7 +17,13 @@ export const permissionGateStatusRpc = defineRpc({
 
 export const permissionGateSetRpc = defineRpc({
   name: "permission_gate_set",
-  input: z.object({ agentId: z.string().min(1), workspaceId: z.string().min(1), expectedSessionId: z.string().min(1), expectedRuntimeEpoch: z.string().min(1), enabled: z.boolean() }),
+  input: z.object({
+    agentId: z.string().min(1),
+    workspaceId: z.string().min(1),
+    expectedSessionId: z.string().min(1),
+    expectedRuntimeEpoch: z.string().min(1),
+    enabled: z.boolean(),
+  }),
   output: z.object({ enabled: z.boolean() }),
 });
 
@@ -26,4 +32,3 @@ export type PermissionGateStatus = {
   enabled: boolean | null;
   reason: string | null;
 };
-

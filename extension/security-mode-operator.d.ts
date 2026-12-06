@@ -6,4 +6,9 @@ export function handleSecurityModeRequest(
     transport(): any;
     service(): any;
   },
-): { success: false; error: string } | { success: true; data: { sessionId: string; runtimeEpoch: string; modeId: "pi-prompts-on" | "pi-prompts-off" } };
+):
+  | { success: false; error: string }
+  | {
+      success: true;
+      data: { sessionId: string; runtimeEpoch: string; modeId: "pi-prompts-on" | "pi-prompts-off" };
+    };

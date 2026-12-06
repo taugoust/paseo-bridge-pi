@@ -31,7 +31,9 @@ test("shim tombstone releases completed worktree cwd and keeps its RPC mirror", 
     server.listen(socketPath, resolve);
   });
   let connection: net.Socket | undefined;
-  server.once("connection", socket => { connection = socket; });
+  server.once("connection", (socket) => {
+    connection = socket;
+  });
   const child = spawn(process.execPath, [shim, "--mode", "rpc", "--session", sessionFile], {
     cwd: worktree,
     env: {
@@ -44,14 +46,19 @@ test("shim tombstone releases completed worktree cwd and keeps its RPC mirror", 
     stdio: ["pipe", "pipe", "pipe"],
   });
   let output = "";
-  child.stdout.setEncoding("utf8").on("data", chunk => { output += chunk; });
+  child.stdout.setEncoding("utf8").on("data", (chunk) => {
+    output += chunk;
+  });
   try {
     await new Promise<void>((resolve, reject) => {
       const timeout = setTimeout(
         () => reject(new Error("shim did not connect to its mirror")),
         3000,
       );
-      server.once("connection", () => { clearTimeout(timeout); resolve(); });
+      server.once("connection", () => {
+        clearTimeout(timeout);
+        resolve();
+      });
     });
     connection!.destroy();
     await new Promise<void>((resolve, reject) => {
@@ -67,7 +74,7 @@ test("shim tombstone releases completed worktree cwd and keeps its RPC mirror", 
     });
     const deadline = Date.now() + 3000;
     while (fs.readlinkSync(`/proc/${child.pid}/cwd`) === worktree && Date.now() < deadline) {
-      await new Promise(resolve => setTimeout(resolve, 10));
+      await new Promise((resolve) => setTimeout(resolve, 10));
     }
     assert.notEqual(
       fs.readlinkSync(`/proc/${child.pid}/cwd`),
@@ -77,13 +84,13 @@ test("shim tombstone releases completed worktree cwd and keeps its RPC mirror", 
     child.stdin.write('{"id":"tombstone-check","type":"prompt"}\n');
     const responseDeadline = Date.now() + 3000;
     while (!output.includes('"id":"tombstone-check"') && Date.now() < responseDeadline) {
-      await new Promise(resolve => setTimeout(resolve, 10));
+      await new Promise((resolve) => setTimeout(resolve, 10));
     }
     assert.match(output, /"id":"tombstone-check"/);
     assert.equal(child.exitCode, null, "read-only mirror remains alive after releasing cwd");
   } finally {
     child.kill("SIGTERM");
-    await new Promise<void>(resolve => child.once("close", () => resolve()));
+    await new Promise<void>((resolve) => child.once("close", () => resolve()));
     server.close();
     fs.rmSync(root, { recursive: true, force: true });
   }

@@ -16,9 +16,48 @@
         "type": "github"
       }
     },
+    "pi-agent-extensions": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1796133368,
+        "narHash": "sha256-zDDrXWNF97F2MiOOpe5X78u0LARufLYf1stxgVk3NN0=",
+        "owner": "taugoust",
+        "repo": "pi-agent-extensions",
+        "rev": "46e88ac70ced11596de3ddf03b04a4dffabe2596",
+        "type": "github"
+      },
+      "original": {
+        "owner": "taugoust",
+        "repo": "pi-agent-extensions",
+        "rev": "46e88ac70ced11596de3ddf03b04a4dffabe2596",
+        "type": "github"
+      }
+    },
     "root": {
       "inputs": {
-        "nixpkgs": "nixpkgs"
+        "nixpkgs": "nixpkgs",
+        "pi-agent-extensions": "pi-agent-extensions",
+        "treefmt-nix": "treefmt-nix"
+      }
+    },
+    "treefmt-nix": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1796276933,
+        "narHash": "sha256-E2C564piKu5af5zZVZh2xQjz/eH45Dj8o8xRGfzT5L0=",
+        "owner": "numtide",
+        "repo": "treefmt-nix",
+        "rev": "6a8b297e5511e51b6da5b6c72de8ff85aba1dcaf",
+        "type": "github"
+      },
+      "original": {
+        "owner": "numtide",
+        "repo": "treefmt-nix",
+        "type": "github"
       }
     }
   },

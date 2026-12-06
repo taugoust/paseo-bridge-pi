@@ -1,4 +1,8 @@
-{ lib, pkgs }:
+{
+  lib,
+  pkgs,
+  pi-agent-extensions ? null,
+}:
 let
   inherit (lib) mkOption types;
   pathString = types.strMatching "/.*";
@@ -7,7 +11,10 @@ in
   enable = lib.mkEnableOption "the composable Pi/Paseo bridge";
   package = mkOption {
     type = types.package;
-    default = pkgs.callPackage ./package.nix { src = ../.; };
+    default = pkgs.callPackage ./package.nix {
+      src = ../.;
+      inherit pi-agent-extensions;
+    };
     description = "Bridge source artifact, including extension, shim, and Paseo plugin.";
   };
   nodejs = mkOption {

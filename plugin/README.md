@@ -10,11 +10,37 @@ This plugin targets the `pi-integration` branch of `taugoust/paseo`. Its compile
 
 The pill is registered against each non-archived Pi agent's `agentId` and workspace. The daemon and Pi must run as the same Unix user; Windows daemon hosts are not supported. Changes apply to the selected agent and its children; underlying authorization and sandbox policy remain mandatory. Its label reports `On`, `Off`, `unavailable`, or a checking state. The popover reads current state, disables controls when state is stale/unavailable or an operation is busy, and sends explicit `enabled: true` or `enabled: false` requests. Status failures never imply a mode. No model prompt, chat message, abort, or slash command is used.
 
+## Pi memory pane
+
+The **Memory** workspace panel lists pending facts and lessons, accepted facts
+and lessons, and searches accepted memory only. Accept/reject sends the exact
+shown value or rule back to Pi's `MemoryStore` for transaction-protected stale
+review checks. Forget is restricted to accepted entries. The pane shares Pi's
+normal `$XDG_STATE_HOME/pi-memory/memory.db`; it creates no second memory store.
+
+The Nix package pins and loads `pi-agent-extensions/memory/store.ts` and
+`storage.ts` directly. Non-Nix installs must set
+`PASEO_PI_MEMORY_STORE_MODULE` to the matching checkout's `memory/store.ts`.
+The optional `PASEO_PI_MEMORY_DB_PATH` override must be an absolute path and is
+intended for isolated copies and tests. The database and SQLite sidecars are
+private, and upstream local-filesystem and symlink checks remain in force.
+
+## Subagent provider choice
+
+The bridge relays Pi's subagent provider setting to Paseo. The choice itself is
+shown in the `paseo-accounts` pill.
+
+It needs the protocol 1 `__paeSubagentRoutingV1` service from
+pi-agent-extensions. With older extensions nothing is published and the choice
+stays hidden. Requests use the same private socket and descriptor setup as
+workflows, under `~/.pi/paseo-bridge/subagents`, with the `subagent_routing`
+wire type. The only operations are `snapshot`, `providers` and `set`.
+
 ## Access mode and composer layout
 
 On the patched Paseo server, Pi's existing native mode selector beside thinking displays **Dangerous ask** (approval prompts on) or **Full access** (approval prompts off). Reads reflect the authoritative permission-gate service; only an explicit selection changes it. Existing sandbox/authorization policy stays active. Session/runtime-bound writes are read back, and unsupported runtimes expose no native modes. A renamed plugin control remains as a fallback until the active Pi bridge is reloaded; it disappears once both native modes are advertised.
 
-**Work** groups Jobs (foreground and background), Agents, Worktrees, and Goals. Its badge prioritizes active subagents (`n subagents`), then active foreground/background jobs (`m jobs`), otherwise `Work`. Active work uses Paseo's dot-and-ring appearance, blue while running and amber/yellow when the displayed category needs attention. The adapted ring geometry and animation are attributed in `client/work-status-ring.tsx`, with the upstream Apache-2.0 license in `client/PASEO-LICENSE`. Completed items do not count, and foreground helpers are not counted again as subagents. The native n/m checklist is unchanged and remains separate. Hidden registrations do not poll. The separate Goal pill and Activity entry are removed; btw and Accounts retain their existing placement. Clicking the pill opens or focuses the workspace's native **Work** tab. The tab follows the conversation whose pill was clicked, keeps its selected section and scroll position, and uses the available workspace area instead of a popover width. Closing it closes only the view, never the underlying work.
+**Work** groups Jobs (foreground and background), Agents, Worktrees, and Goals. Its badge counts only active foreground/background jobs (`m jobs`), otherwise `Work`. Agents keep their own tab and do not affect the pill or its spinner. Active work uses Paseo's dot-and-ring appearance, blue while running and amber/yellow when the displayed category needs attention. The adapted ring geometry and animation are attributed in `client/work-status-ring.tsx`, with the upstream Apache-2.0 license in `client/PASEO-LICENSE`. Completed items do not count, and the pill does not poll agent inventories. The native n/m checklist is unchanged and remains separate. Hidden registrations do not poll. The separate Goal pill and Activity entry are removed; btw and Accounts retain their existing placement. Clicking the pill opens or focuses the workspace's native **Work** tab. The tab follows the conversation whose pill was clicked, keeps its selected section and scroll position, and uses the available workspace area instead of a popover width. Closing it closes only the view, never the underlying work.
 
 ### Work tab regression
 

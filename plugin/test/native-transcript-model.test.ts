@@ -5,7 +5,12 @@ import { loadNativeTranscriptModel } from "./helpers/load-native-transcript-mode
 const model = await loadNativeTranscriptModel();
 after(model.cleanup);
 
-const { getMarkdownCodeMetrics, getMarkdownTextMetrics, isNativeScrollViewNearBottom, toTranscriptCssMetrics } = model;
+const {
+  getMarkdownCodeMetrics,
+  getMarkdownTextMetrics,
+  isNativeScrollViewNearBottom,
+  toTranscriptCssMetrics,
+} = model;
 
 test("web markdown line heights retain CSS units while native metrics stay numeric", () => {
   const textMetrics = getMarkdownTextMetrics(15);
@@ -22,5 +27,9 @@ test("native transcript bottom threshold follows content but disengages during u
   assert.equal(isNativeScrollViewNearBottom({ ...metrics, offsetY: 668 }), true);
   assert.equal(isNativeScrollViewNearBottom({ ...metrics, offsetY: 667 }), false);
   assert.equal(isNativeScrollViewNearBottom({ ...metrics, offsetY: 200 }), false);
-  assert.equal(isNativeScrollViewNearBottom({ ...metrics, offsetY: 900 }), true, "short content remains at the bottom");
+  assert.equal(
+    isNativeScrollViewNearBottom({ ...metrics, offsetY: 900 }),
+    true,
+    "short content remains at the bottom",
+  );
 });

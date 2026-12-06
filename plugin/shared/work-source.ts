@@ -7,15 +7,23 @@ import { z } from "zod";
  * Session identity deliberately excludes runtime epoch (reconnects may change it).
  */
 export const workSourceSettings = defineSettings({
-	id: "work-source",
-	scope: "host",
-	version: 1,
-	schema: z.object({
-		sources: z.array(z.object({
-			hostId: z.string().min(1),
-			workspaceId: z.string().min(1),
-			agentId: z.string().min(1),
-			sessionId: z.string().min(1),
-		}).strict()).default([]),
-	}).strict(),
+  id: "work-source",
+  scope: "host",
+  version: 1,
+  schema: z
+    .object({
+      sources: z
+        .array(
+          z
+            .object({
+              hostId: z.string().min(1),
+              workspaceId: z.string().min(1),
+              agentId: z.string().min(1),
+              sessionId: z.string().min(1),
+            })
+            .strict(),
+        )
+        .default([]),
+    })
+    .strict(),
 });

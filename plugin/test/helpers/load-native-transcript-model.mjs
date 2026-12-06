@@ -11,7 +11,10 @@ export async function loadNativeTranscriptModel() {
   try {
     const clientDir = resolve(root, "client");
     await mkdir(clientDir);
-    await cp(new URL("../../client/native-transcript-model.ts", import.meta.url), resolve(clientDir, "native-transcript-model.ts"));
+    await cp(
+      new URL("../../client/native-transcript-model.ts", import.meta.url),
+      resolve(clientDir, "native-transcript-model.ts"),
+    );
     await writeFile(
       resolve(root, "index.client.ts"),
       `import * as model from "./client/native-transcript-model";
@@ -22,7 +25,10 @@ export default function contribute() {
     );
 
     const { compilePlugin } = await import(pathToFileURL(resolve(compilerPath)));
-    const { clientBundle } = await compilePlugin({ client: resolve(root, "index.client.ts"), server: null });
+    const { clientBundle } = await compilePlugin({
+      client: resolve(root, "index.client.ts"),
+      server: null,
+    });
     assert.ok(clientBundle, "compiler must return the client bundle");
     const model = (0, eval)(clientBundle)((name) => {
       throw new Error(`Unexpected host import in native transcript model bundle: ${name}`);

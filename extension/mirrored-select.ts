@@ -1,4 +1,7 @@
-export function selectionFromPaseoResolution(payload: any, fallback: string | undefined): string | undefined {
+export function selectionFromPaseoResolution(
+  payload: any,
+  fallback: string | undefined,
+): string | undefined {
   const resolution = payload?.resolution;
   if (!resolution || typeof resolution !== "object") return fallback;
   if (resolution.behavior === "deny") return undefined;
@@ -33,7 +36,9 @@ export async function coordinateMirroredSelect(options: {
     }
 
     const settled = await Promise.race([
-      options.resolveLocal(winner.value).then((payload) => ({ source: "daemon" as const, payload })),
+      options
+        .resolveLocal(winner.value)
+        .then((payload) => ({ source: "daemon" as const, payload })),
       options.remoteResult.then((value) => ({ source: "remote" as const, value })),
     ]);
     if (settled.source === "remote") return settled.value;

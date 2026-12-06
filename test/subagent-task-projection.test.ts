@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { SubagentTaskProjection, projectSubagentMessages } from "../extension/subagent-task-projection.ts";
+import {
+  SubagentTaskProjection,
+  projectSubagentMessages,
+} from "../extension/subagent-task-projection.ts";
 
 test("projects parallel children into independent live task executions", () => {
   const projection = new SubagentTaskProjection();
@@ -13,7 +16,11 @@ test("projects parallel children into independent live task executions", () => {
   assert.deepEqual(
     starts.map((event) => [event.type, event.toolCallId, event.args]),
     [
-      ["tool_execution_start", "parent::paseo-child::0", { task: "inspect", agent: "fast", _paseoWorkAgent: true }],
+      [
+        "tool_execution_start",
+        "parent::paseo-child::0",
+        { task: "inspect", agent: "fast", _paseoWorkAgent: true },
+      ],
       ["tool_execution_start", "parent::paseo-child::1", { task: "test", _paseoWorkAgent: true }],
     ],
   );
@@ -26,7 +33,11 @@ test("projects parallel children into independent live task executions", () => {
       details: {
         results: [
           { task: "inspect", lastAssistantText: "found files", terminal: { state: "running" } },
-          { task: "test", lastToolCall: { name: "bash", args: { command: "npm test" } }, terminal: { state: "running" } },
+          {
+            task: "test",
+            lastToolCall: { name: "bash", args: { command: "npm test" } },
+            terminal: { state: "running" },
+          },
         ],
       },
     },
@@ -58,7 +69,12 @@ test("projects historical messages with the same stable child ids", () => {
       role: "assistant",
       content: [
         { type: "text", text: "delegating" },
-        { type: "toolCall", id: "call-1", name: "subagent", arguments: { chain: [{ task: "first" }, { task: "second" }] } },
+        {
+          type: "toolCall",
+          id: "call-1",
+          name: "subagent",
+          arguments: { chain: [{ task: "first" }, { task: "second" }] },
+        },
       ],
     },
     {
@@ -76,7 +92,9 @@ test("projects historical messages with the same stable child ids", () => {
     },
   ]) as any[];
   assert.deepEqual(
-    projected[0].content.filter((part: any) => part.type === "toolCall").map((part: any) => part.id),
+    projected[0].content
+      .filter((part: any) => part.type === "toolCall")
+      .map((part: any) => part.id),
     ["call-1::paseo-child::0", "call-1::paseo-child::1"],
   );
   assert.equal(projected[1].toolCallId, "call-1::paseo-child::0");
@@ -93,15 +111,20 @@ test("deduplicates unchanged siblings and rate-limits streaming text", () => {
     toolName: "subagent",
     args: { tasks: [{ task: "one" }, { task: "two" }] },
   });
-  const update = (firstText: string, secondText = "idle") => projection.project({
-    type: "tool_execution_update",
-    toolCallId: "stream",
-    toolName: "subagent",
-    partialResult: { details: { results: [
-      { task: "one", lastAssistantText: firstText, terminal: { state: "running" } },
-      { task: "two", lastAssistantText: secondText, terminal: { state: "running" } },
-    ] } },
-  });
+  const update = (firstText: string, secondText = "idle") =>
+    projection.project({
+      type: "tool_execution_update",
+      toolCallId: "stream",
+      toolName: "subagent",
+      partialResult: {
+        details: {
+          results: [
+            { task: "one", lastAssistantText: firstText, terminal: { state: "running" } },
+            { task: "two", lastAssistantText: secondText, terminal: { state: "running" } },
+          ],
+        },
+      },
+    });
   assert.equal(update("a").length, 2);
   now += 100;
   assert.equal(update("ab").length, 0);
@@ -125,14 +148,19 @@ test("drops cumulative child transcripts and bounds projected timeline details",
     toolName: "subagent",
     partialResult: {
       details: {
-        results: [{
-          task: "inspect",
-          lastAssistantText: "x".repeat(100_000),
-          messages: Array.from({ length: 100 }, () => ({ role: "assistant", content: "private transcript" })),
-          completedTools: Array.from({ length: 100 }, () => ({ name: "bash", result: "large" })),
-          usage: { input: 12, output: 34 },
-          terminal: { state: "running" },
-        }],
+        results: [
+          {
+            task: "inspect",
+            lastAssistantText: "x".repeat(100_000),
+            messages: Array.from({ length: 100 }, () => ({
+              role: "assistant",
+              content: "private transcript",
+            })),
+            completedTools: Array.from({ length: 100 }, () => ({ name: "bash", result: "large" })),
+            usage: { input: 12, output: 34 },
+            terminal: { state: "running" },
+          },
+        ],
       },
     },
   });
@@ -166,15 +194,45 @@ test("preserves explicit background starts and their opaque job handles", () => 
     },
     isError: false,
   };
-  assert.deepEqual(projection.project(start), [{ ...start, args: { ...start.args, _paseoWorkAgent: true } }]);
-  assert.deepEqual(projection.project(end), [end]);
-  assert.deepEqual(projectSubagentMessages([
-    { role: "assistant", content: [{ type: "toolCall", id: "background", name: "subagent", arguments: start.args }] },
-    { role: "toolResult", toolCallId: "background", toolName: "subagent", ...end.result, isError: false },
-  ]), [
-    { role: "assistant", content: [{ type: "toolCall", id: "background", name: "subagent", arguments: { ...start.args, _paseoWorkAgent: true } }] },
-    { role: "toolResult", toolCallId: "background", toolName: "subagent", ...end.result, isError: false },
+  assert.deepEqual(projection.project(start), [
+    { ...start, args: { ...start.args, _paseoWorkAgent: true } },
   ]);
+  assert.deepEqual(projection.project(end), [end]);
+  assert.deepEqual(
+    projectSubagentMessages([
+      {
+        role: "assistant",
+        content: [{ type: "toolCall", id: "background", name: "subagent", arguments: start.args }],
+      },
+      {
+        role: "toolResult",
+        toolCallId: "background",
+        toolName: "subagent",
+        ...end.result,
+        isError: false,
+      },
+    ]),
+    [
+      {
+        role: "assistant",
+        content: [
+          {
+            type: "toolCall",
+            id: "background",
+            name: "subagent",
+            arguments: { ...start.args, _paseoWorkAgent: true },
+          },
+        ],
+      },
+      {
+        role: "toolResult",
+        toolCallId: "background",
+        toolName: "subagent",
+        ...end.result,
+        isError: false,
+      },
+    ],
+  );
 });
 
 test("reports a foreground handoff as running instead of fabricating a launch failure", () => {
@@ -208,21 +266,52 @@ test("reports a foreground handoff as running instead of fabricating a launch fa
 });
 
 test("unrecognized subagent arguments never gain harness ownership in live or history", () => {
-  for (const args of [undefined, {}, { subagent_type: "research", prompt: "inspect" },
-    { operation: "resume", task_id: "another-provider-task" }, { background: true, prompt: "inspect" },
-    { action: "review" }, { operation: "status", job_id: "another-provider-job" }]) {
-    const start = { type: "tool_execution_start", toolCallId: "external", toolName: "subagent", args };
+  for (const args of [
+    undefined,
+    {},
+    { subagent_type: "research", prompt: "inspect" },
+    { operation: "resume", task_id: "another-provider-task" },
+    { background: true, prompt: "inspect" },
+    { action: "review" },
+    { operation: "status", job_id: "another-provider-job" },
+  ]) {
+    const start = {
+      type: "tool_execution_start",
+      toolCallId: "external",
+      toolName: "subagent",
+      args,
+    };
     assert.deepEqual(new SubagentTaskProjection().project(start), [start]);
-    const messages = [{ role: "assistant", content: [{ type: "toolCall", id: "external", name: "subagent", arguments: args }] }];
+    const messages = [
+      {
+        role: "assistant",
+        content: [{ type: "toolCall", id: "external", name: "subagent", arguments: args }],
+      },
+    ];
     assert.deepEqual(projectSubagentMessages(messages), messages);
   }
 });
 
 test("leaves non-subagent, lifecycle, and draft disposition events unchanged", () => {
   const projection = new SubagentTaskProjection();
-  const bash = { type: "tool_execution_start", toolCallId: "b", toolName: "bash", args: { command: "true" } };
-  const lifecycle = { type: "tool_execution_start", toolCallId: "s", toolName: "subagent", args: { operation: "status", job_id: "subagent-job-0123456789abcdef01234567" } };
-  const draft = { type: "tool_execution_start", toolCallId: "d", toolName: "subagent", args: { action: "review" } };
+  const bash = {
+    type: "tool_execution_start",
+    toolCallId: "b",
+    toolName: "bash",
+    args: { command: "true" },
+  };
+  const lifecycle = {
+    type: "tool_execution_start",
+    toolCallId: "s",
+    toolName: "subagent",
+    args: { operation: "status", job_id: "subagent-job-0123456789abcdef01234567" },
+  };
+  const draft = {
+    type: "tool_execution_start",
+    toolCallId: "d",
+    toolName: "subagent",
+    args: { action: "review" },
+  };
   assert.deepEqual(projection.project(bash), [bash]);
   assert.deepEqual(projection.project(lifecycle), [lifecycle]);
   assert.deepEqual(projection.project(draft), [draft]);
