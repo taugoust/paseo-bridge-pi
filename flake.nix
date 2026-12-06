@@ -86,7 +86,7 @@
             package = self.packages.${system}.default;
           };
           compiled-plugins = import ./nix/compiled-plugin-check.nix {
-            inherit pkgs;
+            inherit pkgs pi-agent-extensions;
             src = self;
             paseoPackage = paseo.packages.${system}.default;
           };

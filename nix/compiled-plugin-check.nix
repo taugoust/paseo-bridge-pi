@@ -2,6 +2,7 @@
   pkgs,
   src,
   paseoPackage,
+  pi-agent-extensions,
 }:
 let
   nodejs = pkgs.nodejs_24;
@@ -19,6 +20,7 @@ pkgs.runCommand "paseo-bridge-pi-compiled-plugins"
     cd source
     compilerDir=${paseoPackage}/lib/paseo/packages/server/dist/server/server/plugins
     export PASEO_PLUGIN_COMPILER="$compilerDir/compiler.js"
+    export PASEO_PI_MEMORY_STORE_MODULE=${pi-agent-extensions}/memory/store.ts
     node --experimental-strip-types --test --test-concurrency=2 \
       plugin/test/compiled-*.test.mjs plugin/test/native-code-highlight.test.ts
     touch "$out"
