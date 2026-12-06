@@ -1241,7 +1241,6 @@ function HarnessPanel({
               target={conversationTarget(selectedWorker)}
               epoch={conversationTarget(selectedWorker).runtimeEpoch}
               colors={theme.colors}
-              platform={layout.platform}
             />
           </>
         ) : (
@@ -1621,7 +1620,6 @@ function AttemptHistory<
           target={target(row)}
           epoch={target(row).runtimeEpoch}
           colors={colors}
-          platform={platform}
         />
       ) : null}
     </View>
