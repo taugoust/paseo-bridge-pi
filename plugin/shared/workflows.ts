@@ -329,6 +329,18 @@ export const delegatedGoalEntrySchema = z
         context.addIssue({ code: "custom", message: "Duplicate blocker identity" });
     }
   });
+export const worktreeRemovalPreviewSchema = z
+  .object({
+    path: z.string().max(4096),
+    changedFiles: z.number().int().min(0),
+    untrackedFiles: z.number().int().min(0),
+    unpushedCommits: z
+      .array(z.object({ sha: z.string().min(1).max(64), subject: z.string().max(500) }).strict())
+      .max(1000),
+    activeWorkers: z.array(z.string().max(500)).max(100),
+    lossFingerprint: z.string().min(1).max(256),
+  })
+  .strict();
 export const workflowSnapshotSchema = z
   .object({
     protocol: z.literal(1),
@@ -372,6 +384,7 @@ export const workflowSnapshotSchema = z
       })
       .strict()
       .nullable(),
+    worktreeRemovalPreview: z.unknown().nullable().optional(),
     worktrees: z
       .array(
         z
@@ -603,6 +616,7 @@ export const workflowRequestSchema = z
         operationId: z.string().uuid(),
         dialogId: z.string().uuid(),
         value: z.union([z.string().max(8000), z.boolean(), z.null()]),
+        confirmedLoss: z.string().min(1).max(256).optional(),
       })
       .strict(),
     z

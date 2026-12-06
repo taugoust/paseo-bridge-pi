@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { homedir } from "node:os";
-import { join, resolve, sep } from "node:path";
+import { join } from "node:path";
 import { realpath } from "node:fs/promises";
 import { z } from "zod";
 import type { RpcInput } from "@getpaseo/plugin";
@@ -16,6 +16,7 @@ import { listWorktreeWorkspaces } from "./worktree-workspaces";
 import { workflowUiPayload } from "./workflow-ui-payload";
 import {
   workflowSnapshotSchema,
+  worktreeRemovalPreviewSchema,
   workflowsStatusRpc,
   workflowsControlRpc,
   workflowsReviewRpc,
@@ -164,35 +165,16 @@ export function createWorkflowsHandlers(read = readWorkflowsDescriptor, call = c
         if (state.sessionId !== d.sessionId || state.serviceEpoch !== d.serviceEpoch)
           throw new Error("Workflow identity mismatch");
         if (state.operationAction === "worktree.remove") {
+          const preview = worktreeRemovalPreviewSchema.safeParse(state.worktreeRemovalPreview);
           if (
             state.dialog?.id !== input.request.dialogId ||
             state.operationId !== input.request.operationId ||
-            state.protectedPaths.length !== 1
+            state.protectedPaths.length !== 1 ||
+            !preview.success ||
+            preview.data.path !== state.protectedPaths[0] ||
+            !input.request.confirmedLoss
           )
-            throw new Error("Worktree confirmation changed");
-          const selectedPath = await realpath(state.protectedPaths[0]);
-          let cursor: string | undefined;
-          for (let page = 0; ; page++) {
-            if (page >= 25) throw new Error("Cannot verify all open agents. Removal refused");
-            const agents = await context.paseo.agents.list({
-              scope: "active",
-              page: { limit: 200, ...(cursor ? { cursor } : {}) },
-            });
-            for (const { agent } of agents.entries) {
-              if (agent.id === input.agentId || agent.archivedAt) continue;
-              const cwd = await realpath(agent.cwd).catch(() => resolve(agent.cwd));
-              if (cwd === selectedPath || cwd.startsWith(selectedPath + sep))
-                throw new Error(
-                  "An open Paseo agent uses this worktree. Close or archive it before removal.",
-                );
-            }
-            if (typeof agents.pageInfo?.hasMore !== "boolean")
-              throw new Error("Incomplete agent inventory. Removal refused");
-            if (!agents.pageInfo.hasMore) break;
-            if (!agents.pageInfo.nextCursor || agents.pageInfo.nextCursor === cursor)
-              throw new Error("Incomplete agent inventory. Removal refused");
-            cursor = agents.pageInfo.nextCursor;
-          }
+            throw new Error("Worktree removal preview changed. Review the losses again");
           await recheck(input, context, d);
         }
       }

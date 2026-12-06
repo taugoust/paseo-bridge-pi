@@ -27,6 +27,7 @@ import {
   workflowsStatusRpc,
   workflowsControlRpc,
   workflowsReviewRpc,
+  worktreeRemovalPreviewSchema,
   type WorkflowRequest,
   type WorkflowSnapshot,
 } from "../shared/workflows";
@@ -48,6 +49,24 @@ const uuid = () =>
     const r = (Math.random() * 16) | 0;
     return (c === "x" ? r : (r & 3) | 8).toString(16);
   });
+function describeRemovalLoss(preview: {
+  changedFiles: number;
+  untrackedFiles: number;
+  unpushedCommits: { sha: string; subject: string }[];
+  activeWorkers: string[];
+}) {
+  const lines = [
+    ...(preview.changedFiles ? [`${preview.changedFiles} changed files will be discarded`] : []),
+    ...(preview.untrackedFiles
+      ? [`${preview.untrackedFiles} untracked files will be discarded`]
+      : []),
+    ...preview.unpushedCommits.map(({ sha, subject }) => `Unpushed commit ${sha}: ${subject}`),
+    ...preview.activeWorkers.map((name) => `Active worker: ${name}`),
+  ];
+  return lines.length
+    ? `This will be lost:\n${lines.join("\n")}`
+    : "No changes or commits will be lost.";
+}
 export function WorkflowsPanel(props: PluginAgentPanelProps) {
   return (
     <WorkflowsView
@@ -177,6 +196,20 @@ function WorkflowsView({
     groups = worktreeGroups(snapshot, saved.worktreeView),
     visibleWorktrees = groups.flatMap((group) => group.trees);
   const delegatedGoals = snapshot?.delegatedGoals;
+  const parsedRemovalPreview =
+    snapshot?.operationAction === "worktree.remove"
+      ? worktreeRemovalPreviewSchema.safeParse(snapshot.worktreeRemovalPreview)
+      : undefined;
+  const removalPreview =
+    parsedRemovalPreview?.success &&
+    snapshot?.protectedPaths.length === 1 &&
+    parsedRemovalPreview.data.path === snapshot.protectedPaths[0]
+      ? parsedRemovalPreview
+      : undefined;
+  const removalDialogMessage =
+    dialog?.message && removalPreview?.success
+      ? [dialog.message, describeRemovalLoss(removalPreview.data)].filter(Boolean).join("\n\n")
+      : dialog?.message;
   async function post(
     fields: Record<string, unknown>,
   ): Promise<false | { snapshot: WorkflowSnapshot }> {
@@ -351,16 +384,8 @@ function WorkflowsView({
   }
 
   function renderWorktree(tree: WorkflowSnapshot["worktrees"][number], current: WorkflowSnapshot) {
-    // Ownership and working-copy safety gates are intentionally unchanged.
-    const unsafe =
-      tree.stale ||
-      tree.locked ||
-      tree.current ||
-      tree.main ||
-      tree.inUse === true ||
-      tree.changedFiles == null ||
-      tree.changedFiles > 0;
-    const guarded = locked || current.busy || !current.idle || goal?.status === "active" || unsafe;
+    const unsafe = tree.current || tree.main;
+    const guarded = locked || unsafe;
     const workspaceUnavailable =
       locked || current.busy || tree.stale || !(onOpenWorkspace || navigation?.openWorkspace);
     const ownerName = tree.recordedOwner ? recordedAgentName(tree.recordedOwner) : null;
@@ -402,23 +427,13 @@ function WorkflowsView({
       tree.stale ? "Stale metadata" : "",
       tree.inUse ? "Assigned ownership" : "",
     ].filter(Boolean);
-    const removalBlock = tree.inUse
-      ? "Assigned ownership blocks removal"
+    const removalBlock = tree.main
+      ? "Main checkout cannot be removed"
       : tree.current
         ? "Current worktree cannot be removed"
-        : tree.locked
-          ? "Worktree is locked"
-          : tree.stale
-            ? "Stale worktree metadata"
-            : tree.changedFiles == null
-              ? "Change status unavailable"
-              : tree.changedFiles > 0
-                ? "Uncommitted changes must be preserved"
-                : tree.main
-                  ? "Main checkout cannot be removed"
-                  : locked
-                    ? "Refresh the connection before removal"
-                    : "Wait until Pi and Goal are idle";
+        : locked
+          ? "Refresh the connection before removal"
+          : "Removal unavailable";
     return (
       <>
         <NativeRow
@@ -627,12 +642,18 @@ function WorkflowsView({
             >
               <Modal.Content>
                 <View style={{ gap: 16 }}>
-                  {dialog.message ? (
+                  {removalDialogMessage ? (
                     <Text
                       selectable
                       style={{ color: colors.foreground, fontSize: 14, lineHeight: 20 }}
                     >
-                      {dialog.message}
+                      {removalDialogMessage}
+                    </Text>
+                  ) : null}
+                  {snapshot.operationAction === "worktree.remove" && !removalPreview?.success ? (
+                    <Text accessibilityRole="alert" style={{ color: colors.statusWarning }}>
+                      Removal details are unavailable or invalid. Refresh the worktree list before
+                      removing it.
                     </Text>
                   ) : null}
                   {dialog.kind === "input" ? (
@@ -673,7 +694,17 @@ function WorkflowsView({
                   ) : null}
                   <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
                     {button(
-                      dialog.kind === "confirm" ? "Confirm" : "Continue",
+                      dialog.kind === "confirm"
+                        ? snapshot.operationAction === "worktree.remove"
+                          ? removalPreview?.success &&
+                            (removalPreview.data.changedFiles > 0 ||
+                              removalPreview.data.untrackedFiles > 0 ||
+                              removalPreview.data.unpushedCommits.length > 0 ||
+                              removalPreview.data.activeWorkers.length > 0)
+                            ? "Remove anyway"
+                            : "Remove worktree"
+                          : "Confirm"
+                        : "Continue",
                       () =>
                         void post({
                           operation: "send",
@@ -681,8 +712,14 @@ function WorkflowsView({
                           dialogId: dialog.id,
                           value:
                             dialog.kind === "confirm" ? true : (saved.answers[dialog.id] ?? ""),
+                          ...(snapshot.operationAction === "worktree.remove" &&
+                          removalPreview?.success
+                            ? { confirmedLoss: removalPreview.data.lossFingerprint }
+                            : {}),
                         }),
                       locked ||
+                        (snapshot.operationAction === "worktree.remove" &&
+                          !removalPreview?.success) ||
                         (dialog.kind === "select" &&
                           !dialog.options.includes(saved.answers[dialog.id] ?? "")),
                       snapshot.operationAction === "goals.start" ||
