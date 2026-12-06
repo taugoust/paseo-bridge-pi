@@ -21,15 +21,15 @@
       treefmt-nix,
     }:
     let
+      systems = [
+        "x86_64-linux"
+        "aarch64-linux"
+        "aarch64-darwin"
+      ];
       treefmtFor = system: treefmt-nix.lib.evalModule nixpkgs.legacyPackages.${system} ./nix/treefmt.nix;
     in
     {
-      formatter = nixpkgs.lib.genAttrs [
-        "x86_64-linux"
-        "aarch64-linux"
-        "x86_64-darwin"
-        "aarch64-darwin"
-      ] (system: (treefmtFor system).config.build.wrapper);
+      formatter = nixpkgs.lib.genAttrs systems (system: (treefmtFor system).config.build.wrapper);
       lib.mkBridge = args: import ./nix/mk-bridge.nix (args // { inherit pi-agent-extensions; });
       nixosModules.default =
         args@{
@@ -67,7 +67,7 @@
               ;
           }
         );
-      checks = nixpkgs.lib.genAttrs [ "x86_64-linux" "aarch64-linux" "x86_64-darwin" "aarch64-darwin" ] (
+      checks = nixpkgs.lib.genAttrs systems (
         system:
         let
           pkgs = import nixpkgs { inherit system; };
@@ -94,20 +94,18 @@
           };
         }
       );
-      packages =
-        nixpkgs.lib.genAttrs [ "x86_64-linux" "aarch64-linux" "x86_64-darwin" "aarch64-darwin" ]
-          (
-            system:
-            let
-              pkgs = import nixpkgs { inherit system; };
-            in
-            {
-              default = pkgs.callPackage ./nix/package.nix {
-                src = self;
-                inherit pi-agent-extensions;
-              };
-              paseo-bridge-pi = self.packages.${system}.default;
-            }
-          );
+      packages = nixpkgs.lib.genAttrs systems (
+        system:
+        let
+          pkgs = import nixpkgs { inherit system; };
+        in
+        {
+          default = pkgs.callPackage ./nix/package.nix {
+            src = self;
+            inherit pi-agent-extensions;
+          };
+          paseo-bridge-pi = self.packages.${system}.default;
+        }
+      );
     };
 }
