@@ -6,6 +6,7 @@ import { Linking, Pressable, Text, View } from "react-native";
 import { SettingsCard, SettingsSection } from "@getpaseo/plugin/client/ui";
 import { Metadata, NativeRow } from "./presentation";
 import {
+  type PluginAgentPanelProps,
   type PluginButtonContentProps,
   type PluginButtonRegistration,
   type PluginClientContext,
@@ -17,7 +18,7 @@ import {
   ACCOUNT_PROVIDER_ID,
   type AccountControlsSnapshot,
 } from "../shared/account-controls";
-import type { Colors } from "./activity-dashboard";
+type Colors = PluginAgentPanelProps["theme"]["colors"];
 
 type Agent = {
   id: string;
