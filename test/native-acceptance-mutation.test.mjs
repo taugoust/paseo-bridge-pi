@@ -12,7 +12,9 @@ test("native acceptance mutation replaces the stock runtime rejection", () => {
   );
   assert.ok(script, "acceptance mutation script exists");
   // Select only the final heredoc, not earlier mutation scripts.
-  const mutation = script[1].slice(script[1].lastIndexOf("    import { readFileSync"));
+  const mutation = script[1]
+    .slice(script[1].lastIndexOf("    import { readFileSync"))
+    .replace(/^ {4}/gm, "");
   const directory = mkdtempSync(join(tmpdir(), "bridge-acceptance-mutation-"));
   try {
     const extension = join(directory, "acceptance-mutant-package/extension");
