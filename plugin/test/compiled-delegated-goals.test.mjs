@@ -50,30 +50,27 @@ const colors = {
 function harness(options = {}) {
   const states = new Map();
   let context,
-    locale = options.locale;
-  const translationApi =
-    locale === undefined
-      ? {}
-      : {
-          defineTranslations: (definition) => {
-            for (const [key, value] of Object.entries(definition.resources["zh-CN"])) {
-              assert.ok(key in definition.resources.en);
-              assert.deepEqual(
-                [...value.matchAll(/{{([^}]+)}}/g)].map((m) => m[1]).sort(),
-                [...definition.resources.en[key].matchAll(/{{([^}]+)}}/g)].map((m) => m[1]).sort(),
-              );
-            }
-            return definition;
-          },
-          useTranslation: (messages) => ({
-            locale,
-            t: (key, values) => {
-              let text = messages.resources[locale]?.[key] ?? messages.resources.en[key];
-              assert.equal(typeof text, "string");
-              return text.replace(/{{([^}]+)}}/g, (_, name) => String(values?.[name] ?? ""));
-            },
-          }),
-        };
+    locale = options.locale ?? "en";
+  const translationApi = {
+    defineTranslations: (definition) => {
+      for (const [key, value] of Object.entries(definition.resources["zh-CN"])) {
+        assert.ok(key in definition.resources.en);
+        assert.deepEqual(
+          [...value.matchAll(/{{([^}]+)}}/g)].map((m) => m[1]).sort(),
+          [...definition.resources.en[key].matchAll(/{{([^}]+)}}/g)].map((m) => m[1]).sort(),
+        );
+      }
+      return definition;
+    },
+    useTranslation: (messages) => ({
+      locale,
+      t: (key, values) => {
+        let text = messages.resources[locale]?.[key] ?? messages.resources.en[key];
+        assert.equal(typeof text, "string");
+        return text.replace(/{{([^}]+)}}/g, (_, name) => String(values?.[name] ?? ""));
+      },
+    }),
+  };
   const jsx = (type, props) => ({ type, props: props ?? {} });
   const load = (name) => {
     if (name === "react")
@@ -126,10 +123,10 @@ function harness(options = {}) {
       };
     if (name === "@getpaseo/plugin/client")
       return {
+        ...translationApi,
         openExternalUrl: async (url) => {
           openedUrls.push(url);
         },
-        ...translationApi,
       };
     if (name === "@getpaseo/plugin/client/react-native")
       return {
@@ -2129,7 +2126,7 @@ test("review contracts reject arbitrary preview paths, unsafe links and mismatch
   );
 });
 
-test("optional public host localization preserves drafts/authored content and old clients stay English", async () => {
+test("public host localization preserves drafts and authored content", async () => {
   const h = harness({ locale: "en" }),
     calls = [],
     props = {
@@ -2157,15 +2154,6 @@ test("optional public host localization preserves drafts/authored content and ol
   button(nodes, "创建").props.onPress();
   await tick();
   assert.equal(calls[0].objective, "Authored outcome is not translated");
-  const old = harness();
-  let oldNodes = old.draw({ ...props, identity: "old-native" });
-  assert.ok(
-    oldNodes.some((node) => node.type === "Text" && node.props.children === "No goals yet"),
-  );
-  button(oldNodes, "New goal").props.onPress();
-  oldNodes = old.draw({ ...props, identity: "old-native" });
-  assert.ok(button(oldNodes, "Create"));
-  assert.equal(button(oldNodes, "创建"), undefined);
   const authored = entry("11111111-1111-4111-8111-111111111111");
   authored.text = "New goal";
   props.registry.entries = [authored];

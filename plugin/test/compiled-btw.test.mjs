@@ -1,3 +1,4 @@
+import { translationApi } from "./translation-api.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createRequire } from "node:module";
@@ -206,7 +207,7 @@ test(
       const load = (name) => {
         if (name === "@getpaseo/plugin") return { defineRpc: (x) => x, defineSettings: (x) => x };
         if (name === "@getpaseo/plugin/client")
-          return { useRpc: (contract) => (input) => rpc(contract, input) };
+          return { ...translationApi, useRpc: (contract) => (input) => rpc(contract, input) };
         if (name === "@getpaseo/plugin/client/react-native")
           return {
             ScrollView: "ScrollView",

@@ -1,3 +1,4 @@
+import { translationApi } from "./translation-api.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createRequire } from "node:module";
@@ -89,6 +90,7 @@ function fixture(defaultModel, models) {
     if (name === "@getpaseo/plugin/client/ui") return { SettingsAction: "SettingsAction" };
     if (name === "@getpaseo/plugin/client")
       return {
+        ...translationApi,
         useRpc: (contract) =>
           contract.name === "btw_status"
             ? async () => data()

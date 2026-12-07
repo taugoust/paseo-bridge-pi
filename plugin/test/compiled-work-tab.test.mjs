@@ -1,3 +1,4 @@
+import { translationApi } from "./translation-api.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { treeAttemptKey } from "../shared/subagent-tree.ts";
@@ -170,6 +171,7 @@ test("compiled Work uses one workspace tab, source-scoped persistent UI, and UI-
     if (name === "@getpaseo/plugin") return { defineRpc: (contract) => contract, defineSettings };
     if (name === "@getpaseo/plugin/client")
       return {
+        ...translationApi,
         useSettings: (contract) => {
           settingsContract = contract;
           return settings;
