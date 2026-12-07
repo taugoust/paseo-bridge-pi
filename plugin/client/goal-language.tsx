@@ -1,10 +1,7 @@
-import * as host from "@getpaseo/plugin/client";
+import { defineTranslations, useTranslation } from "@getpaseo/plugin/client";
 import { NativeButton } from "./presentation";
 import { goalRecordTime } from "./goal-history";
 
-// Optional properties on the existing public module, not new unconditional native
-// imports. Module exports are fixed for one installation, so hook choice is stable.
-// Older native clients retain English and do not evaluate unavailable host APIs.
 const copy = [
   ["writeUp", "Write-up", "说明"],
   ["timeline", "Timeline", "时间线"],
@@ -274,34 +271,20 @@ const english = Object.fromEntries(copy.map(([id, en]) => [id, en]));
 const chinese = Object.fromEntries(copy.map(([id, , zh]) => [id, zh]));
 const ids = new Map<string, string>(copy.map(([id, en]) => [en, id]));
 type Values = Record<string, string | number>;
-const optional = host as unknown as {
-  defineTranslations?: (definition: {
-    resources: Record<string, Record<string, string>>;
-  }) => unknown;
-  useTranslation?: (messages: unknown) => {
-    locale: string;
-    t: (key: string, values?: Values) => string;
-  };
-};
-const supported =
-  typeof optional.defineTranslations === "function" &&
-  typeof optional.useTranslation === "function";
-const messages = supported
-  ? optional.defineTranslations!({ resources: { en: english, "zh-CN": chinese } })
-  : undefined;
+const messages = defineTranslations({ resources: { en: english, "zh-CN": chinese } });
 export function useGoalText() {
-  const translation = supported ? optional.useTranslation!(messages) : undefined;
+  const translation = useTranslation(messages);
   function t(text: string, values?: Values): string {
     const id = ids.get(text);
-    if (translation && id) return translation.t(id, values);
+    if (id) return translation.t(id, values);
     return text.replace(/{{([a-zA-Z]+)}}/g, (match, key) =>
       values?.[key] === undefined ? match : String(values[key]),
     );
   }
   return {
     t,
-    locale: translation?.locale ?? "en",
-    time: (at: number) => goalRecordTime(at, Date.now(), translation?.locale ?? "en"),
+    locale: translation.locale,
+    time: (at: number) => goalRecordTime(at, Date.now(), translation.locale),
   };
 }
 /** Only internal control labels pass through this wrapper; authored data is not translated. */

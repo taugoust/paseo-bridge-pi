@@ -1,3 +1,4 @@
+import { translationApi } from "./translation-api.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createRequire } from "node:module";
@@ -53,7 +54,11 @@ test(
         return { defineRpc: (contract) => contract, defineSettings: (contract) => contract };
       if (name === "@getpaseo/plugin/client/ui") return {};
       if (name === "@getpaseo/plugin/client")
-        return { useSettings: () => ({ status: "loading" }), useRpc: () => async () => ({}) };
+        return {
+          ...translationApi,
+          useSettings: () => ({ status: "loading" }),
+          useRpc: () => async () => ({}),
+        };
       // Paseo 0.10 packages/app/src/plugins/react-native/runtime.ts exports
       // helpers only. Core primitives come from its separate react-native module.
       if (name === "@getpaseo/plugin/client/react-native") return hostHelpers;
@@ -92,6 +97,7 @@ test(
       },
       rpc: async () => ({ available: false, enabled: null }),
       addWorkspacePanel: () => () => {},
+      addCommandCenterItem: () => () => {},
       addScreen: () => () => {},
       addComposerPill: (value) => {
         contribution = value;

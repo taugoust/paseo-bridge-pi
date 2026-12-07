@@ -1,3 +1,4 @@
+import { translationApi } from "./translation-api.mjs";
 import assert from "node:assert/strict";
 import test, { after } from "node:test";
 import { cp, mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
@@ -32,6 +33,7 @@ const flush = () => new Promise((resolve) => setImmediate(resolve));
 
 test("retired workspace contribution never reads config, observes agents or registers UI", async () => {
   const load = (name) => {
+    if (name === "@getpaseo/plugin/client") return translationApi;
     if (name === "@getpaseo/plugin") return { defineRpc: (x) => x, defineSettings: (x) => x };
     if (
       [
@@ -146,6 +148,7 @@ test("actual composer contribution targets each exact chat, includes background 
     if (name === "@getpaseo/plugin/client/react-native") return { ScrollView: "ScrollView" };
     if (name === "@getpaseo/plugin/client")
       return {
+        ...translationApi,
         useRpc: (contract) => async (input) => {
           requests.push({ name: contract.name, input });
           return contract.name === "account_controls_status"
@@ -337,7 +340,9 @@ test("Work and BTW register current and newly observed background Pi children wi
       return {};
     return require(name);
   };
-  const { contributeHarness, contributeBtw } = (0, eval)(clientBundle)(load);
+  const { contributeHarness, contributeBtw } = (0, eval)(clientBundle)((name) =>
+    name === "@getpaseo/plugin/client" ? translationApi : load(name),
+  );
   const client = {
     paseo: {
       agents: {
@@ -405,6 +410,7 @@ test("Work and BTW register current and newly observed background Pi children wi
 
 test("shared controls keep exactly one registration through overlapping contributions, reconnect, rename, eligibility and remount", async () => {
   const load = (name) => {
+    if (name === "@getpaseo/plugin/client") return translationApi;
     if (name === "@getpaseo/plugin") return { defineRpc: (x) => x, defineSettings: (x) => x };
     if (
       [
@@ -592,6 +598,7 @@ test("shared controls keep exactly one registration through overlapping contribu
 
 test("disposing before subscription bootstrap prevents late registration; a fresh contribution works", async () => {
   const load = (name) => {
+    if (name === "@getpaseo/plugin/client") return translationApi;
     if (name === "@getpaseo/plugin") return { defineRpc: (x) => x, defineSettings: (x) => x };
     if (
       [
@@ -658,6 +665,7 @@ test("disposing before subscription bootstrap prevents late registration; a fres
 
 test("full plugin contribution leaves the account pill to paseo-accounts and leases Work/BTW controls", async () => {
   const load = (name) => {
+    if (name === "@getpaseo/plugin/client") return translationApi;
     if (name === "@getpaseo/plugin") return { defineRpc: (x) => x, defineSettings: (x) => x };
     if (
       [
@@ -701,6 +709,7 @@ test("full plugin contribution leaves the account pill to paseo-accounts and lea
         panel.removed = true;
       };
     },
+    addCommandCenterItem: () => () => {},
     addHeaderButton: () => {
       throw Error("late config must not register legacy controls");
     },

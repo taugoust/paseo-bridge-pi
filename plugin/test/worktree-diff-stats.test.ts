@@ -91,7 +91,7 @@ test("native workspace statistics join exact physical path/current project, neve
   }
 });
 
-test("inclusive native inventory only falls back for the SDK's explicit older-host capability rejection", async () => {
+test("inclusive native inventory never silently drops background workspaces", async () => {
   const calls: any[] = [];
   let failure = "Update the host to use background workspaces.";
   const context = {
@@ -105,10 +105,10 @@ test("inclusive native inventory only falls back for the SDK's explicit older-ho
       },
     },
   } as any;
-  await listWorktreeWorkspaces(context, "project", "next");
+  await assert.rejects(listWorktreeWorkspaces(context, "project", "next"), /Update the host/);
   assert.deepEqual(
     calls.map((call) => call.filter),
-    [{ projectId: "project", includeBackground: true }, { projectId: "project" }],
+    [{ projectId: "project", includeBackground: true }],
   );
   assert.ok(calls.every((call) => call.page.cursor === "next"));
   failure = "Connection lost";
