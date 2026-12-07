@@ -63,6 +63,7 @@ pkgs.runCommand "paseo-bridge-pi-pure-helpers" { nativeBuildInputs = [ nodejs ];
     test/compaction-command.test.ts test/remote-user-content.test.ts \
     test/session-projection.test.ts test/prompt-admission.test.ts \
     test/prompt-dispatch.test.ts test/native-acceptance-mutation.test.mjs \
+    test/shim-tombstone.test.ts \
     test/session-model-request.test.ts test/import-placement.test.ts \
     test/session-file-ready.test.ts test/subagent-task-projection.test.ts \
     test/subagent-native-projection.test.ts test/native-subagent-links.test.ts \

@@ -101,6 +101,7 @@ function bridge(socket, sessionFile, agentId = null) {
     if (tombstone) return;
     tombstone = true;
     stopArchiveMonitor();
+    process.chdir(os.tmpdir());
     const resumeRef = sessionIdFromFile(sessionFile) ?? sessionFile;
     const message = `The terminal pi session has ended. Resume it from the project directory with: pi --session ${resumeRef} - or use Fork in Paseo to continue from this conversation in a new session.`;
     process.stdin.unpipe(socket);
