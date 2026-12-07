@@ -9,7 +9,7 @@ import { randomUUID } from "node:crypto";
 const require = createRequire(import.meta.url),
   root = fileURLToPath(new URL("../", import.meta.url));
 test(
-  "worktree removal rechecks open Paseo agents including symlinked subdirectories and fails closed on incomplete inventory",
+  "worktree removal forwards the confirmed loss fingerprint and refreshed preview",
   {
     skip: !process.env.PASEO_PLUGIN_COMPILER,
   },
@@ -61,6 +61,14 @@ test(
         operationId: op,
         operationAction: "worktree.remove",
         protectedPaths: [tree],
+        worktreeRemovalPreview: {
+          path: tree,
+          changedFiles: 1,
+          untrackedFiles: 0,
+          unpushedCommits: [],
+          activeWorkers: ["Worker Jane"],
+          lossFingerprint: "fingerprint-1",
+        },
         dialog: {
           id: dialog,
           operationId: op,
@@ -78,11 +86,18 @@ test(
       };
       let mutations = 0,
         otherCwd = join(alias, "sub"),
-        incomplete = false;
+        incomplete = false,
+        removalRequest;
       const handlers = createWorkflowsHandlers(
         async () => descriptor,
         async (_d, r) => {
-          if (r.operation !== "snapshot") mutations++;
+          if (r.operation !== "snapshot") {
+            mutations++;
+            if (r.operation === "send") {
+              removalRequest = r;
+              state.worktreeRemovalPreview.lossFingerprint = "fingerprint-2";
+            }
+          }
           return state;
         },
       );
@@ -197,21 +212,29 @@ test(
           value: true,
         },
       };
-      await assert.rejects(handlers.control(input, context), /open Paseo agent/);
+      await assert.rejects(handlers.control(input, context), /removal preview changed/);
       assert.equal(mutations, 0);
-      otherCwd = dir;
-      incomplete = true;
-      await assert.rejects(handlers.control(input, context), /Incomplete agent inventory/);
-      assert.equal(mutations, 0);
-      incomplete = false;
-      await handlers.control(input, context);
-      assert.equal(mutations, 1);
+      const staleConfirm = await handlers.control(
+        { ...input, request: { ...input.request, confirmedLoss: "fingerprint-old" } },
+        context,
+      );
+      assert.equal(removalRequest.confirmedLoss, "fingerprint-old");
+      assert.equal(
+        staleConfirm.snapshot.worktreeRemovalPreview.lossFingerprint,
+        "fingerprint-2",
+        "the service returns a refreshed preview when the loss fingerprint changed",
+      );
+      assert.equal(
+        mutations,
+        1,
+        "a user confirmation reaches the removal service despite active agents",
+      );
       await assert.rejects(
         handlers.control(
           { ...input, request: { ...input.request, dialogId: randomUUID() } },
           context,
         ),
-        /confirmation changed/,
+        /preview changed/,
       );
       assert.equal(mutations, 1);
       // Existing-workspace opening resolves the exact real worktree path, not the parent repo.

@@ -10,7 +10,7 @@ assert.ok(compilerPath, "PASEO_PLUGIN_COMPILER is required; Worktree tests must 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const require = createRequire(import.meta.url);
 
-test("compiled Worktrees: explicit scope, branch identity, independent path links and unchanged removal gates", async () => {
+test("compiled Worktrees: explicit scope, branch identity, independent path links and confirmed removal preview", async () => {
   const { compilePlugin } = await import(pathToFileURL(resolve(compilerPath)));
   const { clientBundle } = await compilePlugin({ client: resolve(root, "index.client.tsx") });
   const jsx = (type, props) => (typeof type === "function" ? type(props) : { type, props });
@@ -44,7 +44,25 @@ test("compiled Worktrees: explicit scope, branch identity, independent path link
   const load = (name) => {
     if (name === "@getpaseo/plugin") return { defineRpc: (x) => x, defineSettings: (x) => x };
     if (name === "zod") {
-      const schema = new Proxy({}, { get: () => () => schema });
+      const schema = new Proxy(
+        {},
+        {
+          get: (_target, key) =>
+            key === "safeParse"
+              ? (data) => ({
+                  success:
+                    !!data &&
+                    typeof data.path === "string" &&
+                    Number.isInteger(data.changedFiles) &&
+                    Number.isInteger(data.untrackedFiles) &&
+                    Array.isArray(data.unpushedCommits) &&
+                    Array.isArray(data.activeWorkers) &&
+                    typeof data.lossFingerprint === "string",
+                  data,
+                })
+              : () => schema,
+        },
+      );
       return { z: new Proxy({}, { get: () => () => schema }) };
     }
     if (name === "@getpaseo/plugin/client/ui")
@@ -53,6 +71,7 @@ test("compiled Worktrees: explicit scope, branch identity, independent path link
         SettingsSection: "SettingsSection",
         SettingsSelect: "SettingsSelect",
         SettingsAction: "SettingsAction",
+        Modal: { Content: "ModalContent" },
       };
     if (name === "@getpaseo/plugin/client")
       return {
@@ -107,6 +126,7 @@ test("compiled Worktrees: explicit scope, branch identity, independent path link
     },
     addCommandCenterItem: () => () => {},
     addScreen: () => () => {},
+    addCommandCenterItem: () => () => {},
     addComposerPill: () => ({ update() {}, remove() {} }),
   });
   const textOf = (n) =>
@@ -543,8 +563,6 @@ test("compiled Worktrees: explicit scope, branch identity, independent path link
     assert.equal(press(nodes, "Open workspace").props.disabled, true, "busy");
     for (const extra of [
       { inUse: true },
-      { current: true },
-      { main: true },
       { locked: true },
       { stale: true },
       { changedFiles: null },
@@ -556,14 +574,108 @@ test("compiled Worktrees: explicit scope, branch identity, independent path link
         worktrees: [makeTree("/repo/new-ours", true, "/repo", extra)],
       };
       nodes = await render();
+      assert.equal(press(nodes, "Remove…").props.disabled, false, JSON.stringify(extra));
+    }
+    for (const extra of [{ current: true }, { main: true }]) {
+      snapshot = {
+        ...idle,
+        sessionId,
+        worktrees: [makeTree("/repo/new-ours", true, "/repo", extra)],
+      };
+      nodes = await render();
       assert.equal(press(nodes, "Remove…").props.disabled, true, JSON.stringify(extra));
     }
     assert.ok(
-      nodes.some((n) => n.type === "Text" && textOf(n) === "Uncommitted changes must be preserved"),
-      "the removal block is explained",
+      !nodes.some(
+        (n) => n.type === "Text" && textOf(n) === "Uncommitted changes must be preserved",
+      ),
+      "users can confirm discarding changes",
     );
+    snapshot = {
+      ...idle,
+      sessionId,
+      worktrees: [makeTree("/repo/new-ours", true, "/repo", { changedFiles: 2 })],
+    };
+    nodes = await render();
     assert.ok(textOf(row(nodes)).includes("2 changed files"));
-    snapshot.worktrees = [makeTree("/repo/new-ours", true, "/repo", { locked: true })];
+    const lossPreview = {
+      path: "/repo/new-ours",
+      changedFiles: 2,
+      untrackedFiles: 1,
+      unpushedCommits: [{ sha: "cafebabe", subject: "Fix checkout" }],
+      activeWorkers: ["Worker Jane"],
+      lossFingerprint: "fingerprint-1",
+    };
+    snapshot = {
+      ...idle,
+      sessionId,
+      busy: true,
+      operationId: "operation-1",
+      operationAction: "worktree.remove",
+      protectedPaths: ["/repo/new-ours"],
+      dialog: {
+        id: "dialog-1",
+        operationId: "operation-1",
+        kind: "confirm",
+        title: "Remove worktree",
+        message: "Review this removal",
+        options: [],
+      },
+      worktreeRemovalPreview: lossPreview,
+      worktrees: [makeTree("/repo/new-ours", true, "/repo", { changedFiles: 2, inUse: true })],
+    };
+    nodes = await render();
+    assert.ok(nodes.some((n) => n.type === "Text" && /This will be lost/.test(textOf(n))));
+    assert.match(nodes.map(textOf).join(" "), /Unpushed commit cafebabe: Fix checkout/);
+    assert.match(nodes.map(textOf).join(" "), /Active worker: Worker Jane/);
+    const removeAnyway = press(nodes, "Remove anyway");
+    assert.ok(removeAnyway, "destructive confirm is explicit");
+    removeAnyway.props.onPress();
+    assert.equal(commands.at(-1).request.confirmedLoss, "fingerprint-1");
+    snapshot.worktreeRemovalPreview = { path: "/repo/new-ours" };
+    nodes = await render();
+    assert.ok(
+      nodes.some((n) => n.type === "Text" && /details are unavailable or invalid/.test(textOf(n))),
+    );
+    assert.equal(
+      press(nodes, "Remove worktree").props.disabled,
+      true,
+      "malformed preview cannot be confirmed",
+    );
+    snapshot = {
+      ...idle,
+      sessionId,
+      operationId: "operation-2",
+      operationAction: "worktree.remove",
+      protectedPaths: ["/repo/new-ours"],
+      dialog: {
+        id: "dialog-2",
+        operationId: "operation-2",
+        kind: "confirm",
+        title: "Remove worktree",
+        message: "Review this removal",
+        options: [],
+      },
+      worktreeRemovalPreview: {
+        path: "/repo/new-ours",
+        changedFiles: 0,
+        untrackedFiles: 0,
+        unpushedCommits: [],
+        activeWorkers: [],
+        lossFingerprint: "fingerprint-clean",
+      },
+      worktrees: [makeTree("/repo/new-ours", true)],
+    };
+    nodes = await render();
+    assert.ok(
+      nodes.some((n) => n.type === "Text" && /No changes or commits will be lost/.test(textOf(n))),
+    );
+    assert.ok(press(nodes, "Remove worktree"), "clean worktrees retain a simple confirmation");
+    snapshot = {
+      ...idle,
+      sessionId,
+      worktrees: [makeTree("/repo/new-ours", true, "/repo", { locked: true })],
+    };
     nodes = await render();
     assert.equal(
       descendants(row(nodes)).find((n) => n.type === "Icon").props.color,
@@ -577,7 +689,7 @@ test("compiled Worktrees: explicit scope, branch identity, independent path link
     ]) {
       snapshot = { ...idle, ...extra, sessionId, worktrees: [makeTree("/repo/new-ours", true)] };
       nodes = await render();
-      assert.equal(press(nodes, "Remove…").props.disabled, true, JSON.stringify(extra));
+      assert.equal(press(nodes, "Remove…").props.disabled, false, JSON.stringify(extra));
     }
     for (const [extra, title] of [
       [{ branch: null, detached: true }, "Detached HEAD"],
