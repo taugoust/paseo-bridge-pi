@@ -1,3 +1,4 @@
+import { translationApi } from "./translation-api.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createRequire } from "node:module";
@@ -55,6 +56,7 @@ test("Goals coordinator chat link shows only for an exactly verified child and r
     if (name === "@getpaseo/plugin") return { defineRpc: (x) => x };
     if (name === "@getpaseo/plugin/client")
       return {
+        ...translationApi,
         useAgent: (id) =>
           id === "child-agent" ? { id, workspaceId: "child-workspace", title: "Map Review" } : null,
         useRpc: (contract) => async (input) => {

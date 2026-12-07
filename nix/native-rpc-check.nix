@@ -83,7 +83,12 @@ pkgs.runCommand "paseo-bridge-pi-native-rpc"
     import { readFileSync, writeFileSync } from 'node:fs';
     const file = 'acceptance-mutant-package/extension/prompt-dispatch.ts';
     const source = readFileSync(file, 'utf8');
-    const original = 'throw new Error("This Pi runtime cannot report extension command outcomes. This command has no explicit remote route. Use the terminal.");';
+    const original = [
+      'throw new Error(',
+      '        "This Pi runtime cannot report extension command outcomes. " +',
+      '          "This command has no explicit remote route. Use the terminal.",',
+      '      );',
+    ].join('\n');
     if (source.split(original).length !== 2) throw new Error('Acceptance mutation target changed');
     writeFileSync(file, source.replace(original, 'pi.sendUserMessage(content); return { agentInvoked: false };'));
     JS

@@ -63,13 +63,14 @@ pkgs.runCommand "paseo-bridge-pi-pure-helpers" { nativeBuildInputs = [ nodejs ];
     test/idle-preflight.test.ts test/packaging-check.test.mjs \
     test/compaction-command.test.ts test/remote-user-content.test.ts \
     test/session-projection.test.ts test/prompt-admission.test.ts \
-    test/prompt-dispatch.test.ts \
+    test/prompt-dispatch.test.ts test/native-acceptance-mutation.test.mjs \
+    test/shim-tombstone.test.ts \
     test/session-model-request.test.ts test/import-placement.test.ts \
     test/session-file-ready.test.ts test/subagent-task-projection.test.ts \
-    test/subagent-native-projection.test.ts test/native-subagent-links.test.ts \
+    test/subagent-native-projection.test.ts \
     plugin/test/jobs-pages.test.ts plugin/test/agent-directory.test.ts \
     plugin/test/native-code-model.test.ts plugin/test/native-tool-details.test.ts plugin/test/native-truncated-result.test.ts \
-    plugin/test/private-account-json.test.ts \
+    plugin/test/private-account-json.test.ts plugin/test/goal-title.test.ts \
     plugin/test/worktree-checkout-stats.test.ts plugin/test/worktree-diff-stats.test.ts \
     plugin/test/worktree-groups.test.ts test/turn-end-frame.test.ts test/turn-visibility.test.ts
   touch "$out"

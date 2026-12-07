@@ -132,6 +132,7 @@ test(
       handle: (contract, handler) => handlers.set(contract.name, { contract, handler }),
       registerUsageSource: () => () => {},
       before: () => () => {},
+      addHook: () => () => {},
     });
     let descriptor;
     try {

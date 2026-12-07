@@ -9,8 +9,11 @@ import { groupSubagentAttempts, attemptIdentity } from "./subagent-attempts";
 import { Pressable, Text, View, type ScrollView as NativeScrollView } from "react-native";
 import { Icon, ScrollView } from "@getpaseo/plugin/client/react-native";
 import {
+  useAgent,
+  useAgents,
   useRpc,
   useSettings,
+  useTabState,
   type PluginAgentPanelProps,
   type PluginButtonIconProps,
   type PluginClientContext,
@@ -18,6 +21,7 @@ import {
   type PluginButtonRegistration,
 } from "@getpaseo/plugin/client";
 import * as pluginClient from "@getpaseo/plugin/client";
+import { z } from "zod";
 
 type TerminalRef = { readonly id: string; readonly hostId: string };
 type PaseoTerminals = { terminals: { ref(ref: TerminalRef): { focus?: () => void } } };
@@ -99,7 +103,7 @@ import {
   type AgentConversationTarget,
 } from "./agent-conversation";
 
-import { createWorkTabState, type WorkViewState } from "./work-tab";
+import { createWorkTabState } from "./work-tab";
 import { workSourceSettings } from "../shared/work-source";
 import { nativeChildTitle, type ChildTitleRow } from "../shared/existing-child-identity";
 type ChildTitleResolver = (row: ChildTitleRow) => string;
@@ -305,7 +309,9 @@ function registerHarness(client: PluginClientContext) {
         key={JSON.stringify([props.host.id, workspaceId, agentId])}
         context="agent"
         agentId={agentId}
-        view={work.view(workspaceId, agentId)}
+        tab={props.tab}
+        opened={work.opened(workspaceId, agentId)}
+        sourceVersion={work.version(workspaceId, agentId)}
         sourceTitle={entry?.title || "Conversation work"}
         resolveChildTitle={(row) => nativeChildTitle(row, (id) => nativeTitles.get(id))}
         openConversation={async (target) => {
@@ -412,8 +418,7 @@ function registerHarness(client: PluginClientContext) {
             kind: "action",
             onPress: () => {
               if (stopped || entries.get(agent.id) !== entry) return;
-              const view = work.view(workspaceId, agent.id);
-              view.opened = (view.opened ?? 0) + 1;
+              work.open(workspaceId, agent.id);
               work.select(workspaceId, agent.id);
               client.openPanel("work", { workspaceId, location: "workspace" });
             },
@@ -604,10 +609,22 @@ function MountedWorkIndicator(
     <Icon name="Briefcase" size={props.size} color={props.color} />
   );
 }
+const workViewStateSchema = z.object({
+  section: z.enum(["jobs", "agents", "worktrees", "goals"]).optional(),
+  completed: z.boolean(),
+  scroll: z.record(z.string(), z.number()),
+  handled: z.number().int().nonnegative(),
+});
+const workTabStateSchema = z.object({ views: z.record(z.string(), workViewStateSchema) });
+type WorkViewState = z.infer<typeof workViewStateSchema>;
+type WorkTabState = z.infer<typeof workTabStateSchema>;
+const defaultWorkViewState: WorkViewState = { completed: false, scroll: {}, handled: 0 };
+const defaultWorkTabState: WorkTabState = { views: {} };
 type CompletedView = { completed: boolean; toggleCompleted(): void };
 function WorkOverview(
   props: PluginAgentPanelProps & {
-    view: WorkViewState;
+    opened: number;
+    sourceVersion: number;
     sourceTitle: string;
     resolveChildTitle: ChildTitleResolver;
     openConversation(target: AgentConversationTarget): Promise<void>;
@@ -615,19 +632,40 @@ function WorkOverview(
   },
 ) {
   const summary = useWorkSummary(props);
-  const [section, setSection] = useState<"jobs" | "agents" | "worktrees" | "goals">(
-    () =>
-      props.view.section ??
-      (summary.agents.active
-        ? "agents"
-        : summary.jobs.active || summary.foreground.active
-          ? "jobs"
-          : "goals"),
-  );
+  const agents = useAgents({
+    hosts: [props.host.id],
+    where: (agent) => agent.workspaceId === props.workspaceId,
+  });
+  const sourceAgent = useAgent(props.agentId);
+  const sourceIsInWorkspace = agents.some((agent) => agent.id === props.agentId);
+  const sourceTitle = sourceIsInWorkspace
+    ? sourceAgent?.title || props.sourceTitle
+    : props.sourceTitle;
+  const source = JSON.stringify([
+    props.host.id,
+    props.workspaceId,
+    props.agentId,
+    props.sourceVersion,
+  ]);
+  const [savedState, setState] = useTabState(props.tab, workTabStateSchema, defaultWorkTabState);
+  const state = savedState.views[source] ?? defaultWorkViewState;
+  const stateRef = useRef(savedState);
+  stateRef.current = savedState;
+  const updateState = (update: (current: WorkViewState) => WorkViewState) => {
+    const view = update(stateRef.current.views[source] ?? defaultWorkViewState);
+    const next = { views: { ...stateRef.current.views, [source]: view } };
+    stateRef.current = next;
+    setState(next);
+  };
+  const section =
+    state.section ??
+    (summary.agents.active
+      ? "agents"
+      : summary.jobs.active || summary.foreground.active
+        ? "jobs"
+        : "goals");
   const colors = props.theme.colors;
-  const [completed, setCompleted] = useState(props.view.completed);
-  props.view.section = section;
-  props.view.completed = completed;
+  const completed = state.completed;
   // Opening Work from the pill shows what is running, not the last section viewed.
   // Wait until the counts have loaded, then act once per press.
   const liveSection =
@@ -638,31 +676,28 @@ function WorkOverview(
         : undefined;
   const loaded = summary.agents.available && summary.jobs.available && summary.foreground.available;
   useEffect(() => {
-    if (!loaded || (props.view.opened ?? 0) === (props.view.handled ?? 0)) return;
-    props.view.handled = props.view.opened;
-    if (liveSection && liveSection !== section) {
-      props.view.section = liveSection;
-      setSection(liveSection);
-    }
+    if (!loaded || props.opened === stateRef.current.handled) return;
+    updateState((current) => ({
+      ...current,
+      ...(liveSection && liveSection !== section ? { section: liveSection } : {}),
+      handled: props.opened,
+    }));
   });
   const completedView = {
     completed,
-    toggleCompleted: () => {
-      props.view.completed = !completed;
-      setCompleted(!completed);
-    },
+    toggleCompleted: () => updateState((current) => ({ ...current, completed: !completed })),
   };
   return (
-    <View style={{ flex: 1, width: "100%", minWidth: 0, gap: 16, paddingTop: 4 }}>
+    <View
+      accessibilityLabel={`Work for ${sourceTitle}`}
+      style={{ flex: 1, width: "100%", minWidth: 0, gap: 16, paddingTop: 4 }}
+    >
       <WorkColumn>
         <TabStrip
           colors={colors}
           selected={section}
           narrow={props.layout.platform !== "web"}
-          onSelect={(value) => {
-            props.view.section = value;
-            setSection(value);
-          }}
+          onSelect={(value) => updateState((current) => ({ ...current, section: value }))}
           tabs={[
             {
               id: "jobs" as const,
@@ -681,7 +716,17 @@ function WorkOverview(
           ]}
         />
       </WorkColumn>
-      <WorkScroll key={section} view={props.view} scrollKey={section}>
+      <WorkScroll
+        key={section}
+        scrollKey={section}
+        offset={state.scroll[section] ?? 0}
+        onScrollOffset={(scrollKey, offset) =>
+          updateState((current) => ({
+            ...current,
+            scroll: { ...current.scroll, [scrollKey]: offset },
+          }))
+        }
+      >
         <WorkColumn>
           {section === "jobs" ? (
             <JobsOverview {...props} {...completedView} />
@@ -698,18 +743,20 @@ function WorkOverview(
   );
 }
 /** Native panel bodies are bounded, not scroll containers. Keep the section bar
- * fixed and retain each section's offset outside the mounted tab. */
+ * fixed and persist each section's offset in the native tab state. */
 function WorkScroll({
-  view,
+  offset: savedOffset,
+  onScrollOffset,
   scrollKey,
   children,
 }: {
-  view: WorkViewState;
+  offset: number;
+  onScrollOffset(key: string, offset: number): void;
   scrollKey: string;
   children: ReactNode;
 }) {
   const scroll = useRef<NativeScrollView | null>(null);
-  const offset = useRef(view.scroll.get(scrollKey) ?? 0);
+  const offset = useRef(savedOffset);
   const restoring = useRef(offset.current > 0);
   const viewportHeight = useRef(0);
   const contentHeight = useRef(0);
@@ -748,7 +795,7 @@ function WorkScroll({
         // the saved position until hydrated content can accommodate it.
         if (!restoring.current) {
           offset.current = event.nativeEvent.contentOffset.y;
-          view.scroll.set(scrollKey, offset.current);
+          onScrollOffset(scrollKey, offset.current);
         }
       }}
     >
@@ -1241,7 +1288,6 @@ function HarnessPanel({
               target={conversationTarget(selectedWorker)}
               epoch={conversationTarget(selectedWorker).runtimeEpoch}
               colors={theme.colors}
-              platform={layout.platform}
             />
           </>
         ) : (
@@ -1621,7 +1667,6 @@ function AttemptHistory<
           target={target(row)}
           epoch={target(row).runtimeEpoch}
           colors={colors}
-          platform={platform}
         />
       ) : null}
     </View>
