@@ -1,3 +1,4 @@
+import { translationApi } from "./translation-api.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createRequire } from "node:module";
@@ -55,6 +56,7 @@ test("compiled Worktrees: explicit scope, branch identity, independent path link
       };
     if (name === "@getpaseo/plugin/client")
       return {
+        ...translationApi,
         useRpc: (contract) =>
           contract.name === "workflows_status"
             ? async () => data()
@@ -103,6 +105,7 @@ test("compiled Worktrees: explicit scope, branch identity, independent path link
       if (value.id === "pi-worktrees") worktrees = value;
       return () => {};
     },
+    addCommandCenterItem: () => () => {},
     addScreen: () => () => {},
     addComposerPill: () => ({ update() {}, remove() {} }),
   });

@@ -1,3 +1,4 @@
+import { translationApi } from "./translation-api.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createRequire } from "node:module";
@@ -29,7 +30,7 @@ test(
           "react/jsx-runtime",
         ].includes(name)
       )
-        return {};
+        return name === "@getpaseo/plugin/client" ? translationApi : {};
       return require(name);
     };
     const contribute = (0, eval)(clientBundle)(load).default;
@@ -62,6 +63,7 @@ test(
         addScreen: () => () => {},
         openScreen() {},
         addWorkspacePanel: () => () => {},
+        addCommandCenterItem: () => () => {},
         addComposerPill: (input) => {
           const registration = {
             input,

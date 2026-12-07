@@ -1,3 +1,4 @@
+import { translationApi } from "./translation-api.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createRequire } from "node:module";
@@ -32,7 +33,7 @@ test(
           "@tanstack/react-query",
         ].includes(name)
       )
-        return {};
+        return name === "@getpaseo/plugin/client" ? translationApi : {};
       return require(name);
     };
     const stop = (0, eval)(clientBundle)(load).default({
@@ -55,6 +56,7 @@ test(
         panels.push(panel);
         return () => {};
       },
+      addCommandCenterItem: () => () => {},
       addHeaderButton: (header) => {
         headers.push(header);
         return { update() {}, remove() {} };

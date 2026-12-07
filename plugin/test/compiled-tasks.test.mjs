@@ -1,3 +1,4 @@
+import { translationApi } from "./translation-api.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createRequire } from "node:module";
@@ -88,6 +89,7 @@ test(
       if (name === "@getpaseo/plugin") return { defineRpc: (c) => c, defineSettings: (c) => c };
       if (name === "@getpaseo/plugin/client")
         return {
+          ...translationApi,
           useSettings: () => ({ status: "loading" }),
           useRpc: (contract) => async (input) => {
             contract.input.parse(input);
@@ -204,6 +206,7 @@ test(
         panels.push(panel);
         return () => {};
       },
+      addCommandCenterItem: () => () => {},
       addHeaderButton: () => ({ update() {}, remove() {} }),
       openPanel: (id, target) => opened.push({ id, target }),
       addComposerPill: (pill) => {
