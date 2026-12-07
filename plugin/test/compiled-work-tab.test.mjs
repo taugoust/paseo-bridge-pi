@@ -367,7 +367,9 @@ test("compiled Work uses one workspace tab, source-scoped persistent UI, and UI-
       screens,
       tab: {
         state: undefined,
+        writes: [],
         setState(value) {
+          this.writes.push(value);
           this.state = value;
         },
       },
@@ -527,6 +529,9 @@ test("compiled Work uses one workspace tab, source-scoped persistent UI, and UI-
     ui.unmount();
     assert.match(text(render()), /Select Work/);
     assert.equal(queries.length, 0, "unbound native tab never queries an arbitrary agent");
+    workAgents = [];
+    workJobs = [];
+    foregroundJobs = [];
     click(first, "a");
     click(first, "a");
     click(first, "b");
@@ -535,12 +540,34 @@ test("compiled Work uses one workspace tab, source-scoped persistent UI, and UI-
       Array(3).fill({ id: "work", options: { workspaceId: "w", location: "workspace" } }),
       "native workspace identity never contains an agent id",
     );
+    first.tab.writes.length = 0;
     let tree = render();
+    assert.equal(first.tab.writes.length, 1, "opening one source writes its handled counter once");
+    render();
+    render();
+    assert.equal(first.tab.writes.length, 1, "unrelated rerenders do not rewrite an already handled open");
+    click(first, "b");
+    render();
+    assert.equal(first.tab.writes.length, 2, "a new open count writes once");
+    click(first, "a");
+    render();
+    assert.equal(first.tab.writes.length, 3, "a different source has an independent handled counter");
+    tree = render();
+    assert.equal(tree.props.accessibilityLabel, "Work for Conversation A");
+    assert.equal(first.tab.writes.length, 3, "the switched source handles its own open once");
+    click(first, "b");
+    tree = render();
     assert.equal(tree.props.accessibilityLabel, "Work for Conversation B");
+    assert.equal(first.tab.writes.length, 4, "switching back retains the other source counter");
     assert.equal(
       queries.filter((query) => query.queryKey[0] === "harness-status").at(-1).queryKey[1],
       "b",
     );
+    select(tree, selected(tree));
+    assert.equal(first.tab.writes.length, 5, "the first explicit section selection is persisted");
+    select(tree, selected(tree));
+    assert.equal(first.tab.writes.length, 5, "reselecting the current section is an idempotent state update");
+    workAgents = undefined;
     const tabNodes = nodes(tree).filter((node) => node.props?.accessibilityRole === "tab");
     assert.equal(tabNodes.length, 4, "Work retains four native sections");
     assert.deepEqual(

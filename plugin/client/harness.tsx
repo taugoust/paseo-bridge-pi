@@ -621,6 +621,14 @@ type WorkTabState = z.infer<typeof workTabStateSchema>;
 const defaultWorkViewState: WorkViewState = { completed: false, scroll: {}, handled: 0 };
 const defaultWorkTabState: WorkTabState = { views: {} };
 type CompletedView = { completed: boolean; toggleCompleted(): void };
+function sameWorkViewState(left: WorkViewState, right: WorkViewState): boolean {
+  const leftScroll = left.scroll;
+  const rightScroll = right.scroll;
+  return left.section === right.section && left.completed === right.completed &&
+    left.handled === right.handled &&
+    Object.keys(leftScroll).length === Object.keys(rightScroll).length &&
+    Object.entries(leftScroll).every(([key, value]) => rightScroll[key] === value);
+}
 function WorkOverview(
   props: PluginAgentPanelProps & {
     opened: number;
@@ -652,7 +660,9 @@ function WorkOverview(
   const stateRef = useRef(savedState);
   stateRef.current = savedState;
   const updateState = (update: (current: WorkViewState) => WorkViewState) => {
-    const view = update(stateRef.current.views[source] ?? defaultWorkViewState);
+    const current = stateRef.current.views[source] ?? defaultWorkViewState;
+    const view = update(current);
+    if (sameWorkViewState(current, view)) return;
     const next = { views: { ...stateRef.current.views, [source]: view } };
     stateRef.current = next;
     setState(next);
@@ -676,7 +686,7 @@ function WorkOverview(
         : undefined;
   const loaded = summary.agents.available && summary.jobs.available && summary.foreground.available;
   useEffect(() => {
-    if (!loaded || props.opened === stateRef.current.handled) return;
+    if (!loaded || props.opened === (stateRef.current.views[source]?.handled ?? 0)) return;
     updateState((current) => ({
       ...current,
       ...(liveSection && liveSection !== section ? { section: liveSection } : {}),
