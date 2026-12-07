@@ -22,6 +22,7 @@ import { GoalPlanning } from "./goal-planning";
 import type { z } from "zod";
 import type { delegatedGoalEntrySchema, workflowSnapshotSchema } from "../shared/workflows";
 import { GoalPullRequests } from "./goal-prs";
+import { goalShortTitle } from "./goal-title";
 
 /** The parent owns records; only the linked child owns execution. */
 export type DelegatedGoal = z.infer<typeof delegatedGoalEntrySchema>;
@@ -842,7 +843,7 @@ export function DelegatedGoals({
           selectable
           style={{ color: colors.foreground, fontSize: 20, lineHeight: 28, fontWeight: "600" }}
         >
-          {goal.text.split("\n")[0]}
+          {goalShortTitle(goal.text)}
         </Text>
         <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
           <StatusBadge
@@ -857,7 +858,7 @@ export function DelegatedGoals({
           </Metadata>
           {goal.assigned ? null : renderAgent?.(goal)}
         </View>
-        {goal.text.trim() !== goal.text.split("\n")[0].trim() ? (
+        {goal.text.trim() !== goalShortTitle(goal.text) ? (
           <Text selectable style={{ color: colors.foregroundMuted, fontSize: 13, lineHeight: 19 }}>
             {goal.text}
           </Text>
@@ -1512,7 +1513,7 @@ function GoalList({
           >
             <NativeRow
               colors={colors}
-              title={goal.text.split("\n")[0]}
+              title={goalShortTitle(goal.text)}
               detail={detail}
               leading={leading}
               trailing={<Icon name="ChevronRight" size={14} color={colors.foregroundMuted} />}

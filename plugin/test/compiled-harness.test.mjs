@@ -1,3 +1,4 @@
+import { translationApi } from "./translation-api.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createRequire } from "node:module";
@@ -67,6 +68,7 @@ test(
       if (name === "@getpaseo/plugin/client/ui") return { SettingsAction: "SettingsAction" };
       if (name === "@getpaseo/plugin/client")
         return {
+          ...translationApi,
           useSettings: () => ({ status: "loading" }),
           useRpc: (contract) => async (input) => {
             contract.input.parse(input);
@@ -154,6 +156,7 @@ test(
           stoppedPanels++;
         };
       },
+      addCommandCenterItem: () => () => {},
       addHeaderButton: (button) => ({ ...button, update() {}, remove() {} }),
       addComposerPill: (pill) => {
         const registration = {
@@ -200,7 +203,14 @@ test(
       };
       observers.forEach(({ value }) => value.snapshot(snapshot));
       const registeredPills = pills.length;
-      assert.equal(panels.size, 5);
+      assert.deepEqual([...panels.keys()].sort(), [
+        "harness-jobs",
+        "harness-subagents",
+        "pi-memory",
+        "pi-workflows",
+        "pi-worktrees",
+        "work",
+      ]);
       assert.equal(pills.find((pill) => pill.id === "work").button.behavior.kind, "action");
       assert.ok(
         !pills.some((pill) =>
@@ -392,7 +402,7 @@ test(
     } finally {
       cleanup();
     }
-    assert.equal(stoppedPanels, 5);
+    assert.equal(stoppedPanels, 6);
     assert.ok(observers.every(({ signal }) => signal.aborted));
     assert.ok(pills.every((pill) => pill.removed));
   },

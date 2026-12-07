@@ -1,3 +1,4 @@
+import { translationApi } from "./translation-api.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createRequire } from "node:module";
@@ -121,6 +122,7 @@ test("compiled unsupported Goals shows read-only legacy state and history with r
     if (name === "@getpaseo/plugin") return { defineRpc: (contract) => contract };
     if (name === "@getpaseo/plugin/client")
       return {
+        ...translationApi,
         useRpc: (contract) => async (input) => {
           calls.push({ name: contract.name, input });
           return reply;

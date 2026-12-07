@@ -1,3 +1,4 @@
+import { translationApi } from "./translation-api.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { cp, mkdtemp, writeFile, rm } from "node:fs/promises";
@@ -125,6 +126,7 @@ test(
       if (name === "@getpaseo/plugin/client/ui") return {};
       if (name === "@getpaseo/plugin/client")
         return {
+          ...translationApi,
           useRpc: (contract) => async (input) => {
             contract.input.parse(input);
             calls.push({ name: contract.name, input });
