@@ -545,13 +545,21 @@ test("compiled Work uses one workspace tab, source-scoped persistent UI, and UI-
     assert.equal(first.tab.writes.length, 1, "opening one source writes its handled counter once");
     render();
     render();
-    assert.equal(first.tab.writes.length, 1, "unrelated rerenders do not rewrite an already handled open");
+    assert.equal(
+      first.tab.writes.length,
+      1,
+      "unrelated rerenders do not rewrite an already handled open",
+    );
     click(first, "b");
     render();
     assert.equal(first.tab.writes.length, 2, "a new open count writes once");
     click(first, "a");
     render();
-    assert.equal(first.tab.writes.length, 3, "a different source has an independent handled counter");
+    assert.equal(
+      first.tab.writes.length,
+      3,
+      "a different source has an independent handled counter",
+    );
     tree = render();
     assert.equal(tree.props.accessibilityLabel, "Work for Conversation A");
     assert.equal(first.tab.writes.length, 3, "the switched source handles its own open once");
@@ -566,7 +574,11 @@ test("compiled Work uses one workspace tab, source-scoped persistent UI, and UI-
     select(tree, selected(tree));
     assert.equal(first.tab.writes.length, 5, "the first explicit section selection is persisted");
     select(tree, selected(tree));
-    assert.equal(first.tab.writes.length, 5, "reselecting the current section is an idempotent state update");
+    assert.equal(
+      first.tab.writes.length,
+      5,
+      "reselecting the current section is an idempotent state update",
+    );
     workAgents = undefined;
     const tabNodes = nodes(tree).filter((node) => node.props?.accessibilityRole === "tab");
     assert.equal(tabNodes.length, 4, "Work retains four native sections");

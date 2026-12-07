@@ -624,10 +624,13 @@ type CompletedView = { completed: boolean; toggleCompleted(): void };
 function sameWorkViewState(left: WorkViewState, right: WorkViewState): boolean {
   const leftScroll = left.scroll;
   const rightScroll = right.scroll;
-  return left.section === right.section && left.completed === right.completed &&
+  return (
+    left.section === right.section &&
+    left.completed === right.completed &&
     left.handled === right.handled &&
     Object.keys(leftScroll).length === Object.keys(rightScroll).length &&
-    Object.entries(leftScroll).every(([key, value]) => rightScroll[key] === value);
+    Object.entries(leftScroll).every(([key, value]) => rightScroll[key] === value)
+  );
 }
 function WorkOverview(
   props: PluginAgentPanelProps & {
