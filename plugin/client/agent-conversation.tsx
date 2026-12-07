@@ -8,7 +8,7 @@ import {
   type ScrollView as NativeScrollView,
 } from "react-native";
 import { ScrollView } from "@getpaseo/plugin/client/react-native";
-import { SettingsAction } from "@getpaseo/plugin/client/ui";
+import { Markdown, SettingsAction } from "@getpaseo/plugin/client/ui";
 import { Metadata, NativeButton } from "./presentation";
 import { NativeRunningTurnFooter, NativeToolBadge } from "./native-transcript";
 import {
@@ -19,7 +19,6 @@ import {
   literalToolResult,
 } from "./native-tool-details";
 import { isNativeScrollViewNearBottom } from "./native-transcript-model";
-import { TranscriptMarkdown } from "./transcript-markdown";
 import { workerTask } from "./worker-task";
 import { useQuery } from "@tanstack/react-query";
 import { useRpc } from "@getpaseo/plugin/client";
@@ -46,12 +45,10 @@ export function WorkerConversation({
   target,
   epoch,
   colors,
-  platform,
 }: {
   target: AgentConversationTarget;
   epoch: string;
   colors: any;
-  platform: any;
 }) {
   const load = useRpc(harnessSubagentConversationRpc);
   const [cursor, setCursor] = useState<number | undefined>();
@@ -211,11 +208,11 @@ export function WorkerConversation({
                         backgroundColor: colors.surface1,
                       }}
                     >
-                      <TranscriptMarkdown text={message.text} colors={colors} platform={platform} />
+                      <Markdown>{message.text}</Markdown>
                     </View>
                   ) : null}
                   {message.role === "assistant" && message.text ? (
-                    <TranscriptMarkdown text={message.text} colors={colors} platform={platform} />
+                    <Markdown>{message.text}</Markdown>
                   ) : null}
                   {message.role === "tool" &&
                   (!message.toolCallId || !visibleCallIds.has(message.toolCallId)) ? (
@@ -277,9 +274,7 @@ export function WorkerConversation({
                 </View>
               );
             })}
-            {cursor == null && item.liveText ? (
-              <TranscriptMarkdown text={item.liveText} colors={colors} platform={platform} />
-            ) : null}
+            {cursor == null && item.liveText ? <Markdown>{item.liveText}</Markdown> : null}
             {cursor == null
               ? liveTools
                   .filter((event) => !persistedCallIds.has(event.toolCallId))

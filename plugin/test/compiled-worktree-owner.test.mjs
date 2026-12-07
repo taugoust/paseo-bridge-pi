@@ -1,3 +1,4 @@
+import { translationApi } from "./translation-api.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createRequire } from "node:module";
@@ -56,6 +57,7 @@ test("compiled Agent copy hides unavailable chat but preserves exact route check
     if (name === "@getpaseo/plugin") return { defineRpc: (x) => x };
     if (name === "@getpaseo/plugin/client")
       return {
+        ...translationApi,
         useAgent: () => null,
         useRpc: (contract) => async (input) => {
           if (contract.name === "harness_status") return bound;

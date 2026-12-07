@@ -10,7 +10,6 @@ import {
   runtimeOwnerMayBeAlive,
 } from "./runtime-registry.js";
 import { validateTmuxTarget } from "./tmux-target.js";
-import { startForkArchiveMonitor } from "./fork-lifecycle.js";
 
 /** Native TUI bootstrap supplies provider metadata before the first prompt
  * reveals whether this is a root or a history fork. Never start an RPC worker. */
@@ -47,7 +46,6 @@ export async function topologyRelay({ target, args, sessionFile, waitForSocket }
   let backend = await waitForSocket(launched.socketPath);
   releaseLaunch();
   let firstPrompt = true;
-  let stopArchiveMonitor = () => {};
   let replacing = false;
   const send = (value) => process.stdout.write(`${JSON.stringify(value)}\n`);
   const attach = (socket) => {
@@ -122,9 +120,6 @@ export async function topologyRelay({ target, args, sessionFile, waitForSocket }
           replacing = false;
           firstPrompt = false;
           attach(backend);
-          stopArchiveMonitor = startForkArchiveMonitor(agentId, {
-            onKilled: () => process.exit(0),
-          });
           if (plan.trimmedIncompleteTools)
             process.stderr.write("pi-paseo-shim: trimmed unfinished native fork tool batch\n");
           if (plan.nextPrompt)
@@ -174,7 +169,6 @@ export async function topologyRelay({ target, args, sessionFile, waitForSocket }
     });
   });
   const detach = () => {
-    stopArchiveMonitor();
     backend?.destroy();
     process.exit(0);
   };

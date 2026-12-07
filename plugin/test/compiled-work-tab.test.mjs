@@ -1,3 +1,4 @@
+import { translationApi } from "./translation-api.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { treeAttemptKey } from "../shared/subagent-tree.ts";
@@ -159,6 +160,7 @@ test("compiled Work uses one workspace tab, source-scoped persistent UI, and UI-
   let settingsContract;
   let rpcResponse = async () => ({ available: false });
   let workAgents;
+  let nativeAgents = [];
   let hierarchyMessage;
   let workJobs = [],
     foregroundJobs = [];
@@ -170,6 +172,23 @@ test("compiled Work uses one workspace tab, source-scoped persistent UI, and UI-
     if (name === "@getpaseo/plugin") return { defineRpc: (contract) => contract, defineSettings };
     if (name === "@getpaseo/plugin/client")
       return {
+        ...translationApi,
+        useAgent: (id) => nativeAgents.find((agent) => agent.id === id) ?? null,
+        useAgents: (query = {}) =>
+          nativeAgents
+            .filter((agent) => !query.hosts || query.hosts.includes(agent.hostId))
+            .filter((agent) => !query.where || query.where(agent))
+            .map(({ id, hostId }) => ({ id, hostId })),
+        useTabState: (tab, _schema, defaultState) => {
+          const [state, setState] = ui.hooks.useState(() => tab.state ?? defaultState);
+          return [
+            state,
+            (next) => {
+              tab.setState(next);
+              setState(next);
+            },
+          ];
+        },
         useSettings: (contract) => {
           settingsContract = contract;
           return settings;
@@ -186,6 +205,7 @@ test("compiled Work uses one workspace tab, source-scoped persistent UI, and UI-
         SettingsRow: "SettingsRow",
         SettingsToggle: "SettingsToggle",
         Icon: "Icon",
+        Markdown: "Markdown",
       };
     if (name === "@getpaseo/plugin/client/react-native")
       return { ScrollView: "ScrollView", Icon: "Icon", TextInput: "TextInput" };
@@ -209,6 +229,7 @@ test("compiled Work uses one workspace tab, source-scoped persistent UI, and UI-
           addEventListener: () => ({ remove() {} }),
         },
       };
+    if (name === "zod") return require("zod");
     if (name === "react/jsx-runtime") return { jsx: ui.jsx, jsxs: ui.jsx, Fragment: "Fragment" };
     if (name === "react")
       return {
@@ -338,7 +359,20 @@ test("compiled Work uses one workspace tab, source-scoped persistent UI, and UI-
         return rpcResponse(contract, input);
       },
     });
-    return { observers, pills, panels, opened, screens, cleanup };
+    return {
+      observers,
+      pills,
+      panels,
+      opened,
+      screens,
+      tab: {
+        state: undefined,
+        setState(value) {
+          this.state = value;
+        },
+      },
+      cleanup,
+    };
   }
   const first = host(),
     second = host();
@@ -349,6 +383,7 @@ test("compiled Work uses one workspace tab, source-scoped persistent UI, and UI-
     workspaceId: "w",
     provider: "pi",
   }));
+  nativeAgents = agents.map((agent) => ({ ...agent, hostId: "host", background: true }));
   const snapshot = (host) =>
     host.observers.forEach((observer) =>
       observer.snapshot({ entries: agents.map((agent) => ({ agent })) }),
@@ -389,7 +424,7 @@ test("compiled Work uses one workspace tab, source-scoped persistent UI, and UI-
   };
   const render = (host = first, overrides = {}) => {
     queries.length = 0;
-    return ui.render(panel(host), { ...props, ...overrides });
+    return ui.render(panel(host), { ...props, tab: host.tab, ...overrides });
   };
   const select = (tree, section) => {
     const tab = nodes(tree).find(
@@ -501,6 +536,7 @@ test("compiled Work uses one workspace tab, source-scoped persistent UI, and UI-
       "native workspace identity never contains an agent id",
     );
     let tree = render();
+    assert.equal(tree.props.accessibilityLabel, "Work for Conversation B");
     assert.equal(
       queries.filter((query) => query.queryKey[0] === "harness-status").at(-1).queryKey[1],
       "b",
@@ -1239,63 +1275,11 @@ test("compiled Work uses one workspace tab, source-scoped persistent UI, and UI-
       /formatted/,
       "assistant prose is rendered through the Markdown adapter",
     );
-    assert.ok(nodes(tree).some((n) => n.props?.testID === "transcript-markdown"));
-    assert.ok(
-      nodes(tree).some(
-        (n) =>
-          n.type === "p" && n.props.style.fontSize === 15 && n.props.style.lineHeight === "21px",
-      ),
-      "body matches native content typography",
+    const markdown = nodes(tree).find(
+      (n) => n.type === "Markdown" && /formatted/.test(n.props.children),
     );
-    assert.ok(
-      nodes(tree).some(
-        (n) =>
-          n.type === "h1" && n.props.style.fontSize === 24 && n.props.style.lineHeight === "31px",
-      ),
-      "heading follows native content scale",
-    );
-    assert.ok(
-      nodes(tree).some((n) => n.type === "code" && n.props.style.fontSize === 12),
-      "inline code matches native code size",
-    );
-    assert.ok(
-      nodes(tree).some((n) => n.type === "strong"),
-      "web markdown keeps strong semantics",
-    );
-    assert.match(
-      text(tree),
-      /notify_parent then task_outcome/,
-      "native/CommonMark intraword underscores preserve literal tool identifiers",
-    );
-    assert.ok(
-      nodes(tree).some((n) => n.type === "em" && text(n).includes("one_two")),
-      "underscore emphasis still works around identifiers",
-    );
-    assert.ok(
-      nodes(tree).some((n) => n.type === "code"),
-      "web markdown keeps inline code semantics",
-    );
-    assert.ok(
-      nodes(tree).some((n) => n.type === "ul" && nodes(n).some((child) => child.type === "li")),
-      "web markdown keeps list semantics",
-    );
-    const orderedList = nodes(tree).find((n) => n.type === "ol");
-    assert.equal(
-      orderedList?.props.start,
-      3,
-      "numbered lists preserve their starting ordinal rather than becoming bullets",
-    );
-    const orderedItems = nodes(orderedList).filter((n) => n.type === "li");
-    assert.equal(
-      orderedItems.length,
-      2,
-      "consecutive numbered items share one native-spaced list block",
-    );
-    assert.deepEqual(
-      orderedItems.map((n) => n.props.style.marginBottom),
-      [4, 0],
-      "native list item spacing is4px, with no extra per-item block gap",
-    );
+    assert.ok(markdown, "assistant prose uses Paseo's native Markdown component");
+    assert.match(markdown.props.children, /First numbered item/);
     assert.ok(
       nodes(tree).some((n) => n.type === "View" && n.props.style?.alignSelf === "flex-end"),
       "parent input uses the native user-message bubble treatment",
@@ -1715,7 +1699,7 @@ test("compiled Work uses one workspace tab, source-scoped persistent UI, and UI-
       ["old-task", "old-child", 1, null],
       "the transcript is bound to the finished worker itself",
     );
-    assert.match(text(tree), /Checking\s+the current state/);
+    assert.match(text(tree), /Checking\s+\*\*the current state\*\*/);
     assert.ok(
       !nodes(tree).some(
         (n) => n.type === "Pressable" && n.props.accessibilityLabel === "Open chat",
@@ -1789,6 +1773,13 @@ test("compiled Work uses one workspace tab, source-scoped persistent UI, and UI-
       scroll(tree).props.contentOffset.y,
       57,
       "user position replaces the old restoration target",
+    );
+    const savedView = Object.values(first.tab.state.views).find((view) => view.scroll.jobs === 57);
+    assert.equal(savedView.section, "jobs");
+    assert.equal(
+      nativeAgents.some((agent) => agent.background && agent.id === "a"),
+      true,
+      "the native agent hook inventory includes hidden background agents",
     );
     ui.unmount();
     assert.match(text(render(second)), /Select Work/, "client/host selection is isolated");
