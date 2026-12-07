@@ -1,26 +1,18 @@
 export type WorkSection = "jobs" | "agents" | "worktrees" | "goals";
-export type WorkViewState = {
-  section?: WorkSection;
-  completed: boolean;
-  scroll: Map<string, number>;
-  /** Counts presses on the Work pill. Each new press opens the section with live work. */
-  opened?: number;
-  /** The last press the open tab has acted on. */
-  handled?: number;
-};
 
 /** One instance per host-scoped client contribution. Closing a native tab does
- * not dispose this UI state, and this store has no work-control capabilities. */
+ * not dispose source-selection state, and this store has no work-control capabilities. */
 export function createWorkTabState() {
   const selected = new Map<string, string>();
-  const views = new Map<string, WorkViewState>();
+  const opened = new Map<string, number>();
+  const versions = new Map<string, number>();
+  const key = (workspaceId: string, agentId: string) => JSON.stringify([workspaceId, agentId]);
   // Claim once per contribution, even when a saved source proves invalid. A
   // later settings update must not silently select a different conversation.
   const claimed = new Set<string>();
   const explicit = new Map<string, number>();
   let revision = 0;
   const listeners = new Set<() => void>();
-  const key = (workspaceId: string, agentId: string) => JSON.stringify([workspaceId, agentId]);
   return {
     selected(workspaceId: string) {
       return selected.get(workspaceId);
@@ -40,17 +32,20 @@ export function createWorkTabState() {
       selected.set(workspaceId, agentId);
       listeners.forEach((listener) => listener());
     },
-    view(workspaceId: string, agentId: string) {
+    opened(workspaceId: string, agentId: string) {
+      return opened.get(key(workspaceId, agentId)) ?? 0;
+    },
+    version(workspaceId: string, agentId: string) {
+      return versions.get(key(workspaceId, agentId)) ?? 0;
+    },
+    open(workspaceId: string, agentId: string) {
       const id = key(workspaceId, agentId);
-      let view = views.get(id);
-      if (!view) {
-        view = { completed: false, scroll: new Map() };
-        views.set(id, view);
-      }
-      return view;
+      opened.set(id, (opened.get(id) ?? 0) + 1);
     },
     remove(workspaceId: string, agentId: string) {
-      views.delete(key(workspaceId, agentId));
+      const id = key(workspaceId, agentId);
+      versions.set(id, (versions.get(id) ?? 0) + 1);
+      opened.delete(id);
       if (selected.get(workspaceId) !== agentId) return;
       selected.delete(workspaceId);
       // Keep the explicit-interaction marker: removing a subsequently

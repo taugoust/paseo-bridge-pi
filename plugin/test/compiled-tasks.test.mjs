@@ -85,11 +85,19 @@ test(
     let backgroundJobs = [
       { jobId: "j1", name: "Build", status: "running", createdAt: new Date().toISOString() },
     ];
+    const tabStates = new Map();
     const load = (name) => {
       if (name === "@getpaseo/plugin") return { defineRpc: (c) => c, defineSettings: (c) => c };
       if (name === "@getpaseo/plugin/client")
         return {
           ...translationApi,
+          useAgents: () => [],
+          useAgent: () => null,
+          useTabState: (tab, _schema, defaultState) => {
+            const key = tab ?? tabStates;
+            if (!tabStates.has(key)) tabStates.set(key, tab?.state ?? defaultState);
+            return [tabStates.get(key), (next) => tabStates.set(key, next)];
+          },
           useSettings: () => ({ status: "loading" }),
           useRpc: (contract) => async (input) => {
             contract.input.parse(input);

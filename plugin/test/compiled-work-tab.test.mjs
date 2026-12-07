@@ -160,6 +160,7 @@ test("compiled Work uses one workspace tab, source-scoped persistent UI, and UI-
   let settingsContract;
   let rpcResponse = async () => ({ available: false });
   let workAgents;
+  let nativeAgents = [];
   let hierarchyMessage;
   let workJobs = [],
     foregroundJobs = [];
@@ -172,6 +173,22 @@ test("compiled Work uses one workspace tab, source-scoped persistent UI, and UI-
     if (name === "@getpaseo/plugin/client")
       return {
         ...translationApi,
+        useAgent: (id) => nativeAgents.find((agent) => agent.id === id) ?? null,
+        useAgents: (query = {}) =>
+          nativeAgents
+            .filter((agent) => !query.hosts || query.hosts.includes(agent.hostId))
+            .filter((agent) => !query.where || query.where(agent))
+            .map(({ id, hostId }) => ({ id, hostId })),
+        useTabState: (tab, _schema, defaultState) => {
+          const [state, setState] = ui.hooks.useState(() => tab.state ?? defaultState);
+          return [
+            state,
+            (next) => {
+              tab.setState(next);
+              setState(next);
+            },
+          ];
+        },
         useSettings: (contract) => {
           settingsContract = contract;
           return settings;
@@ -212,6 +229,7 @@ test("compiled Work uses one workspace tab, source-scoped persistent UI, and UI-
           addEventListener: () => ({ remove() {} }),
         },
       };
+    if (name === "zod") return require("zod");
     if (name === "react/jsx-runtime") return { jsx: ui.jsx, jsxs: ui.jsx, Fragment: "Fragment" };
     if (name === "react")
       return {
@@ -341,7 +359,20 @@ test("compiled Work uses one workspace tab, source-scoped persistent UI, and UI-
         return rpcResponse(contract, input);
       },
     });
-    return { observers, pills, panels, opened, screens, cleanup };
+    return {
+      observers,
+      pills,
+      panels,
+      opened,
+      screens,
+      tab: {
+        state: undefined,
+        setState(value) {
+          this.state = value;
+        },
+      },
+      cleanup,
+    };
   }
   const first = host(),
     second = host();
@@ -352,6 +383,7 @@ test("compiled Work uses one workspace tab, source-scoped persistent UI, and UI-
     workspaceId: "w",
     provider: "pi",
   }));
+  nativeAgents = agents.map((agent) => ({ ...agent, hostId: "host", background: true }));
   const snapshot = (host) =>
     host.observers.forEach((observer) =>
       observer.snapshot({ entries: agents.map((agent) => ({ agent })) }),
@@ -392,7 +424,7 @@ test("compiled Work uses one workspace tab, source-scoped persistent UI, and UI-
   };
   const render = (host = first, overrides = {}) => {
     queries.length = 0;
-    return ui.render(panel(host), { ...props, ...overrides });
+    return ui.render(panel(host), { ...props, tab: host.tab, ...overrides });
   };
   const select = (tree, section) => {
     const tab = nodes(tree).find(
@@ -504,6 +536,7 @@ test("compiled Work uses one workspace tab, source-scoped persistent UI, and UI-
       "native workspace identity never contains an agent id",
     );
     let tree = render();
+    assert.equal(tree.props.accessibilityLabel, "Work for Conversation B");
     assert.equal(
       queries.filter((query) => query.queryKey[0] === "harness-status").at(-1).queryKey[1],
       "b",
@@ -1740,6 +1773,13 @@ test("compiled Work uses one workspace tab, source-scoped persistent UI, and UI-
       scroll(tree).props.contentOffset.y,
       57,
       "user position replaces the old restoration target",
+    );
+    const savedView = Object.values(first.tab.state.views).find((view) => view.scroll.jobs === 57);
+    assert.equal(savedView.section, "jobs");
+    assert.equal(
+      nativeAgents.some((agent) => agent.background && agent.id === "a"),
+      true,
+      "the native agent hook inventory includes hidden background agents",
     );
     ui.unmount();
     assert.match(text(render(second)), /Select Work/, "client/host selection is isolated");
