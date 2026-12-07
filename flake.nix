@@ -11,7 +11,7 @@
       url = "github:taugoust/pi-agent-extensions/46e88ac70ced11596de3ddf03b04a4dffabe2596";
       flake = false;
     };
-    paseo.url = "github:taugoust/paseo/97d6e2f76e21321c4901cd700c72216d82d20b21";
+    paseo.url = "github:taugoust/paseo/pi-integration";
   };
 
   outputs =

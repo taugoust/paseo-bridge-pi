@@ -46,8 +46,8 @@
       },
       "original": {
         "owner": "taugoust",
+        "ref": "pi-integration",
         "repo": "paseo",
-        "rev": "97d6e2f76e21321c4901cd700c72216d82d20b21",
         "type": "github"
       }
     },
