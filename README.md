@@ -41,7 +41,7 @@ Your host supplies endpoints, trusted launchers and secret-file references; the 
 pi install git:github.com/taugoust/paseo-bridge-pi
 ```
 
-Run `/paseo-bridge install` against writable native Paseo configuration, then restart the daemon. Use the Nix integration for declaratively managed configuration instead.
+Run `/paseo-bridge install` against writable native Paseo configuration, then restart the daemon. Use the Nix integration for declaratively managed configuration instead. The provider shim requires the bridge Paseo plugin to be enabled because it handles fork-pane cleanup from Paseo's agent archive lifecycle event.
 
 Install the optional plugin separately:
 

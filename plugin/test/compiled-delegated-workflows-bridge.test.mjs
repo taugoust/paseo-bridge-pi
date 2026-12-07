@@ -122,6 +122,7 @@ test("compiled delegated controls cross the real private bridge with session/run
       registerSettings() {},
       registerUsageSource: () => () => {},
       before: () => () => {},
+      addHook: () => () => {},
     });
     let wrongWorkspace = false;
     const context = {
