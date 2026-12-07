@@ -188,6 +188,7 @@ test("compiled Work uses one workspace tab, source-scoped persistent UI, and UI-
         SettingsRow: "SettingsRow",
         SettingsToggle: "SettingsToggle",
         Icon: "Icon",
+        Markdown: "Markdown",
       };
     if (name === "@getpaseo/plugin/client/react-native")
       return { ScrollView: "ScrollView", Icon: "Icon", TextInput: "TextInput" };
@@ -1241,63 +1242,11 @@ test("compiled Work uses one workspace tab, source-scoped persistent UI, and UI-
       /formatted/,
       "assistant prose is rendered through the Markdown adapter",
     );
-    assert.ok(nodes(tree).some((n) => n.props?.testID === "transcript-markdown"));
-    assert.ok(
-      nodes(tree).some(
-        (n) =>
-          n.type === "p" && n.props.style.fontSize === 15 && n.props.style.lineHeight === "21px",
-      ),
-      "body matches native content typography",
+    const markdown = nodes(tree).find(
+      (n) => n.type === "Markdown" && /formatted/.test(n.props.children),
     );
-    assert.ok(
-      nodes(tree).some(
-        (n) =>
-          n.type === "h1" && n.props.style.fontSize === 24 && n.props.style.lineHeight === "31px",
-      ),
-      "heading follows native content scale",
-    );
-    assert.ok(
-      nodes(tree).some((n) => n.type === "code" && n.props.style.fontSize === 12),
-      "inline code matches native code size",
-    );
-    assert.ok(
-      nodes(tree).some((n) => n.type === "strong"),
-      "web markdown keeps strong semantics",
-    );
-    assert.match(
-      text(tree),
-      /notify_parent then task_outcome/,
-      "native/CommonMark intraword underscores preserve literal tool identifiers",
-    );
-    assert.ok(
-      nodes(tree).some((n) => n.type === "em" && text(n).includes("one_two")),
-      "underscore emphasis still works around identifiers",
-    );
-    assert.ok(
-      nodes(tree).some((n) => n.type === "code"),
-      "web markdown keeps inline code semantics",
-    );
-    assert.ok(
-      nodes(tree).some((n) => n.type === "ul" && nodes(n).some((child) => child.type === "li")),
-      "web markdown keeps list semantics",
-    );
-    const orderedList = nodes(tree).find((n) => n.type === "ol");
-    assert.equal(
-      orderedList?.props.start,
-      3,
-      "numbered lists preserve their starting ordinal rather than becoming bullets",
-    );
-    const orderedItems = nodes(orderedList).filter((n) => n.type === "li");
-    assert.equal(
-      orderedItems.length,
-      2,
-      "consecutive numbered items share one native-spaced list block",
-    );
-    assert.deepEqual(
-      orderedItems.map((n) => n.props.style.marginBottom),
-      [4, 0],
-      "native list item spacing is4px, with no extra per-item block gap",
-    );
+    assert.ok(markdown, "assistant prose uses Paseo's native Markdown component");
+    assert.match(markdown.props.children, /First numbered item/);
     assert.ok(
       nodes(tree).some((n) => n.type === "View" && n.props.style?.alignSelf === "flex-end"),
       "parent input uses the native user-message bubble treatment",
@@ -1717,7 +1666,7 @@ test("compiled Work uses one workspace tab, source-scoped persistent UI, and UI-
       ["old-task", "old-child", 1, null],
       "the transcript is bound to the finished worker itself",
     );
-    assert.match(text(tree), /Checking\s+the current state/);
+    assert.match(text(tree), /Checking\s+\*\*the current state\*\*/);
     assert.ok(
       !nodes(tree).some(
         (n) => n.type === "Pressable" && n.props.accessibilityLabel === "Open chat",
