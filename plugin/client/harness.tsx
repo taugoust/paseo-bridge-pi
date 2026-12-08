@@ -83,6 +83,7 @@ import {
 import { ForegroundTasksSection } from "./foreground-tasks";
 import { WorktreesPanel, WorktreesSection, WorkflowsSection, WorkflowsPanel } from "./workflows";
 import { foregroundTasksStatusRpc } from "../shared/foreground-tasks";
+import { statusPresentation } from "./status-presentation";
 import { isActiveAgent, isActiveWorkStatus } from "../shared/work-display";
 import { isDormantIndependentAgent } from "../shared/independent-state";
 import { WorkStatusRing } from "./work-status-ring";
@@ -941,10 +942,7 @@ function liveCount(count: number): number | undefined {
 
 /** How a finished job or agent ended, in one word. */
 function outcomeLabel(status: string): string {
-  if (status === "failed" || status === "error") return "Failed";
-  if (status === "lost") return "Lost";
-  if (status === "cancelled") return "Cancelled";
-  return "Done";
+  return status === "completed" ? "Done" : statusPresentation(status).label;
 }
 
 function elapsed(start: string, end?: string | null) {
@@ -1115,15 +1113,21 @@ function HarnessPanel({
       }
       title={presentation?.title ?? label}
       accessibilityLabel={label}
-      detail={presentation?.detail ?? status}
-      detailTone={status === "lost" || status === "failed" ? "danger" : undefined}
+      detail={presentation?.detail ?? (status ? statusPresentation(status).label : undefined)}
+      detailTone={status && statusPresentation(status).tone === "danger" ? "danger" : undefined}
       expanded={presentation?.expanded}
       leading={
         status && viewMode === "completed" ? (
-          <OutcomeIcon
-            colors={theme.colors}
-            failed={["failed", "lost", "cancelled", "error"].includes(status)}
-          />
+          statusPresentation(status).tone === "danger" ? (
+            <OutcomeIcon colors={theme.colors} failed />
+          ) : statusPresentation(status).tone === "success" ? (
+            <OutcomeIcon colors={theme.colors} failed={false} />
+          ) : (
+            <View
+              accessibilityLabel={statusPresentation(status).label}
+              style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: muted }}
+            />
+          )
         ) : status ? (
           <View
             style={
@@ -1132,29 +1136,25 @@ function HarnessPanel({
                 : undefined
             }
           >
-            {["starting", "launching", "pending", "running"].includes(status) ? (
+            {statusPresentation(status).tone === "active" ? (
               <View accessibilityLabel="Running">
                 <WorkStatusRing attention={false} foreground={fg} platform={layout.platform} />
               </View>
             ) : (
               <View
                 accessibilityLabel={
-                  kind === "jobs"
-                    ? status
-                    : status === "lost"
-                      ? "Lost"
-                      : status === "failed"
-                        ? "Failed"
-                        : "Idle"
+                  kind === "subagents" && status === "completed"
+                    ? "Idle"
+                    : statusPresentation(status).label
                 }
                 style={{
                   width: 8,
                   height: 8,
                   borderRadius: 4,
                   backgroundColor:
-                    status === "lost" || status === "failed"
+                    statusPresentation(status).tone === "danger"
                       ? danger
-                      : kind === "jobs" && status !== "completed"
+                      : statusPresentation(status).tone === "muted"
                         ? muted
                         : theme.colors.statusSuccess,
                 }}
@@ -1454,9 +1454,7 @@ function HarnessPanel({
                     : "Completed"
                   : kind === "subagents" && viewMode === "active" && row.status === "completed"
                     ? "Idle"
-                    : row.status
-                        .replace(/[_-]/g, " ")
-                        .replace(/^./, (value) => value.toUpperCase());
+                    : statusPresentation(row.status).label;
               const finishedAt = "jobId" in row ? row.updatedAt : row.lastUpdated;
               const metadata =
                 viewMode === "completed"
@@ -1477,7 +1475,7 @@ function HarnessPanel({
                         .join(" · ");
               const label =
                 "jobId" in row
-                  ? `${row.name ?? row.jobId}${viewMode === "active" || row.status === "completed" ? "" : ` · ${row.status}`} · ${elapsed(row.createdAt, ["starting", "running"].includes(row.status) ? null : row.updatedAt)}${row.observationOnly ? " · observation only" : ""}`
+                  ? `${row.name ?? row.jobId}${viewMode === "active" || row.status === "completed" ? "" : ` · ${statusPresentation(row.status).label}`} · ${elapsed(row.createdAt, ["starting", "running"].includes(row.status) ? null : row.updatedAt)}${row.observationOnly ? " · observation only" : ""}`
                   : `${title} · ${metadata}`;
               const opensChat = false;
               return (
@@ -1663,10 +1661,8 @@ function AttemptHistory<
               key={attemptIdentity(item)}
               colors={colors}
               title={`Attempt ${item.attempt}`}
-              detail={item.status
-                .replace(/[_-]/g, " ")
-                .replace(/^./, (value) => value.toUpperCase())}
-              detailTone={item.status === "lost" || item.status === "failed" ? "danger" : undefined}
+              detail={statusPresentation(item.status).label}
+              detailTone={statusPresentation(item.status).tone === "danger" ? "danger" : undefined}
               expanded={selected === attemptIdentity(item)}
               onPress={() =>
                 setSelected(selected === attemptIdentity(item) ? undefined : attemptIdentity(item))

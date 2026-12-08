@@ -178,7 +178,14 @@ test(
       agentId: "agent",
       workspaceId: "workspace",
       host: { id: "host", label: "Host" },
-      theme: { colors: { foreground: "#fff", foregroundMuted: "#aaa", statusDanger: "#f00" } },
+      theme: {
+        colors: {
+          foreground: "#fff",
+          foregroundMuted: "#aaa",
+          statusDanger: "#f00",
+          statusSuccess: "#0f0",
+        },
+      },
       navigation: { openAgent: (input) => opened.push(input) },
     };
     function render(id) {
@@ -246,7 +253,7 @@ test(
       let tree = render("harness-jobs");
       const row = nodes(tree).find(
         (node) =>
-          node.type === "Pressable" && node.props.accessibilityLabel.startsWith("Build · running"),
+          node.type === "Pressable" && node.props.accessibilityLabel.startsWith("Build · Running"),
       );
       assert.equal(
         row.props.accessibilityState.expanded,
@@ -320,6 +327,28 @@ test(
       assert.equal(queries[2].enabled, false, "old selection invalidated by reload");
 
       statusResult = { data: identity };
+      listResult.data.items = [{ ...job, status: "error" }];
+      tree = render("harness-jobs");
+      const errorDot = nodes(tree).find(
+        (node) => node.type === "View" && node.props.accessibilityLabel === "Failed",
+      );
+      assert.equal(errorDot.props.style.backgroundColor, "#f00");
+      listResult.data.items = [
+        {
+          taskId: `subagent-task-${"b".repeat(24)}`,
+          childId: `subagent-child-${"c".repeat(24)}`,
+          groupId: `subagent-job-${"d".repeat(24)}`,
+          runtimeId: "runtime",
+          title: "Cancelled worker",
+          status: "cancelled",
+          attempt: 1,
+        },
+      ];
+      tree = render("harness-subagents");
+      const cancelledDot = nodes(tree).find(
+        (node) => node.type === "View" && node.props.accessibilityLabel === "Cancelled",
+      );
+      assert.equal(cancelledDot.props.style.backgroundColor, "#f00");
       states.length = 0;
       listResult.data.items = [{ ...job, name: null, status: "completed", observationOnly: true }];
       tree = render("harness-jobs");

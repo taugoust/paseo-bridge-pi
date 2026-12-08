@@ -7,6 +7,7 @@ let
   # Only explicit pure-helper suites: no installed providers, accounts, tmux,
   # live sessions, network, daemon or service manager is used by this check.
   nodejs = pkgs.nodejs_24;
+  typescript = pkgs.typescript;
   peer = pkgs.writeShellScript "bridge-config-rpc-peer" ''
     exec ${nodejs}/bin/node ${src}/test/fixtures/config-rpc-peer.mjs "$@"
   '';
@@ -49,29 +50,40 @@ let
     true;
 in
 assert valid;
-pkgs.runCommand "paseo-bridge-pi-pure-helpers" { nativeBuildInputs = [ nodejs ]; } ''
-  export HOME="$TMPDIR/home"
-  mkdir -p "$HOME"
-  cp -r ${src} source
-  chmod -R u+w source
-  cd source
-  export BRIDGE_CHECK_PACKAGE=${package}
-  export BRIDGE_CHECK_RPC=${bridge.rpcPackage}/bin/pi-paseo
-  node --experimental-strip-types --test --test-timeout=30000 \
-    test/bridge-settings.test.ts test/abort-dispatch.test.ts \
-    test/canonical-name-sync.test.ts test/paseo-ws.test.ts test/harness-parent.test.ts \
-    test/idle-preflight.test.ts test/packaging-check.test.mjs \
-    test/compaction-command.test.ts test/remote-user-content.test.ts \
-    test/session-projection.test.ts test/prompt-admission.test.ts \
-    test/prompt-dispatch.test.ts test/native-acceptance-mutation.test.mjs \
-    test/shim-tombstone.test.ts \
-    test/session-model-request.test.ts test/import-placement.test.ts \
-    test/session-file-ready.test.ts test/subagent-task-projection.test.ts \
-    test/subagent-native-projection.test.ts \
-    plugin/test/jobs-pages.test.ts plugin/test/agent-directory.test.ts \
-    plugin/test/native-code-model.test.ts plugin/test/native-tool-details.test.ts plugin/test/native-truncated-result.test.ts \
-    plugin/test/private-account-json.test.ts plugin/test/goal-title.test.ts \
-    plugin/test/worktree-checkout-stats.test.ts plugin/test/worktree-diff-stats.test.ts \
-    plugin/test/worktree-groups.test.ts test/turn-end-frame.test.ts test/turn-visibility.test.ts
-  touch "$out"
-''
+pkgs.runCommand "paseo-bridge-pi-pure-helpers"
+  {
+    nativeBuildInputs = [
+      nodejs
+      typescript
+    ];
+  }
+  ''
+    export HOME="$TMPDIR/home"
+    mkdir -p "$HOME"
+    cp -r ${src} source
+    chmod -R u+w source
+    cd source
+    export BRIDGE_CHECK_PACKAGE=${package}
+    export BRIDGE_CHECK_RPC=${bridge.rpcPackage}/bin/pi-paseo
+    node --experimental-strip-types --test --test-timeout=30000 \
+      test/bridge-settings.test.ts test/abort-dispatch.test.ts \
+      test/canonical-name-sync.test.ts test/paseo-ws.test.ts test/harness-parent.test.ts \
+      test/idle-preflight.test.ts test/packaging-check.test.mjs \
+      test/compaction-command.test.ts test/remote-user-content.test.ts \
+      test/session-projection.test.ts test/prompt-admission.test.ts \
+      test/prompt-dispatch.test.ts test/native-acceptance-mutation.test.mjs \
+      test/shim-tombstone.test.ts \
+      test/session-model-request.test.ts test/import-placement.test.ts \
+      test/session-file-ready.test.ts test/subagent-task-projection.test.ts \
+      test/subagent-native-projection.test.ts \
+      plugin/test/jobs-pages.test.ts plugin/test/agent-directory.test.ts \
+      plugin/test/native-code-model.test.ts plugin/test/native-tool-details.test.ts plugin/test/native-truncated-result.test.ts \
+      plugin/test/private-account-json.test.ts plugin/test/goal-title.test.ts \
+      plugin/test/worktree-checkout-stats.test.ts plugin/test/worktree-diff-stats.test.ts \
+      plugin/test/worktree-groups.test.ts plugin/test/status-presentation.test.ts \
+      test/turn-end-frame.test.ts test/turn-visibility.test.ts
+    tsc --noEmit --module esnext --moduleResolution bundler --target es2022 \
+      --skipLibCheck --allowImportingTsExtensions \
+      plugin/test/status-presentation.types.ts plugin/client/status-presentation.ts
+    touch "$out"
+  ''
