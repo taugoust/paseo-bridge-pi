@@ -942,8 +942,7 @@ function liveCount(count: number): number | undefined {
 
 /** How a finished job or agent ended, in one word. */
 function outcomeLabel(status: string): string {
-  const presentation = statusPresentation(status);
-  return presentation.tone === "danger" ? presentation.label : "Done";
+  return status === "completed" ? "Done" : statusPresentation(status).label;
 }
 
 function elapsed(start: string, end?: string | null) {
@@ -1119,10 +1118,16 @@ function HarnessPanel({
       expanded={presentation?.expanded}
       leading={
         status && viewMode === "completed" ? (
-          <OutcomeIcon
-            colors={theme.colors}
-            failed={statusPresentation(status).tone === "danger"}
-          />
+          statusPresentation(status).tone === "danger" ? (
+            <OutcomeIcon colors={theme.colors} failed />
+          ) : statusPresentation(status).tone === "success" ? (
+            <OutcomeIcon colors={theme.colors} failed={false} />
+          ) : (
+            <View
+              accessibilityLabel={statusPresentation(status).label}
+              style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: muted }}
+            />
+          )
         ) : status ? (
           <View
             style={
@@ -1131,7 +1136,7 @@ function HarnessPanel({
                 : undefined
             }
           >
-            {["starting", "launching", "pending", "running"].includes(status) ? (
+            {statusPresentation(status).tone === "active" ? (
               <View accessibilityLabel="Running">
                 <WorkStatusRing attention={false} foreground={fg} platform={layout.platform} />
               </View>

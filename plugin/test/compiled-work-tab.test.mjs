@@ -689,12 +689,28 @@ test("compiled Work uses one workspace tab, source-scoped persistent UI, and UI-
         updatedAt: new Date(Date.now() - 4 * 3_600_000).toISOString(),
         observationOnly: false,
       },
+      {
+        jobId: "job-reaped",
+        name: "Reaped fixture",
+        status: "reaped",
+        createdAt: "2026-01-01",
+        updatedAt: new Date(Date.now() - 6 * 3_600_000).toISOString(),
+        observationOnly: false,
+      },
+      {
+        jobId: "job-future",
+        name: "Future fixture",
+        status: "future-status",
+        createdAt: "2026-01-01",
+        updatedAt: new Date(Date.now() - 7 * 3_600_000).toISOString(),
+        observationOnly: false,
+      },
     ];
     tree = render();
     assert.doesNotMatch(text(tree), /No jobs running/);
     assert.equal(tabCount(tree, "Jobs"), 3, "the Jobs tab counts live jobs only");
     const jobsHeading = completedHeading(tree);
-    assert.equal(jobsHeading.props.accessibilityLabel, "Completed, 3");
+    assert.equal(jobsHeading.props.accessibilityLabel, "Completed, 5");
     assert.equal(jobsHeading.props.accessibilityState.expanded, false);
     assert.doesNotMatch(
       text(tree),
@@ -742,6 +758,30 @@ test("compiled Work uses one workspace tab, source-scoped persistent UI, and UI-
       ),
       "cancelled completed rows use the mapped danger outcome icon",
     );
+    for (const [name, label, age] of [
+      ["Reaped fixture", "Reaped", "6 h ago"],
+      ["Future fixture", "Unknown", "7 h ago"],
+    ]) {
+      const neutralJob = nodes(tree).find(
+        (node) => node.type === "Pressable" && node.props.accessibilityLabel?.startsWith(name),
+      );
+      assert.match(text(neutralJob), new RegExp(`${label} · ${age}`));
+      assert.ok(
+        nodes(neutralJob).some(
+          (node) =>
+            node.type === "View" &&
+            node.props.accessibilityLabel === label &&
+            node.props.style.backgroundColor === "#aaa",
+        ),
+        `${label} completed rows use a neutral mapped indicator`,
+      );
+      assert.ok(
+        !nodes(neutralJob).some(
+          (node) => node.type === "Icon" && ["CircleCheck", "CircleX"].includes(node.props.name),
+        ),
+        `${label} completed rows do not imply success or failure`,
+      );
+    }
     completedHeading(tree).props.onPress();
     tree = render();
     assert.doesNotMatch(
