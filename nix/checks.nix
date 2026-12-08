@@ -72,6 +72,7 @@ pkgs.runCommand "paseo-bridge-pi-pure-helpers" { nativeBuildInputs = [ nodejs ];
     plugin/test/native-code-model.test.ts plugin/test/native-tool-details.test.ts plugin/test/native-truncated-result.test.ts \
     plugin/test/private-account-json.test.ts plugin/test/goal-title.test.ts \
     plugin/test/worktree-checkout-stats.test.ts plugin/test/worktree-diff-stats.test.ts \
-    plugin/test/worktree-groups.test.ts test/turn-end-frame.test.ts test/turn-visibility.test.ts
+    plugin/test/worktree-groups.test.ts plugin/test/status-presentation.test.ts \
+    test/turn-end-frame.test.ts test/turn-visibility.test.ts
   touch "$out"
 ''

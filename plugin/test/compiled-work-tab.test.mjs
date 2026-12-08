@@ -681,12 +681,20 @@ test("compiled Work uses one workspace tab, source-scoped persistent UI, and UI-
         updatedAt: new Date(Date.now() - 3 * 3_600_000).toISOString(),
         observationOnly: false,
       },
+      {
+        jobId: "job-cancelled",
+        name: "Cancelled fixture",
+        status: "cancelled",
+        createdAt: "2026-01-01",
+        updatedAt: new Date(Date.now() - 4 * 3_600_000).toISOString(),
+        observationOnly: false,
+      },
     ];
     tree = render();
     assert.doesNotMatch(text(tree), /No jobs running/);
     assert.equal(tabCount(tree, "Jobs"), 3, "the Jobs tab counts live jobs only");
     const jobsHeading = completedHeading(tree);
-    assert.equal(jobsHeading.props.accessibilityLabel, "Completed, 2");
+    assert.equal(jobsHeading.props.accessibilityLabel, "Completed, 3");
     assert.equal(jobsHeading.props.accessibilityState.expanded, false);
     assert.doesNotMatch(
       text(tree),
@@ -721,6 +729,18 @@ test("compiled Work uses one workspace tab, source-scoped persistent UI, and UI-
         (node) =>
           node.type === "Icon" && node.props.name === "CircleX" && node.props.color === "#f00",
       ),
+    );
+    const cancelledJob = nodes(tree).find(
+      (node) =>
+        node.type === "Pressable" && node.props.accessibilityLabel?.startsWith("Cancelled fixture"),
+    );
+    assert.match(text(cancelledJob), /Cancelled · 4 h ago/);
+    assert.ok(
+      nodes(cancelledJob).some(
+        (node) =>
+          node.type === "Icon" && node.props.name === "CircleX" && node.props.color === "#f00",
+      ),
+      "cancelled completed rows use the mapped danger outcome icon",
     );
     completedHeading(tree).props.onPress();
     tree = render();

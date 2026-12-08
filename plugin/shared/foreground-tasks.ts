@@ -3,6 +3,26 @@ import { z } from "zod";
 import { validateToolPresentationArguments, validateToolPresentation } from "./tool-presentation";
 
 // Mirrored from pi-agent-extensions/shared/foreground-tasks.ts. Keep protocol changes coordinated.
+// Statuses used by the shared Jobs and Agents presentation. Keep this union exhaustive
+// when adding a status to either view's producer.
+export const foregroundTaskStatuses = [
+  "pending",
+  "starting",
+  "launching",
+  "running",
+  "waiting",
+  "waiting-input",
+  "waiting-permission",
+  "completed",
+  "failed",
+  "cancelled",
+  "lost",
+  "reaped",
+  "error",
+  "unknown",
+] as const;
+export type ForegroundTaskStatus = (typeof foregroundTaskStatuses)[number];
+
 const taskTarget = z
   .object({
     taskId: z.string().min(1).max(256),
