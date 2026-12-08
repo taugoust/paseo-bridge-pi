@@ -1,27 +1,14 @@
 import { defineRpc } from "@getpaseo/plugin";
 import { z } from "zod";
+import { foregroundTaskStatuses } from "./foreground-task-statuses";
 import { validateToolPresentationArguments, validateToolPresentation } from "./tool-presentation";
 
 // Mirrored from pi-agent-extensions/shared/foreground-tasks.ts. Keep protocol changes coordinated.
-// Statuses used by the shared Jobs and Agents presentation. Keep this union exhaustive
-// when adding a status to either view's producer.
-export const foregroundTaskStatuses = [
-  "pending",
-  "starting",
-  "launching",
-  "running",
-  "waiting",
-  "waiting-input",
-  "waiting-permission",
-  "completed",
-  "failed",
-  "cancelled",
-  "lost",
-  "reaped",
-  "error",
-  "unknown",
-] as const;
-export type ForegroundTaskStatus = (typeof foregroundTaskStatuses)[number];
+export {
+  foregroundTaskPresentationExtensions,
+  foregroundTaskStatuses,
+} from "./foreground-task-statuses";
+export type { ForegroundTaskStatus } from "./foreground-task-statuses";
 
 const taskTarget = z
   .object({
@@ -109,18 +96,7 @@ const task = z
     attempt: z.number().int().min(1),
     title: z.string().max(1000),
     model: z.string().max(512).optional(),
-    status: z.enum([
-      "pending",
-      "running",
-      "waiting",
-      "waiting-input",
-      "waiting-permission",
-      "completed",
-      "failed",
-      "cancelled",
-      "lost",
-      "reaped",
-    ]),
+    status: z.enum(foregroundTaskStatuses),
     createdAt: z.string().max(100),
     updatedAt: z.string().max(100),
     pendingInteractions: z.number().int().min(0).max(1000),

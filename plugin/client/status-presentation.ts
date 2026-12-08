@@ -1,9 +1,9 @@
-import type { ForegroundTaskStatus } from "../shared/foreground-tasks";
+import type { ForegroundTaskStatus } from "../shared/foreground-task-statuses";
 
 export type StatusTone = "active" | "danger" | "muted" | "success";
 export type StatusPresentation = { tone: StatusTone; label: string };
 
-const STATUS_PRESENTATION: Record<ForegroundTaskStatus, StatusPresentation> = {
+export const STATUS_PRESENTATION = {
   pending: { tone: "active", label: "Pending" },
   starting: { tone: "active", label: "Starting" },
   launching: { tone: "active", label: "Launching" },
@@ -18,11 +18,7 @@ const STATUS_PRESENTATION: Record<ForegroundTaskStatus, StatusPresentation> = {
   reaped: { tone: "muted", label: "Reaped" },
   error: { tone: "danger", label: "Failed" },
   unknown: { tone: "muted", label: "Unknown" },
-};
-
-export const statusPresentationStatuses = Object.keys(
-  STATUS_PRESENTATION,
-) as ForegroundTaskStatus[];
+} satisfies Record<ForegroundTaskStatus, StatusPresentation>;
 
 /** Unknown wire values fail closed instead of inheriting the healthy/idle color. */
 export function statusPresentation(status: string): StatusPresentation {

@@ -1,7 +1,8 @@
-import type { ForegroundTaskStatus } from "../shared/foreground-tasks.ts";
-import type { StatusPresentation } from "../client/status-presentation.ts";
+import { STATUS_PRESENTATION, type StatusPresentation } from "../client/status-presentation.ts";
+import type { ForegroundTaskStatus } from "../shared/foreground-task-statuses.ts";
 
-// This must stay an error: every shared status needs a tone and label.
-// @ts-expect-error Deliberately incomplete mapping used to prove the Record is exhaustive.
-const missingEveryEntry: Record<ForegroundTaskStatus, StatusPresentation> = {};
-void missingEveryEntry;
+// A one-entry mutation of the production mapping must fail the configured check.
+const { cancelled: _cancelled, ...missingCancelled } = STATUS_PRESENTATION;
+// @ts-expect-error Removing cancelled cannot satisfy the total Record.
+const incomplete: Record<ForegroundTaskStatus, StatusPresentation> = missingCancelled;
+void incomplete;

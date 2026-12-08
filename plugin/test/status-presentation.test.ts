@@ -1,18 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { ForegroundTaskStatus } from "../shared/foreground-tasks.ts";
 import {
-  statusPresentation,
-  statusPresentationStatuses,
-  type StatusPresentation,
-} from "../client/status-presentation.ts";
-
-// @ts-expect-error Every shared status must have a presentation entry.
-const incomplete: Record<ForegroundTaskStatus, StatusPresentation> = {};
-void incomplete;
+  foregroundTaskPresentationExtensions,
+  foregroundTaskStatuses,
+} from "../shared/foreground-task-statuses.ts";
+import { statusPresentation } from "../client/status-presentation.ts";
 
 test("status presentation maps every shared status and makes failures dangerous", () => {
-  for (const status of statusPresentationStatuses) {
+  for (const status of [...foregroundTaskStatuses, ...foregroundTaskPresentationExtensions]) {
     const presentation = statusPresentation(status);
     assert.ok(presentation.label, `missing label for ${status}`);
     assert.ok(presentation.tone, `missing tone for ${status}`);
