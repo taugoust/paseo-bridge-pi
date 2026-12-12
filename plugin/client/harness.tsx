@@ -423,13 +423,19 @@ function registerHarness(client: PluginClientContext) {
             open(
               target: { panelId: string },
               options: { placement: { type: "explorer" } },
-            ): unknown;
+            ): { tabId: string };
+            move(tabId: string, placement: { type: "explorer" }): unknown;
+            focus(tabId: string): void;
+            explorer: { show(): void };
           };
           openPanel?: (id: string, options: { location: "explorer" }) => void;
         };
         const layout = commandContext.workspaceLayout;
         if (layout?.open) {
           const state = layout.get();
+          const existingWorkTab = state.tabs.find(
+            (tab) => tab.panelId === "paseo-permission-gate/work",
+          );
           const focusedTab = state.tabs.find((tab) => tab.id === state.focusedTabId);
           const agentId =
             focusedTab?.panelId === "paseo/agent" && typeof focusedTab.params.agentId === "string"
@@ -440,7 +446,15 @@ function registerHarness(client: PluginClientContext) {
             work.open(layout.workspaceId, agentId);
             work.select(layout.workspaceId, agentId);
           }
-          layout.open({ panelId: "work" }, { placement: { type: "explorer" } });
+          let workTabId: string;
+          if (existingWorkTab) {
+            layout.move(existingWorkTab.id, { type: "explorer" });
+            workTabId = existingWorkTab.id;
+          } else {
+            workTabId = layout.open({ panelId: "work" }, { placement: { type: "explorer" } }).tabId;
+          }
+          layout.explorer.show();
+          layout.focus(workTabId);
         } else {
           commandContext.openPanel?.("work", { location: "explorer" });
         }

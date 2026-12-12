@@ -501,22 +501,66 @@ test("compiled Work uses one workspace tab, source-scoped persistent UI, and UI-
     foregroundJobs = [{ taskId: "foreground-running", status: "running" }];
     assert.ok(!first.pills.some((pill) => pill.id === "work"), "Work has no composer pill");
     assert.equal(queries.length, 0, "the hidden explorer panel does not poll work");
+    const oldWorkParams = { workspaceId: "w", selectedSource: "saved-source" };
+    const oldWorkState = { views: { saved: { section: "goals", scroll: { goals: 47 } } } };
+    const oldMainWorkTab = {
+      id: "old-main-work-tab",
+      panelId: "paseo-permission-gate/work",
+      params: oldWorkParams,
+      paneId: "main",
+      state: oldWorkState,
+    };
+    first.layout = { focusedTabId: null, tabs: [oldMainWorkTab] };
     let tree = render();
     assert.equal(workLabel(tree), "Work for Conversation A");
-    focus(first, "b");
-    const layoutOpens = [];
+    assert.equal(oldMainWorkTab.paneId, "main", "mounting the panel does not relocate an old tab");
+    const focusedAgentTab = {
+      id: "agent_b",
+      panelId: "paseo/agent",
+      params: { agentId: "b" },
+      paneId: "main",
+    };
+    first.layout = { focusedTabId: focusedAgentTab.id, tabs: [oldMainWorkTab, focusedAgentTab] };
+    const layoutOpens = [],
+      layoutMoves = [],
+      focusedTabs = [];
+    let explorerShown = 0;
     first.commands
       .find((command) => command.id === "open-work")
       .onSelect({
         workspaceLayout: {
           workspaceId: "w",
           get: () => first.layout,
-          open: (...args) => layoutOpens.push(args),
+          open: (...args) => {
+            layoutOpens.push(args);
+            throw Error("Open Work must move an existing tab, not create another");
+          },
+          move: (tabId, placement) => {
+            layoutMoves.push([tabId, placement]);
+            oldMainWorkTab.paneId = "explorer";
+          },
+          explorer: { show: () => explorerShown++ },
+          focus: (tabId) => focusedTabs.push(tabId),
         },
       });
     tree = render();
     assert.equal(workLabel(tree), "Work for Conversation B", "Work follows the focused Pi tab");
-    assert.deepEqual(layoutOpens, [[{ panelId: "work" }, { placement: { type: "explorer" } }]]);
+    assert.deepEqual(layoutOpens, []);
+    assert.deepEqual(layoutMoves, [["old-main-work-tab", { type: "explorer" }]]);
+    assert.equal(explorerShown, 1, "Open Work reveals a hidden Explorer");
+    assert.deepEqual(focusedTabs, ["old-main-work-tab"]);
+    assert.equal(
+      first.layout.tabs.filter((tab) => tab.panelId === "paseo-permission-gate/work").length,
+      1,
+    );
+    assert.equal(oldMainWorkTab.id, "old-main-work-tab");
+    assert.equal(oldMainWorkTab.paneId, "explorer", "Open Work moves the existing tab");
+    assert.strictEqual(
+      oldMainWorkTab.params,
+      oldWorkParams,
+      "the existing tab params are preserved",
+    );
+    assert.strictEqual(oldMainWorkTab.state, oldWorkState, "the existing tab state is preserved");
     assert.ok(
       !nodes(tree).some((node) => node.props?.accessibilityLabel?.startsWith("Work source ")),
     );
