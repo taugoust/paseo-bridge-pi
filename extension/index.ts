@@ -35,6 +35,11 @@ import {
 } from "./import-placement.js";
 import { completeWithSessionModel } from "./session-model-request.ts";
 import { jobTerminalId } from "./job-terminal.ts";
+import {
+  capturePiBackgroundWorkServices,
+  collectPiBackgroundWork,
+  createPiBackgroundWorkPublisher,
+} from "./background-work.ts";
 import { sameReadOnlySession, assertReadOnlyConversationResponse } from "./read-only-session.ts";
 import {
   buildSessionContext,
@@ -422,6 +427,7 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
     const file = currentSessionFile ?? latestCtx?.sessionManager.getSessionFile();
     if (!file || !latestCtx) return;
     reapedRuntime ??= { workerEpoch: event.workerEpoch, reapSealedAt: new Date().toISOString() };
+    backgroundWorkPublisher.stop();
     preflightAbortController.abort();
     // Trusted lifecycle notification only: never inject a user/model message.
     writeRuntimeRecord(file, latestCtx.cwd);
@@ -436,6 +442,8 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
   let importRetryAt = 0;
   let currentAgentId: string | null = null;
   let lastSecurityModeStatus: string | undefined;
+  let lastBackgroundWorkAvailability: string | undefined;
+  let backgroundWorkLifecycle = 0;
   // Values Paseo just applied through the bridge; used to break the echo
   // loop when pushing TUI-side changes back to the daemon.
   let remoteAppliedModel: string | null = null;
@@ -1487,6 +1495,67 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
     return service;
   }
 
+  const backgroundWorkSnapshotGuards = new WeakMap<object, () => boolean>();
+
+  async function readBackgroundWorkSnapshot() {
+    if (lifecycleClosed || reapedRuntime) return undefined;
+    const activeTransport = transport;
+    const ctx = latestCtx;
+    const agentId = currentAgentId;
+    if (
+      !activeTransport?.connected ||
+      !ctx ||
+      !agentId ||
+      currentSessionFile !== activeTransport.sessionFile
+    )
+      return undefined;
+    const sessionId = ctx.sessionManager.getSessionId();
+    const runtimeEpoch = activeTransport.operatorEpoch;
+    if (typeof sessionId !== "string" || !sessionId) return undefined;
+    const lifecycle = backgroundWorkLifecycle;
+    const services = capturePiBackgroundWorkServices({
+      sessionId,
+      readHarnessRegistry: () => (globalThis as Record<string, any>).__paeHarnessReadOnlyV1,
+      readForegroundService: () => (globalThis as Record<string, any>).__paeForegroundTasksV1,
+      isBaseCurrent: () =>
+        backgroundWorkLifecycle === lifecycle &&
+        !lifecycleClosed &&
+        !reapedRuntime &&
+        transport === activeTransport &&
+        activeTransport.connected &&
+        currentSessionFile === activeTransport.sessionFile &&
+        currentAgentId === agentId &&
+        activeTransport.operatorEpoch === runtimeEpoch &&
+        latestCtx?.sessionManager.getSessionId() === sessionId,
+    });
+    const snapshot = await collectPiBackgroundWork({
+      sessionId,
+      runtimeEpoch,
+      jobs: services.jobs,
+      foreground: services.foreground,
+      isCurrent: services.isCurrent,
+    });
+    if (!snapshot || !services.isCurrent()) return undefined;
+    backgroundWorkSnapshotGuards.set(snapshot, services.isCurrent);
+    const availability = `${snapshot.jobsAvailable}:${snapshot.foregroundAvailable}`;
+    if (lastBackgroundWorkAvailability !== availability) {
+      lastBackgroundWorkAvailability = availability;
+      if (!snapshot.jobsAvailable || !snapshot.foregroundAvailable)
+        debugLog(
+          "Paseo background-work inventory partially unavailable; publishing available sources",
+        );
+    }
+    return snapshot;
+  }
+
+  const backgroundWorkPublisher = createPiBackgroundWorkPublisher({
+    load: readBackgroundWorkSnapshot,
+    isCurrent: (snapshot) => backgroundWorkSnapshotGuards.get(snapshot)?.() === true,
+    send: (request) => send(request),
+    requestId: () => crypto.randomUUID(),
+    onError: (error) => debugLog(`Paseo background-work snapshot failed: ${String(error)}`),
+  });
+
   function activeForegroundTasksDescriptor() {
     const activeTransport = transport,
       ctx = latestCtx,
@@ -2197,6 +2266,8 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
         };
       },
       attached() {
+        backgroundWorkLifecycle++;
+        lastBackgroundWorkAvailability = undefined;
         publishPermissionGateOperatorDescriptor();
         publishHarnessReadOnlyDescriptor();
         publishForegroundTasksDescriptor();
@@ -2205,8 +2276,12 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
         debugLog("client connected");
         notifyTui("Paseo attached to this session");
         emitEntryCapture(latestCtx, "session_start");
+        void backgroundWorkPublisher.start();
       },
       detached() {
+        backgroundWorkLifecycle++;
+        lastBackgroundWorkAvailability = undefined;
+        backgroundWorkPublisher.stop();
         revokePermissionGateOperatorDescriptor();
         revokeHarnessReadOnlyDescriptor();
         revokeForegroundTasksDescriptor();
@@ -2230,6 +2305,9 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
   }
 
   function stopServer(): void {
+    backgroundWorkLifecycle++;
+    lastBackgroundWorkAvailability = undefined;
+    backgroundWorkPublisher.stop();
     revokePermissionGateOperatorDescriptor();
     revokeHarnessReadOnlyDescriptor();
     revokeForegroundTasksDescriptor();
@@ -2713,6 +2791,9 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
 
   pi.on("session_start", async (event, ctx) => {
     sessionEpoch += 1;
+    backgroundWorkLifecycle++;
+    backgroundWorkPublisher.stop();
+    lastBackgroundWorkAvailability = undefined;
     readOnlySessionLifecycle = {};
     preflightAbortController.abort();
     preflightAbortController = new AbortController();
@@ -2742,6 +2823,7 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
         if (currentAgentId) {
           importAttempted.add(currentSessionFile);
           if (!remoteUiConnected()) providerReconnect.trigger();
+          else void backgroundWorkPublisher.start();
         } else registerWithPaseo(currentSessionFile, ctx.cwd);
       } else {
         if (!isAutoEnabled()) return;
@@ -2778,6 +2860,7 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
 
   pi.on("session_shutdown", async (event) => {
     sessionEpoch += 1;
+    backgroundWorkLifecycle++;
     readOnlySessionLifecycle = {};
     // Reload retains the controller socket: settle old command RPCs before its
     // owner is suspended, rather than hanging them or replying into a new binding.
@@ -2789,6 +2872,8 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
       );
     }
     lifecycleClosed = true;
+    backgroundWorkPublisher.stop();
+    lastBackgroundWorkAvailability = undefined;
     importWaitAbortController.abort();
     stopCanonicalNameSync();
     preflightAbortController.abort();

@@ -7,7 +7,7 @@ import { pathToFileURL, fileURLToPath } from "node:url";
 const require = createRequire(import.meta.url),
   root = fileURLToPath(new URL("../", import.meta.url));
 test(
-  "shipped contribution omits retired Activity and delegates Accounts while keeping Work as the workspace destination",
+  "shipped contribution omits retired Activity and delegates Accounts while placing Work in the explorer",
   { skip: !process.env.PASEO_PLUGIN_COMPILER },
   async () => {
     const { compilePlugin } = await import(
@@ -82,13 +82,11 @@ test(
         !calls.some((c) => /observability|account_controls/.test(c.name)),
         "retired Activity and delegated Accounts do not query in the background",
       );
-      const work = pills.find((p) => p.id === "work");
-      assert.equal(work.button.behavior.kind, "action");
-      work.button.behavior.onPress();
-      assert.deepEqual(opened, [
-        { id: "work", target: { workspaceId: "w", location: "workspace" } },
-      ]);
-      assert.equal(panels.find((p) => p.id === "work").context, "workspace");
+      assert.ok(!pills.some((p) => p.id === "work"));
+      const work = panels.find((p) => p.id === "work");
+      assert.equal(work.context, "workspace");
+      assert.deepEqual(work.locations, ["explorer"]);
+      assert.deepEqual(opened, [], "Work has no composer-pill open route");
     } finally {
       stop();
     }

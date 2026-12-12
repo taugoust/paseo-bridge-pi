@@ -66,7 +66,7 @@ pkgs.runCommand "paseo-bridge-pi-pure-helpers"
     export BRIDGE_CHECK_PACKAGE=${package}
     export BRIDGE_CHECK_RPC=${bridge.rpcPackage}/bin/pi-paseo
     node --experimental-strip-types --test --test-timeout=30000 \
-      test/bridge-settings.test.ts test/abort-dispatch.test.ts \
+      test/bridge-settings.test.ts test/abort-dispatch.test.ts test/background-work.test.ts \
       test/canonical-name-sync.test.ts test/paseo-ws.test.ts test/harness-parent.test.ts \
       test/idle-preflight.test.ts test/packaging-check.test.mjs \
       test/compaction-command.test.ts test/remote-user-content.test.ts \
@@ -77,6 +77,7 @@ pkgs.runCommand "paseo-bridge-pi-pure-helpers"
       test/session-file-ready.test.ts test/subagent-task-projection.test.ts \
       test/subagent-native-projection.test.ts \
       plugin/test/jobs-pages.test.ts plugin/test/agent-directory.test.ts \
+      plugin/test/work-tab.test.ts \
       plugin/test/native-code-model.test.ts plugin/test/native-tool-details.test.ts plugin/test/native-truncated-result.test.ts \
       plugin/test/private-account-json.test.ts plugin/test/goal-title.test.ts \
       plugin/test/worktree-checkout-stats.test.ts plugin/test/worktree-diff-stats.test.ts \
