@@ -233,6 +233,7 @@ export const PASEO_PRESENTATION_TOOL_NAMES = [
   "create_workspace",
   "list_hosts",
   "list_workspaces",
+  "inspect_workspace",
   "rename_workspace",
   "update_workspace",
   "archive_workspace",
