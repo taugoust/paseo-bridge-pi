@@ -31,6 +31,7 @@ test(
     const observers = [],
       pills = [],
       panels = new Map(),
+      commandItems = [],
       calls = [],
       queries = [],
       opened = [];
@@ -156,7 +157,10 @@ test(
           stoppedPanels++;
         };
       },
-      addCommandCenterItem: () => () => {},
+      addCommandCenterItem: (item) => {
+        commandItems.push(item);
+        return () => {};
+      },
       addHeaderButton: (button) => ({ ...button, update() {}, remove() {} }),
       addComposerPill: (pill) => {
         const registration = {
@@ -209,7 +213,6 @@ test(
         ],
       };
       observers.forEach(({ value }) => value.snapshot(snapshot));
-      const registeredPills = pills.length;
       assert.deepEqual([...panels.keys()].sort(), [
         "harness-jobs",
         "harness-subagents",
@@ -218,7 +221,34 @@ test(
         "pi-worktrees",
         "work",
       ]);
-      assert.equal(pills.find((pill) => pill.id === "work").button.behavior.kind, "action");
+      assert.ok(!pills.some((pill) => pill.id === "work"), "Work has no composer pill");
+      assert.deepEqual(panels.get("work").locations, ["explorer"]);
+      const workCommand = commandItems.find((item) => item.id === "open-work");
+      assert.equal(workCommand.context, "workspace");
+      const layoutOpens = [],
+        focusedTabs = [];
+      let explorerShown = 0;
+      workCommand.onSelect({
+        workspaceLayout: {
+          workspaceId: "workspace",
+          get: () => ({ focusedTabId: null, tabs: [] }),
+          open: (...args) => {
+            layoutOpens.push(args);
+            return { tabId: "new-work-tab" };
+          },
+          move() {
+            throw Error("No Work tab should be moved on first open");
+          },
+          focus: (tabId) => focusedTabs.push(tabId),
+          explorer: { show: () => explorerShown++ },
+        },
+      });
+      assert.deepEqual(layoutOpens, [[{ panelId: "work" }, { placement: { type: "explorer" } }]]);
+      assert.equal(explorerShown, 1);
+      assert.deepEqual(focusedTabs, ["new-work-tab"]);
+      const legacyOpens = [];
+      workCommand.onSelect({ openPanel: (...args) => legacyOpens.push(args) });
+      assert.deepEqual(legacyOpens, [["work", { location: "explorer" }]]);
       assert.ok(
         !pills.some((pill) =>
           ["harness-jobs", "harness-subagents", "foreground-tasks"].includes(pill.id),
@@ -230,7 +260,7 @@ test(
           payload: { kind: "upsert", agent: snapshot.entries[0].agent },
         }),
       );
-      assert.equal(pills.length, registeredPills, "stream updates must not rebuild views");
+      assert.ok(!pills.some((pill) => pill.id === "work"), "stream updates do not add Work");
 
       statusResult = { isPending: true };
       assert.match(text(render("harness-jobs")), /Connecting/);

@@ -15,23 +15,33 @@ import {
   useSettings,
   useTabState,
   type PluginAgentPanelProps,
-  type PluginButtonIconProps,
   type PluginClientContext,
   type PluginWorkspacePanelProps,
-  type PluginButtonRegistration,
 } from "@getpaseo/plugin/client";
 import * as pluginClient from "@getpaseo/plugin/client";
 import { z } from "zod";
 
 type TerminalRef = { readonly id: string; readonly hostId: string };
 type PaseoTerminals = { terminals: { ref(ref: TerminalRef): { focus?: () => void } } };
+type WorkspaceLayoutState = {
+  focusedTabId: string | null;
+  tabs: readonly {
+    id: string;
+    panelId: string;
+    params: Readonly<Record<string, string | number | undefined>>;
+  }[];
+};
 // Older apps export neither hook. The export set is fixed per installation, so which hooks
 // run never changes between renders.
-const client = pluginClient as {
+const pluginClientApi = pluginClient as {
   usePaseo?: () => PaseoTerminals;
   useTerminals?: (query: { hosts: string[] }) => readonly TerminalRef[];
+  useWorkspaceLayout?: <Selection>(
+    workspaceId: string,
+    selector: (state: WorkspaceLayoutState) => Selection,
+  ) => Selection;
 };
-const canOpenTerminals = !!client.usePaseo && !!client.useTerminals;
+const canOpenTerminals = !!pluginClientApi.usePaseo && !!pluginClientApi.useTerminals;
 
 /** Opens a running job's terminal tab. Paseo only focuses terminals by the reference it hands
  * out itself, so the button finds the job's tab in Paseo's own terminal list. */
@@ -46,10 +56,10 @@ function JobOpenButton({
   colors: PluginWorkspacePanelProps["theme"]["colors"];
   onError(message: string | undefined): void;
 }) {
-  const paseo = client.usePaseo!();
+  const paseo = pluginClientApi.usePaseo!();
   let ref: TerminalRef | undefined;
   try {
-    ref = client.useTerminals!({ hosts: [hostId] }).find((item) => item.id === terminalId);
+    ref = pluginClientApi.useTerminals!({ hosts: [hostId] }).find((item) => item.id === terminalId);
   } catch {
     // Paseo couldn't list this host's terminals. Show no button rather than break the list.
     ref = undefined;
@@ -104,7 +114,7 @@ import {
   type AgentConversationTarget,
 } from "./agent-conversation";
 
-import { createWorkTabState } from "./work-tab";
+import { createWorkTabState, mostRecentWorkSource, orderWorkSources } from "./work-tab";
 import { workSourceSettings } from "../shared/work-source";
 import { nativeChildTitle, type ChildTitleRow } from "../shared/existing-child-identity";
 type ChildTitleResolver = (row: ChildTitleRow) => string;
@@ -151,6 +161,7 @@ type Agent = {
   provider?: string;
   archivedAt?: string | null;
   title?: string | null;
+  lastActivityAt?: string;
 };
 
 /** Registration is local. Queries run only for a mounted button or open view. */
@@ -164,7 +175,7 @@ function registerHarness(client: PluginClientContext) {
     {
       workspaceId: string;
       title?: string | null;
-      buttons: PluginButtonRegistration[];
+      lastActivityAt?: string;
     }
   >();
   // Titles and controls share the same background-inclusive inventory.
@@ -191,8 +202,35 @@ function registerHarness(client: PluginClientContext) {
       refresh((value) => value + 1);
       return unsubscribe;
     }, []);
-    const agentId = work.selected(props.workspaceId);
     const workspaceId = props.workspaceId;
+    const focusedAgentId = pluginClientApi.useWorkspaceLayout?.(workspaceId, (state) => {
+      const focusedTab = state.tabs.find((tab) => tab.id === state.focusedTabId);
+      return focusedTab?.panelId === "paseo/agent" && typeof focusedTab.params.agentId === "string"
+        ? focusedTab.params.agentId
+        : null;
+    });
+    const choices = orderWorkSources(
+      [...entries.entries()]
+        .filter(([, entry]) => entry.workspaceId === workspaceId)
+        .map(([id, entry]) => ({ id, entry, lastActivityAt: entry.lastActivityAt })),
+    ).map(({ id, entry }) => [id, entry] as const);
+    const selectedAgentId = work.selected(workspaceId);
+    const focusedEntry = focusedAgentId ? entries.get(focusedAgentId) : undefined;
+    const followsFocusedAgent = focusedEntry?.workspaceId === workspaceId;
+    const selectedEntry = selectedAgentId ? entries.get(selectedAgentId) : undefined;
+    const mostRecentAgentId = mostRecentWorkSource(
+      choices.map(([id, entry]) => ({ id, lastActivityAt: entry.lastActivityAt })),
+    )?.id;
+    const preferredAgentId =
+      focusedEntry?.workspaceId === workspaceId
+        ? focusedAgentId
+        : work.explicit(workspaceId) && selectedEntry?.workspaceId === workspaceId
+          ? selectedAgentId
+          : (mostRecentAgentId ??
+            (selectedEntry?.workspaceId === workspaceId ? selectedAgentId : choices[0]?.[0]));
+    const agentId = preferredAgentId;
+    const currentSource = useRef(agentId);
+    currentSource.current = agentId;
     useEffect(() => {
       if (settings.status !== "ready" || !hydrated || stopped) return;
       if (!work.claimed(workspaceId)) {
@@ -289,41 +327,77 @@ function registerHarness(client: PluginClientContext) {
             });
         });
     });
+    useEffect(() => {
+      if (agentId && work.selected(workspaceId) !== agentId)
+        work.select(workspaceId, agentId, true);
+    }, [agentId, workspaceId]);
+    const sourcePicker = !followsFocusedAgent ? (
+      <View style={{ maxHeight: 180, paddingHorizontal: 12, paddingTop: 8 }}>
+        <Metadata colors={props.theme.colors}>Choose a Pi conversation</Metadata>
+        {choices.length ? (
+          <ScrollView style={{ maxHeight: 144 }}>
+            {choices.map(([id, entry]) => (
+              <NativeRow
+                key={id}
+                colors={props.theme.colors}
+                title={entry.title || "Untitled conversation"}
+                detail={id === agentId ? "Selected" : undefined}
+                selected={id === agentId}
+                onPress={() => work.select(workspaceId, id)}
+                accessibilityLabel={`Work source ${entry.title || "Untitled conversation"}`}
+                style={{ paddingVertical: 6 }}
+              />
+            ))}
+          </ScrollView>
+        ) : (
+          <Metadata colors={props.theme.colors}>
+            No Pi conversations are available in this workspace.
+          </Metadata>
+        )}
+      </View>
+    ) : null;
     if (!agentId) {
       return (
-        <View style={{ flex: 1, padding: 16 }}>
-          <Metadata colors={props.theme.colors}>
-            Select Work from a conversation to view its work.
-          </Metadata>
+        <View style={{ flex: 1 }}>
+          {sourcePicker}
+          <View style={{ flex: 1, padding: 16 }}>
+            <Metadata colors={props.theme.colors}>
+              Work will appear when a Pi conversation is available.
+            </Metadata>
+          </View>
         </View>
       );
     }
     const entry = entries.get(agentId);
     const current = () =>
       !stopped &&
-      work.selected(workspaceId) === agentId &&
+      currentSource.current === agentId &&
       entries.get(agentId) === entry &&
       entry?.workspaceId === workspaceId;
     return (
-      <WorkOverview
-        {...props}
-        key={JSON.stringify([props.host.id, workspaceId, agentId])}
-        context="agent"
-        agentId={agentId}
-        tab={props.tab}
-        opened={work.opened(workspaceId, agentId)}
-        sourceVersion={work.version(workspaceId, agentId)}
-        sourceTitle={entry?.title || "Conversation work"}
-        resolveChildTitle={(row) => nativeChildTitle(row, (id) => nativeTitles.get(id))}
-        openConversation={async (target) => {
-          if (!current() || target.hostId !== props.host.id)
-            throw new Error("The source conversation is no longer selected.");
-          await conversations.open(target, current);
-        }}
-        openWorkspace={(id) => {
-          if (current()) conversations.openWorkspace({ workspaceId: id, serverId: props.host.id });
-        }}
-      />
+      <View style={{ flex: 1 }}>
+        {sourcePicker}
+        <WorkOverview
+          {...props}
+          key={JSON.stringify([props.host.id, workspaceId, agentId])}
+          context="agent"
+          agentId={agentId}
+          tab={props.tab}
+          opened={work.opened(workspaceId, agentId)}
+          sourceVersion={work.version(workspaceId, agentId)}
+          sourceTitle={entry?.title || "Conversation work"}
+          resolveChildTitle={(row) => nativeChildTitle(row, (id) => nativeTitles.get(id))}
+          openConversation={async (target) => {
+            if (!current() || target.hostId !== props.host.id)
+              throw new Error("The source conversation is no longer selected.");
+            await conversations.open(target, current);
+          }}
+          openWorkspace={(id) => {
+            if (current())
+              conversations.openWorkspace({ workspaceId: id, serverId: props.host.id });
+          }}
+        />
+      </View>
     );
   }
   const panels = [
@@ -332,8 +406,59 @@ function registerHarness(client: PluginClientContext) {
       title: "Work",
       icon: "Briefcase",
       context: "workspace",
-      locations: ["workspace"],
+      locations: ["explorer"],
       Component: WorkPanel,
+    }),
+    client.addCommandCenterItem({
+      id: "open-work",
+      title: "Open Work",
+      icon: "Briefcase",
+      keywords: ["work", "jobs", "agents", "worktrees", "goals"],
+      context: "workspace",
+      onSelect(context) {
+        const commandContext = context as typeof context & {
+          workspaceLayout?: {
+            workspaceId: string;
+            get(): WorkspaceLayoutState;
+            open(
+              target: { panelId: string },
+              options: { placement: { type: "explorer" } },
+            ): { tabId: string };
+            move(tabId: string, placement: { type: "explorer" }): unknown;
+            focus(tabId: string): void;
+            explorer: { show(): void };
+          };
+          openPanel?: (id: string, options: { location: "explorer" }) => void;
+        };
+        const layout = commandContext.workspaceLayout;
+        if (layout?.open) {
+          const state = layout.get();
+          const existingWorkTab = state.tabs.find(
+            (tab) => tab.panelId === "paseo-permission-gate/work",
+          );
+          const focusedTab = state.tabs.find((tab) => tab.id === state.focusedTabId);
+          const agentId =
+            focusedTab?.panelId === "paseo/agent" && typeof focusedTab.params.agentId === "string"
+              ? focusedTab.params.agentId
+              : undefined;
+          const entry = agentId ? entries.get(agentId) : undefined;
+          if (agentId && entry?.workspaceId === layout.workspaceId) {
+            work.open(layout.workspaceId, agentId);
+            work.select(layout.workspaceId, agentId);
+          }
+          let workTabId: string;
+          if (existingWorkTab) {
+            layout.move(existingWorkTab.id, { type: "explorer" });
+            workTabId = existingWorkTab.id;
+          } else {
+            workTabId = layout.open({ panelId: "work" }, { placement: { type: "explorer" } }).tabId;
+          }
+          layout.explorer.show();
+          layout.focus(workTabId);
+        } else {
+          commandContext.openPanel?.("work", { location: "explorer" });
+        }
+      },
     }),
     client.addWorkspacePanel({
       id: "harness-jobs",
@@ -370,7 +495,6 @@ function registerHarness(client: PluginClientContext) {
   ];
   const remove = (id: string) => {
     const entry = entries.get(id);
-    entry?.buttons.forEach((button) => button.remove());
     entries.delete(id);
     if (entry) {
       work.remove(entry.workspaceId, id);
@@ -390,44 +514,20 @@ function registerHarness(client: PluginClientContext) {
     }
     const existing = entries.get(agent.id);
     if (existing?.workspaceId === agent.workspaceId) {
-      if (existing.title !== agent.title) {
+      if (existing.title !== agent.title || existing.lastActivityAt !== agent.lastActivityAt) {
         existing.title = agent.title;
+        existing.lastActivityAt = agent.lastActivityAt;
         work.refresh();
       }
       return;
     }
     remove(agent.id);
     const workspaceId = agent.workspaceId;
-    const entry = {
+    entries.set(agent.id, {
       workspaceId,
       title: agent.title,
-      buttons: [] as PluginButtonRegistration[],
-    };
-    const report = (label: string) => {
-      if (!stopped && entries.get(agent.id) === entry) entry.buttons[0]?.update({ label });
-    };
-    entry.buttons.push(
-      client.addComposerPill({
-        id: "work",
-        workspaceId,
-        agentId: agent.id,
-        button: {
-          title: "Work",
-          label: "Work",
-          icon: (props) => <WorkIndicator {...props} report={report} />,
-          behavior: {
-            kind: "action",
-            onPress: () => {
-              if (stopped || entries.get(agent.id) !== entry) return;
-              work.open(workspaceId, agent.id);
-              work.select(workspaceId, agent.id);
-              client.openPanel("work", { workspaceId, location: "workspace" });
-            },
-          },
-        },
-      }),
-    );
-    entries.set(agent.id, entry);
+      lastActivityAt: agent.lastActivityAt,
+    });
     work.refresh();
   };
   const updateNativeTitle = (agent: Agent) => {
@@ -576,40 +676,6 @@ function useWorkSummary(
     ),
   };
 }
-function WorkIndicator(
-  props: PluginButtonIconProps & {
-    report(label: string): void;
-  },
-) {
-  if (props.context !== "agent") return null;
-  return <MountedWorkIndicator {...props} />;
-}
-function MountedWorkIndicator(
-  props: Extract<PluginButtonIconProps, { context: "agent" }> & {
-    report(label: string): void;
-  },
-) {
-  const summary = useWorkSummary(props, { includeAgents: false });
-  const runningJobs = summary.jobs.runningCount + summary.foreground.runningCount;
-  const jobs = runningJobs || summary.jobs.active + summary.foreground.active;
-  // Retain waiting tasks in Work without advertising idle-only work as spinning.
-  const count =
-    runningJobs || Math.max(0, jobs - summary.jobs.waitingCount - summary.foreground.waitingCount);
-  const attention = summary.jobs.attention || summary.foreground.attention;
-  const label = jobs ? `${jobs} ${jobs === 1 ? "job" : "jobs"}` : "Work";
-  useEffect(() => {
-    props.report(label);
-  }, [label, props.report]);
-  return count ? (
-    <WorkStatusRing
-      attention={attention}
-      foreground={props.theme.colors.foreground}
-      platform={props.layout.platform}
-    />
-  ) : (
-    <Icon name="Briefcase" size={props.size} color={props.color} />
-  );
-}
 const workViewStateSchema = z.object({
   section: z.enum(["jobs", "agents", "worktrees", "goals"]).optional(),
   completed: z.boolean(),
@@ -680,7 +746,7 @@ function WorkOverview(
         : "goals");
   const colors = props.theme.colors;
   const completed = state.completed;
-  // Opening Work from the pill shows what is running, not the last section viewed.
+  // Opening Work shows live work, not the last section viewed.
   // Wait until the counts have loaded, then act once per press.
   const liveSection =
     summary.agents.runningCount + summary.agents.waitingCount > 0

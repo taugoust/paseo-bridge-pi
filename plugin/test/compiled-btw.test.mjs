@@ -256,6 +256,7 @@ test(
           },
         },
         addScreen: () => () => {},
+        addCommandCenterItem: () => () => {},
         openScreen() {},
         addWorkspacePanel: (p) => {
           panels.set(p.id, p);

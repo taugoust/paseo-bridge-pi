@@ -17,20 +17,35 @@ const { compilePlugin } = await import(pathToFileURL(resolve(compilerPath)));
 const { clientBundle } = await compilePlugin({
   client: fileURLToPath(new URL("../client/presentation.tsx", import.meta.url)),
 });
-const jsx = (type, props) => ({ type, props: props ?? {} });
+const jsx = (type, props, key) => ({ type, props: props ?? {}, key });
 let slots = [],
-  cursor = 0;
+  cursor = 0,
+  activeComponentPath;
+const componentSlots = new Map();
+const resetHooks = () => {
+  slots = [];
+  componentSlots.clear();
+};
 const clipboard = [];
 const load = (name) => {
   if (name === "react")
     return {
       useState(initial) {
+        const state =
+          activeComponentPath === undefined
+            ? slots
+            : (componentSlots.get(activeComponentPath) ??
+              (() => {
+                const next = [];
+                componentSlots.set(activeComponentPath, next);
+                return next;
+              })());
         const i = cursor++;
-        if (!(i in slots)) slots[i] = typeof initial === "function" ? initial() : initial;
+        if (!(i in state)) state[i] = typeof initial === "function" ? initial() : initial;
         return [
-          slots[i],
+          state[i],
           (value) => {
-            slots[i] = value;
+            state[i] = typeof value === "function" ? value(state[i]) : value;
           },
         ];
       },
@@ -49,19 +64,28 @@ const load = (name) => {
 };
 const components = (0, eval)(clientBundle)(load);
 const render = (Component, props, reset = true) => {
-  if (reset) slots = [];
+  if (reset) resetHooks();
   cursor = 0;
   return Component(props);
 };
 const style = (value) => Object.assign({}, ...[value].flat(Infinity).filter(Boolean));
-const nodes = (value) =>
-  Array.isArray(value)
-    ? value.flatMap(nodes)
-    : !value || typeof value !== "object"
-      ? []
-      : typeof value.type === "function"
-        ? nodes(value.type(value.props))
-        : [value, ...nodes(value.props.children)];
+const nodes = (value, path = "root") => {
+  if (Array.isArray(value))
+    return value.flatMap((child, index) => nodes(child, `${path}/${index}`));
+  if (!value || typeof value !== "object") return [];
+  if (typeof value.type === "function") {
+    const previousPath = activeComponentPath;
+    const previousCursor = cursor;
+    const componentPath = `${path}/${value.type.name}:${value.key ?? value.props?.key ?? ""}`;
+    activeComponentPath = componentPath;
+    cursor = 0;
+    const rendered = nodes(value.type(value.props), componentPath);
+    activeComponentPath = previousPath;
+    cursor = previousCursor;
+    return rendered;
+  }
+  return [value, ...nodes(value.props.children, `${path}/children`)];
+};
 test("compiled unsupported Goals shows read-only legacy state and history with reload guidance", async (t) => {
   const fixture = await mkdtemp(resolve(tmpdir(), "native-goal-row-"));
   t.after(() => rm(fixture, { recursive: true, force: true }));
@@ -90,6 +114,10 @@ test("compiled unsupported Goals shows read-only legacy state and history with r
   };
 
   const calls = [];
+  let queryOptions,
+    queryError = false,
+    statusFailure = false,
+    statusDeferred;
   const localLoad = (name) => {
     if (name === "react") {
       const react = load(name);
@@ -125,6 +153,9 @@ test("compiled unsupported Goals shows read-only legacy state and history with r
         ...translationApi,
         useRpc: (contract) => async (input) => {
           calls.push({ name: contract.name, input });
+          if (contract.name === "workflows_status" && statusDeferred) return statusDeferred;
+          if (contract.name === "workflows_status" && statusFailure)
+            throw new Error("Synthetic workflow status failure");
           return reply;
         },
       };
@@ -139,13 +170,16 @@ test("compiled unsupported Goals shows read-only legacy state and history with r
       return { ScrollView: "ScrollView", TextInput: "TextInput" };
     if (name === "@tanstack/react-query")
       return {
-        useQuery: (options) => ({
-          data: reply,
-          isPending: false,
-          isError: false,
-          isFetching: false,
-          refetch: () => options.queryFn(),
-        }),
+        useQuery: (options) => {
+          queryOptions = options;
+          return {
+            data: reply,
+            isPending: false,
+            isError: queryError,
+            isFetching: false,
+            refetch: () => options.queryFn(),
+          };
+        },
       };
     return load(name);
   };
@@ -155,19 +189,70 @@ test("compiled unsupported Goals shows read-only legacy state and history with r
     workspaceId: "workspace",
     host: { id: "host" },
     theme: { colors: palettes[0] },
+    layout: { platform: "web", compact: false },
   };
-  slots = [];
-  const draw = () => {
+  resetHooks();
+  const draw = (panelProps = props) => {
     cursor = 0;
-    return nodes(WorkflowsPanel(props));
+    return nodes(WorkflowsPanel(panelProps));
   };
-  let all = draw();
-  const connect = all.find(
-    (n) => n.type === "Pressable" && n.props.accessibilityLabel === "Connect current session",
+  const legacySource = { ...props, agentId: "older-agent" };
+  queryError = false;
+  statusFailure = false;
+  reply.available = false;
+  reply.sessionId = null;
+  reply.runtimeEpoch = null;
+  reply.snapshot = null;
+  draw(legacySource);
+  await queryOptions.queryFn();
+  const unsupported = draw(legacySource);
+  assert.ok(
+    unsupported.some((n) => n.type === "Text" && n.props.children === "This chat runs an older Pi"),
+    "an unavailable source with no prior Goals data gets the older-runtime notice",
   );
-  assert.ok(connect);
-  connect.props.onPress();
+  assert.equal(
+    unsupported.some((n) => n.type === "Text" && n.props.children === "Ship safely"),
+    false,
+  );
+  reply.available = true;
+  reply.sessionId = "fixture-session";
+  reply.runtimeEpoch = "fixture-epoch";
+  reply.snapshot = {
+    serviceEpoch: "fixture-service",
+    goal: null,
+    idle: true,
+    busy: false,
+    capabilities: { createPausedGoal: true },
+    completedGoals: [],
+    limits: {},
+    worktrees: [],
+  };
+  resetHooks();
+  queryError = true;
+  statusFailure = true;
+  let all = draw();
+  assert.ok(
+    all.some(
+      (n) =>
+        n.type === "Text" &&
+        n.props.children === "Workflow connection unavailable. Retrying automatically.",
+    ),
+  );
+  assert.equal(
+    all.some((n) => n.type === "Text" && n.props.children === "Ship safely"),
+    false,
+  );
+  queryError = false;
+  statusFailure = false;
+  await queryOptions.queryFn();
   all = draw();
+  assert.equal(
+    all.find(
+      (n) => n.type === "Pressable" && n.props.accessibilityLabel === "Connect current session",
+    ),
+    undefined,
+    "an initial successful identity binds the current snapshot without an unnecessary confirmation",
+  );
   const findButton = (items, label) =>
     items.find((n) => n.type === "Pressable" && n.props.accessibilityLabel === label);
   const completedHeading = (items) =>
@@ -278,19 +363,63 @@ test("compiled unsupported Goals shows read-only legacy state and history with r
     false,
     "read-only legacy display never sends mutations",
   );
+  const savedGoals = Array.from({ length: 75 }, (_, index) => ({
+    id: `00000000-0000-4000-8000-${(index + 1).toString(16).padStart(12, "0")}`,
+    revision: 1,
+    text: `Saved goal ${index}`,
+    status: index === 0 ? "active" : index === 1 ? "paused" : index % 2 ? "cleared" : "complete",
+    tasks: [],
+    child: null,
+    tokenBudget: null,
+    tokensUsed: 0,
+    automaticTurns: 0,
+    noProgressTurns: 0,
+    summary: null,
+    waiting: null,
+  }));
+  reply.snapshot.capabilities = { ...reply.snapshot.capabilities, delegatedGoals: true };
+  reply.snapshot.delegatedGoals = { version: 1, revision: 1, entries: savedGoals };
+  await queryOptions.queryFn();
+  all = draw();
+  assert.ok(all.some((n) => n.type === "Text" && n.props.children === "Saved goal 0"));
+  assert.ok(all.some((n) => n.type === "Text" && n.props.children === "Saved goal 1"));
+  const savedHistory = all.find(
+    (n) => n.type === "Pressable" && /^Completed, \d+$/.test(n.props.accessibilityLabel ?? ""),
+  );
+  assert.ok(savedHistory, "more than 50 saved Goals are retained in the real registry view");
+  if (!savedHistory.props.accessibilityState.expanded) savedHistory.props.onPress();
+  all = draw();
+  assert.ok(all.some((n) => n.type === "Text" && n.props.children === "Saved goal 74"));
+  const availableSnapshot = reply.snapshot;
   reply.available = false;
+  reply.sessionId = null;
+  reply.runtimeEpoch = null;
+  reply.snapshot = null;
+  await queryOptions.queryFn();
   all = draw();
   assert.ok(
-    all.some((n) => n.type === "Text" && n.props.children === "This chat runs an older Pi"),
-    "an older Pi gets a plain notice",
+    all.some((n) => n.type === "Text" && n.props.children === "Saved goal 74"),
+    "an unavailable status keeps the last-good Goals history visible",
   );
-  assert.ok(
-    !all.some(
-      (n) => n.type === "Text" && n.props.children === "Reload Pi to enable Worktree and Goal.",
+  assert.equal(
+    all.some((n) => n.type === "Text" && n.props.children === "This chat runs an older Pi"),
+    false,
+    "a previously loaded source is not replaced by the initial-load notice",
+  );
+  assert.equal(
+    all.some(
+      (n) =>
+        n.type === "Text" &&
+        n.props.children === "Workflow connection unavailable. Retrying automatically.",
     ),
+    false,
   );
   reply.available = true;
-  slots = [];
+  reply.sessionId = "fixture-session";
+  reply.runtimeEpoch = "fixture-epoch";
+  reply.snapshot = availableSnapshot;
+  await queryOptions.queryFn();
+  resetHooks();
   const drawTrees = () => {
     cursor = 0;
     return nodes(WorktreesPanel(props));
@@ -349,6 +478,116 @@ test("compiled unsupported Goals shows read-only legacy state and history with r
   );
   assert.ok(raw, "the exact inventory error remains available");
   assert.equal(raw.props.selectable, true);
+
+  reply.snapshot.worktrees = [
+    {
+      path: "/repo/goal-worktree",
+      createdInSession: true,
+      repositoryPath: "/repo",
+      repositoryLabel: "repo",
+      branch: "goal-branch",
+      head: "abcdef",
+      main: false,
+      current: false,
+      locked: false,
+      stale: false,
+      detached: false,
+      changedFiles: 0,
+    },
+  ];
+  await queryOptions.queryFn();
+  resetHooks();
+  all = draw();
+  assert.ok(all.some((n) => n.type === "Text" && n.props.children === "Ship safely"));
+  let rejectRefresh;
+  statusDeferred = new Promise((_resolve, reject) => {
+    rejectRefresh = reject;
+  });
+  const pendingRefresh = queryOptions.queryFn();
+  statusDeferred = undefined;
+  resetHooks();
+  all = draw();
+  assert.ok(all.some((n) => n.type === "Text" && n.props.children === "Ship safely"));
+  assert.equal(
+    all.some(
+      (n) =>
+        n.type === "Text" &&
+        n.props.children === "Workflow connection unavailable. Retrying automatically.",
+    ),
+    false,
+    "a slow refresh keeps the last-good Goal visible",
+  );
+  rejectRefresh(new Error("Synthetic workflow status failure"));
+  await assert.rejects(pendingRefresh, /Synthetic workflow status failure/);
+  queryError = true;
+  resetHooks();
+  all = draw();
+  assert.ok(all.some((n) => n.type === "Text" && n.props.children === "Ship safely"));
+  assert.equal(
+    all.some(
+      (n) =>
+        n.type === "Text" &&
+        n.props.children === "Workflow connection unavailable. Retrying automatically.",
+    ),
+    false,
+    "the last-good Goal stays visible without a connection error",
+  );
+  resetHooks();
+  let staleTrees = drawTrees();
+  const goalTreeRow = staleTrees.find(
+    (n) =>
+      n.type === "Pressable" &&
+      n.props.accessibilityHint === "Show checkout details, agent and removal options",
+  );
+  assert.ok(goalTreeRow);
+  goalTreeRow.props.onPress();
+  staleTrees = drawTrees();
+  const staleRemove = findButton(staleTrees, "Remove…");
+  assert.ok(staleRemove);
+  assert.equal(
+    staleRemove.props.disabled,
+    true,
+    "destructive controls stay locked after refresh failure",
+  );
+
+  const otherSource = { ...props, agentId: "another-agent" };
+  resetHooks();
+  cursor = 0;
+  const otherSourceTree = nodes(WorkflowsPanel(otherSource));
+  assert.equal(
+    otherSourceTree.some((n) => n.type === "Text" && n.props.children === "Ship safely"),
+    false,
+    "a different source cannot display the previous source's cached Goal",
+  );
+
+  statusFailure = false;
+  queryError = false;
+  reply.sessionId = "replacement-session";
+  reply.runtimeEpoch = "replacement-runtime";
+  reply.snapshot = {
+    ...reply.snapshot,
+    sessionId: "replacement-session",
+    serviceEpoch: "replacement-service",
+    goal: { ...reply.snapshot.goal, text: "Replacement session goal" },
+    completedGoals: [],
+    delegatedGoals: { version: 1, revision: 0, entries: [] },
+    worktrees: [],
+  };
+  resetHooks();
+  all = draw();
+  await queryOptions.queryFn();
+  all = draw();
+  assert.ok(all.some((n) => n.type === "Text" && n.props.children === "Replacement session goal"));
+  assert.equal(
+    all.some((n) => n.type === "Text" && n.props.children === "Ship safely"),
+    false,
+    "a replacement session cannot display the old assigned Goal",
+  );
+  assert.equal(
+    all.some((n) => n.type === "Text" && n.props.children === "Saved goal 74"),
+    false,
+    "a replacement session cannot display saved Goals cached for the old session",
+  );
 });
 
 const palettes = [

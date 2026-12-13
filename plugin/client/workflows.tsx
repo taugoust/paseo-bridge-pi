@@ -23,6 +23,7 @@ import { DelegatedGoals } from "./delegated-goals";
 import { GoalAgent } from "./goal-agent";
 import { GoalReview } from "./goal-review";
 import { GoalQuestionAttachments } from "./goal-question-attachments";
+import { workflowStatusView, type WorkflowLastGood } from "./workflow-state";
 import {
   workflowsStatusRpc,
   workflowsControlRpc,
@@ -32,8 +33,22 @@ import {
   type WorkflowSnapshot,
 } from "../shared/workflows";
 
+type WorkflowStatusResult = {
+  available: boolean;
+  sessionId: string | null;
+  runtimeEpoch: string | null;
+  snapshot: WorkflowSnapshot | null;
+};
 type Memory = {
   binding?: string;
+  lastGood?: WorkflowLastGood<{
+    sessionId: string;
+    runtimeEpoch: string;
+    snapshot: WorkflowSnapshot;
+  }>;
+  latestStatus?: { sourceKey: string; result: WorkflowStatusResult };
+  unavailable?: boolean;
+  refreshUnavailable?: boolean;
   answers: Record<string, string>;
   pending: boolean;
   error?: string;
@@ -112,26 +127,25 @@ function WorkflowsView({
   const status = useRpc(workflowsStatusRpc),
     control = useRpc(workflowsControlRpc),
     review = useRpc(workflowsReviewRpc);
-  const [saved] = useState(() => {
-    const key = JSON.stringify([host.id, agentId, workspaceId]);
-    let item = memories.get(key);
-    if (!item) {
-      item = {
-        answers: {},
-        pending: false,
-        sequence: 0,
-        worktreeView: "session",
-        refreshed: 0,
-        failedAt: 0,
-      };
-      memories.set(key, item);
-    }
-    return item;
-  });
+  const sourceKey = JSON.stringify([host.id, agentId, workspaceId]);
+  let saved = memories.get(sourceKey);
+  if (!saved) {
+    saved = {
+      answers: {},
+      pending: false,
+      sequence: 0,
+      worktreeView: "session",
+      refreshed: 0,
+      failedAt: 0,
+    };
+    memories.set(sourceKey, saved);
+  }
   const [, update] = useState(0),
-    mounted = useRef(true);
+    mounted = useRef(true),
+    currentSourceKey = useRef(sourceKey);
+  currentSourceKey.current = sourceKey;
   const redraw = () => {
-    if (mounted.current) update((n) => n + 1);
+    if (mounted.current && currentSourceKey.current === sourceKey) update((n) => n + 1);
   };
   useEffect(() => {
     mounted.current = true;
@@ -142,31 +156,61 @@ function WorkflowsView({
   const query = useQuery({
     queryKey: ["pi-workflows", host.id, workspaceId, agentId],
     queryFn: async () => {
-      const sequence = ++saved.sequence,
-        result = await status({ agentId, workspaceId });
-      if (result.available && result.snapshot) {
-        const next = JSON.stringify([
-          result.sessionId,
-          result.runtimeEpoch,
-          result.snapshot.serviceEpoch,
-        ]);
-        if (
-          saved.binding &&
-          saved.binding !== next &&
-          !saved.pending &&
-          !result.snapshot.operationId
-        ) {
-          if (JSON.parse(saved.binding)[0] !== result.sessionId) {
-            saved.answers = {};
-            saved.worktreeView = "session";
+      const sequence = ++saved.sequence;
+      try {
+        const result = await status({ agentId, workspaceId });
+        if (sequence !== saved.sequence) return result;
+        saved.latestStatus = { sourceKey, result };
+        if (result.available && result.snapshot && result.sessionId && result.runtimeEpoch) {
+          const next = JSON.stringify([
+            result.sessionId,
+            result.runtimeEpoch,
+            result.snapshot.serviceEpoch,
+          ]);
+          if (saved.binding && saved.binding !== next) {
+            if (JSON.parse(saved.binding)[0] !== result.sessionId) {
+              saved.answers = {};
+              saved.worktreeView = "session";
+            }
+            if (!saved.pending && !result.snapshot.operationId) {
+              saved.binding = next;
+              saved.error = undefined;
+            } else {
+              saved.lastGood = undefined;
+            }
           }
-          saved.binding = next;
-          saved.error = undefined;
+          saved.binding ??= next;
+          if (saved.binding === next) {
+            saved.lastGood = {
+              sourceKey,
+              binding: next,
+              value: {
+                sessionId: result.sessionId,
+                runtimeEpoch: result.runtimeEpoch,
+                snapshot: result.snapshot,
+              },
+            };
+            saved.refreshUnavailable = false;
+            saved.unavailable = false;
+            saved.refreshed = Math.max(saved.refreshed, sequence);
+          } else saved.refreshUnavailable = true;
+        } else if (!result.available) {
+          // Keep the source-scoped read-only snapshot while this service is unavailable.
+          // Controls remain locked until a current binding is verified again.
+          saved.unavailable = true;
+          saved.refreshUnavailable = !!saved.lastGood;
+        } else {
+          saved.unavailable = false;
+          saved.refreshUnavailable = !!saved.lastGood;
         }
-        saved.binding ??= next;
-        if (saved.binding === next) saved.refreshed = Math.max(saved.refreshed, sequence);
+        return result;
+      } catch (error) {
+        if (sequence === saved.sequence) {
+          saved.refreshUnavailable = true;
+          saved.unavailable = !saved.lastGood;
+        }
+        throw error;
       }
-      return result;
     },
     refetchInterval: (q) =>
       q.state.data?.snapshot?.busy ||
@@ -176,19 +220,40 @@ function WorkflowsView({
         : 5000,
     refetchOnReconnect: true,
     staleTime: 0,
+    // Workflow availability can change while `isError` stays false (for example,
+    // a successful available:false response), and retry failures are observable
+    // before TanStack Query transitions to its terminal error state.
+    notifyOnChangeProps: "all",
   });
-  const data = query.data,
+  const lastGood = saved.lastGood,
+    lastGoodData = workflowStatusView({
+      sourceKey,
+      binding: saved.binding,
+      lastGood,
+      refreshFailed: query.isError || saved.refreshUnavailable === true,
+      pending: saved.pending,
+      actionFailed: saved.failedAt > 0 && saved.refreshed <= saved.failedAt,
+    }),
+    data = lastGoodData.value,
     snapshot = data?.snapshot,
     completedGoals = snapshot?.completedGoals ?? [],
-    binding =
-      data?.available && snapshot
-        ? JSON.stringify([data.sessionId, data.runtimeEpoch, snapshot.serviceEpoch])
-        : undefined;
-  const current = !!binding && binding === saved.binding && !query.isError,
-    // A reply lost on the way may hide an action that did happen. Wait for the
-    // refreshed state before allowing another one.
+    binding = lastGoodData.value ? lastGood?.binding : undefined,
+    current = !!binding && binding === saved.binding,
     staleAfterFailure = saved.failedAt > 0 && saved.refreshed <= saved.failedAt,
-    locked = !current || saved.pending || staleAfterFailure,
+    locked = lastGoodData.locked || staleAfterFailure,
+    latestStatus =
+      saved.latestStatus?.sourceKey === sourceKey ? saved.latestStatus.result : undefined,
+    incomingBinding =
+      latestStatus?.available &&
+      latestStatus.snapshot &&
+      latestStatus.sessionId &&
+      latestStatus.runtimeEpoch
+        ? JSON.stringify([
+            latestStatus.sessionId,
+            latestStatus.runtimeEpoch,
+            latestStatus.snapshot.serviceEpoch,
+          ])
+        : undefined,
     goal = snapshot?.goal,
     dialog = snapshot?.dialog,
     colors = theme.colors,
@@ -210,11 +275,40 @@ function WorkflowsView({
     dialog?.message && removalPreview?.success
       ? [dialog.message, describeRemovalLoss(removalPreview.data)].filter(Boolean).join("\n\n")
       : dialog?.message;
+  function liveSourceBindingMatches() {
+    const latest = saved.latestStatus;
+    if (
+      !mounted.current ||
+      currentSourceKey.current !== sourceKey ||
+      latest?.sourceKey !== sourceKey ||
+      latest.result.available !== true ||
+      !latest.result.sessionId ||
+      !latest.result.runtimeEpoch ||
+      !latest.result.snapshot
+    )
+      return false;
+    const latestBinding = JSON.stringify([
+      latest.result.sessionId,
+      latest.result.runtimeEpoch,
+      latest.result.snapshot.serviceEpoch,
+    ]);
+    return !!saved.binding && saved.binding === latestBinding && saved.binding === binding;
+  }
+  function mutationStillSafe() {
+    return (
+      liveSourceBindingMatches() &&
+      !locked &&
+      !saved.pending &&
+      !saved.refreshUnavailable &&
+      !(saved.failedAt > 0 && saved.refreshed <= saved.failedAt)
+    );
+  }
   async function post(
     fields: Record<string, unknown>,
   ): Promise<false | { snapshot: WorkflowSnapshot }> {
-    if (locked || saved.pending || !snapshot || !data?.runtimeEpoch || !data.sessionId)
-      return false;
+    // Event handlers may outlive the render that created them. Recheck mutable
+    // source/binding/availability state immediately before sending the RPC.
+    if (!mutationStillSafe() || !snapshot || !data?.runtimeEpoch || !data.sessionId) return false;
     saved.pending = true;
     saved.error = undefined;
     redraw();
@@ -231,7 +325,8 @@ function WorkflowsView({
         } as WorkflowRequest,
       });
       await query.refetch();
-      if (result.openedWorkspaceId && mounted.current && saved.binding === binding) {
+      if (!liveSourceBindingMatches()) return false;
+      if (result.openedWorkspaceId) {
         if (navigation?.openWorkspace)
           navigation.openWorkspace({
             workspaceId: result.openedWorkspaceId,
@@ -568,13 +663,15 @@ function WorkflowsView({
             contentContainerStyle: { padding: 12, gap: 12 },
           })}
     >
-      {query.isPending ? <Metadata colors={colors}>Connecting to Pi…</Metadata> : null}
-      {query.isError ? (
+      {query.isPending && !lastGoodData.value ? (
+        <Metadata colors={colors}>Connecting to Pi…</Metadata>
+      ) : null}
+      {lastGoodData.showConnectionError ? (
         <Text style={{ color: colors.statusWarning }}>
           Workflow connection unavailable. Retrying automatically.
         </Text>
       ) : null}
-      {!query.isPending && !query.isError && !data?.available ? (
+      {!query.isPending && !lastGoodData.value && !query.isError && saved.unavailable ? (
         <View
           style={{
             flexDirection: "row",
@@ -601,7 +698,7 @@ function WorkflowsView({
           </View>
         </View>
       ) : null}
-      {binding && saved.binding !== binding ? (
+      {incomingBinding && saved.binding !== incomingBinding ? (
         <View>
           <Text style={{ color: colors.statusWarning }}>
             The Pi connection changed. Review the current session before continuing.
@@ -609,9 +706,27 @@ function WorkflowsView({
           {button(
             "Connect current session",
             () => {
-              saved.binding = binding;
+              saved.binding = incomingBinding;
               saved.error = undefined;
               saved.answers = {};
+              if (
+                latestStatus?.available &&
+                latestStatus.snapshot &&
+                latestStatus.sessionId &&
+                latestStatus.runtimeEpoch
+              ) {
+                saved.lastGood = {
+                  sourceKey,
+                  binding: incomingBinding,
+                  value: {
+                    sessionId: latestStatus.sessionId,
+                    runtimeEpoch: latestStatus.runtimeEpoch,
+                    snapshot: latestStatus.snapshot,
+                  },
+                };
+                saved.refreshUnavailable = false;
+                saved.unavailable = false;
+              }
               redraw();
               void query.refetch();
             },

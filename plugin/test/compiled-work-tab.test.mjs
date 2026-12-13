@@ -168,12 +168,14 @@ test("compiled Work uses one workspace tab, source-scoped persistent UI, and UI-
   let messages = [{ id: "m1", role: "assistant", text: "Worker transcript evidence" }];
   let statusError = false;
   const pillUpdates = [];
+  let currentLayout = { focusedTabId: null, tabs: [] };
   const load = (name) => {
     if (name === "@getpaseo/plugin") return { defineRpc: (contract) => contract, defineSettings };
     if (name === "@getpaseo/plugin/client")
       return {
         ...translationApi,
         useAgent: (id) => nativeAgents.find((agent) => agent.id === id) ?? null,
+        useWorkspaceLayout: (_workspaceId, selector) => selector(currentLayout),
         useAgents: (query = {}) =>
           nativeAgents
             .filter((agent) => !query.hosts || query.hosts.includes(agent.hostId))
@@ -314,8 +316,10 @@ test("compiled Work uses one workspace tab, source-scoped persistent UI, and UI-
     const observers = [],
       pills = [],
       panels = [],
+      commands = [],
       opened = [],
       screens = [];
+    const layout = { focusedTabId: null, tabs: [] };
     const cleanup = contribute({
       paseo: {
         config: {
@@ -332,7 +336,10 @@ test("compiled Work uses one workspace tab, source-scoped persistent UI, and UI-
           }),
         },
       },
-      addCommandCenterItem: () => () => {},
+      addCommandCenterItem: (command) => {
+        commands.push(command);
+        return () => {};
+      },
       addScreen: () => () => {},
       openScreen: (value) => screens.push(value),
       addWorkspacePanel: (panel) => {
@@ -363,7 +370,9 @@ test("compiled Work uses one workspace tab, source-scoped persistent UI, and UI-
       observers,
       pills,
       panels,
+      commands,
       opened,
+      layout,
       screens,
       tab: {
         state: undefined,
@@ -392,17 +401,27 @@ test("compiled Work uses one workspace tab, source-scoped persistent UI, and UI-
     );
   snapshot(first);
   snapshot(second);
-  const pill = (host, id) =>
-    host.pills.find((pill) => pill.id === "work" && pill.agentId === id && !pill.removed);
   const click = (host, id) => {
-    assert.equal(pill(host, id).button.behavior.kind, "action");
-    pill(host, id).button.behavior.onPress();
+    host.layout = { focusedTabId: "not-an-agent", tabs: [] };
+    const tree = render(host);
+    const agent = agents.find((candidate) => candidate.id === id);
+    const row = nodes(tree).find(
+      (node) => node.props?.accessibilityLabel === `Work source ${agent.title}`,
+    );
+    assert.ok(row, `source picker row for ${id}`);
+    row.props.onPress();
+  };
+  const focus = (host, id) => {
+    host.layout = {
+      focusedTabId: `agent_${id}`,
+      tabs: [{ id: `agent_${id}`, panelId: "paseo/agent", params: { agentId: id } }],
+    };
   };
   const panel = (host) => {
     const work = host.panels.filter((panel) => panel.id === "work");
     assert.equal(work.length, 1);
     assert.equal(work[0].context, "workspace");
-    assert.deepEqual(work[0].locations, ["workspace"]);
+    assert.deepEqual(work[0].locations, ["explorer"]);
     return work[0].Component;
   };
   const props = {
@@ -426,6 +445,7 @@ test("compiled Work uses one workspace tab, source-scoped persistent UI, and UI-
   };
   const render = (host = first, overrides = {}) => {
     queries.length = 0;
+    currentLayout = host.layout;
     return ui.render(panel(host), { ...props, tab: host.tab, ...overrides });
   };
   const select = (tree, section) => {
@@ -459,10 +479,12 @@ test("compiled Work uses one workspace tab, source-scoped persistent UI, and UI-
     return found[0];
   };
   const finishedLabel = /^[^·]+ · (Done|Failed|Lost|Cancelled)( · .+)?$/;
-  const scroll = (tree) => nodes(tree).find((node) => node.type === "ScrollView");
+  const scroll = (tree) =>
+    nodes(tree).find((node) => node.type === "ScrollView" && node.props?.contentOffset);
+  const workLabel = (tree) =>
+    nodes(tree).find((node) => node.props?.accessibilityLabel?.startsWith("Work for "))?.props
+      .accessibilityLabel;
   try {
-    const icon = pill(first, "a").button.icon;
-    const iconProps = { ...props, context: "agent", agentId: "a", size: 16, color: "#fff" };
     workAgents = [
       { taskId: "running", status: "running", reaped: false },
       ...Array.from({ length: 4 }, (_, i) => ({
@@ -472,111 +494,116 @@ test("compiled Work uses one workspace tab, source-scoped persistent UI, and UI-
       })),
       { taskId: "reaped", status: "completed", reaped: true },
     ];
-    let indicator = ui.render(icon, iconProps);
-    assert.equal(
-      pillUpdates.at(-1).label,
-      "Work",
-      "running agents do not change the Jobs-only Work pill",
-    );
-    assert.ok(!nodes(indicator).some((n) => n.type === "AnimatedView"), "agents never spin Work");
-    assert.equal(
-      queries.find((q) => q.queryKey[0] === "harness-list" && q.queryKey[1] === "subagents")
-        .enabled,
-      false,
-      "the Work pill does not poll agent inventories",
-    );
-    workAgents[0].status = "completed";
-    indicator = ui.render(icon, iconProps);
-    assert.equal(pillUpdates.at(-1).label, "Work", "idle agents do not advertise execution");
-    assert.ok(!nodes(indicator).some((n) => n.props?.accessibilityLabel === "Idle agents"));
     workJobs = [
-      { id: "job-running", status: "running" },
-      { id: "job-done", status: "completed" },
+      { jobId: "job-running", status: "running" },
+      { jobId: "job-done", status: "completed" },
     ];
-    indicator = ui.render(icon, iconProps);
-    assert.equal(pillUpdates.at(-1).label, "1 job", "running jobs count independently of agents");
-    workJobs.push({ jobId: "grandchild-indicator", status: "running", fromSubagent: true });
-    ui.render(icon, iconProps);
-    assert.equal(
-      pillUpdates.at(-1).label,
-      "2 jobs",
-      "verified descendant jobs count in the same top-level indicator",
-    );
-    workJobs.pop();
-    assert.ok(!nodes(indicator).some((n) => n.props?.accessibilityLabel === "Idle agents"));
     foregroundJobs = [{ taskId: "foreground-running", status: "running" }];
-    ui.render(icon, iconProps);
-    assert.equal(pillUpdates.at(-1).label, "2 jobs", "running foreground work is included");
-    workAgents[0].status = "pending";
-    workAgents[1].status = "starting";
-    ui.render(icon, iconProps);
-    assert.equal(pillUpdates.at(-1).label, "2 jobs", "running agents do not replace the job count");
-    workAgents[0].status = "completed";
-    workAgents[1].status = "completed";
-    workJobs = [];
-    foregroundJobs = [];
-    indicator = ui.render(icon, iconProps);
-    assert.equal(
-      pillUpdates.at(-1).label,
-      "Work",
-      "idle agents stay unobtrusive after jobs finish",
-    );
-    assert.ok(!nodes(indicator).some((n) => n.props?.accessibilityLabel === "Idle agents"));
-    workAgents = [];
-    ui.render(icon, iconProps);
-    assert.equal(pillUpdates.at(-1).label, "Work");
-    workAgents = undefined;
-    ui.unmount();
-    assert.match(text(render()), /Select Work/);
-    assert.equal(queries.length, 0, "unbound native tab never queries an arbitrary agent");
-    workAgents = [];
-    workJobs = [];
-    foregroundJobs = [];
-    click(first, "a");
-    click(first, "a");
-    click(first, "b");
-    assert.deepEqual(
-      first.opened,
-      Array(3).fill({ id: "work", options: { workspaceId: "w", location: "workspace" } }),
-      "native workspace identity never contains an agent id",
-    );
-    first.tab.writes.length = 0;
+    assert.ok(!first.pills.some((pill) => pill.id === "work"), "Work has no composer pill");
+    assert.equal(queries.length, 0, "the hidden explorer panel does not poll work");
+    const oldWorkParams = { workspaceId: "w", selectedSource: "saved-source" };
+    const oldWorkState = { views: { saved: { section: "goals", scroll: { goals: 47 } } } };
+    const oldMainWorkTab = {
+      id: "old-main-work-tab",
+      panelId: "paseo-permission-gate/work",
+      params: oldWorkParams,
+      paneId: "main",
+      state: oldWorkState,
+    };
+    first.layout = { focusedTabId: null, tabs: [oldMainWorkTab] };
     let tree = render();
-    assert.equal(first.tab.writes.length, 1, "opening one source writes its handled counter once");
-    render();
-    render();
+    assert.equal(workLabel(tree), "Work for Conversation A");
+    assert.equal(oldMainWorkTab.paneId, "main", "mounting the panel does not relocate an old tab");
+    const focusedAgentTab = {
+      id: "agent_b",
+      panelId: "paseo/agent",
+      params: { agentId: "b" },
+      paneId: "main",
+    };
+    first.layout = { focusedTabId: focusedAgentTab.id, tabs: [oldMainWorkTab, focusedAgentTab] };
+    const layoutOpens = [],
+      layoutMoves = [],
+      focusedTabs = [];
+    let explorerShown = 0;
+    first.commands
+      .find((command) => command.id === "open-work")
+      .onSelect({
+        workspaceLayout: {
+          workspaceId: "w",
+          get: () => first.layout,
+          open: (...args) => {
+            layoutOpens.push(args);
+            throw Error("Open Work must move an existing tab, not create another");
+          },
+          move: (tabId, placement) => {
+            layoutMoves.push([tabId, placement]);
+            oldMainWorkTab.paneId = "explorer";
+          },
+          explorer: { show: () => explorerShown++ },
+          focus: (tabId) => focusedTabs.push(tabId),
+        },
+      });
+    tree = render();
+    assert.equal(workLabel(tree), "Work for Conversation B", "Work follows the focused Pi tab");
+    assert.deepEqual(layoutOpens, []);
+    assert.deepEqual(layoutMoves, [["old-main-work-tab", { type: "explorer" }]]);
+    assert.equal(explorerShown, 1, "Open Work reveals a hidden Explorer");
+    assert.deepEqual(focusedTabs, ["old-main-work-tab"]);
     assert.equal(
-      first.tab.writes.length,
+      first.layout.tabs.filter((tab) => tab.panelId === "paseo-permission-gate/work").length,
       1,
-      "unrelated rerenders do not rewrite an already handled open",
     );
-    click(first, "b");
-    render();
-    assert.equal(first.tab.writes.length, 2, "a new open count writes once");
+    assert.equal(oldMainWorkTab.id, "old-main-work-tab");
+    assert.equal(oldMainWorkTab.paneId, "explorer", "Open Work moves the existing tab");
+    assert.strictEqual(
+      oldMainWorkTab.params,
+      oldWorkParams,
+      "the existing tab params are preserved",
+    );
+    assert.strictEqual(oldMainWorkTab.state, oldWorkState, "the existing tab state is preserved");
+    assert.ok(
+      !nodes(tree).some((node) => node.props?.accessibilityLabel?.startsWith("Work source ")),
+    );
+    first.layout = {
+      focusedTabId: "other-tab",
+      tabs: [{ id: "other-tab", panelId: "other", params: {} }],
+    };
+    tree = render();
+    assert.ok(
+      nodes(tree).some((node) => node.props?.accessibilityLabel?.startsWith("Work source ")),
+    );
+    workAgents = [];
+    workJobs = [];
+    foregroundJobs = [];
     click(first, "a");
-    render();
-    assert.equal(
-      first.tab.writes.length,
-      3,
-      "a different source has an independent handled counter",
-    );
+    click(first, "a");
+    click(first, "b");
+    assert.deepEqual(first.opened, [], "selecting a Work source does not open a second panel");
+    first.tab.writes.length = 0;
     tree = render();
-    assert.equal(tree.props.accessibilityLabel, "Work for Conversation A");
-    assert.equal(first.tab.writes.length, 3, "the switched source handles its own open once");
+    assert.equal(first.tab.writes.length, 0, "opening Work does not rewrite tab state");
+    render();
+    render();
+    assert.equal(first.tab.writes.length, 0, "unrelated rerenders do not rewrite tab state");
     click(first, "b");
     tree = render();
-    assert.equal(tree.props.accessibilityLabel, "Work for Conversation B");
-    assert.equal(first.tab.writes.length, 4, "switching back retains the other source counter");
+    assert.equal(workLabel(tree), "Work for Conversation B");
+    click(first, "a");
+    tree = render();
+    assert.equal(workLabel(tree), "Work for Conversation A");
+    click(first, "b");
+    tree = render();
+    assert.equal(workLabel(tree), "Work for Conversation B");
     assert.equal(
       queries.filter((query) => query.queryKey[0] === "harness-status").at(-1).queryKey[1],
       "b",
     );
     select(tree, selected(tree));
-    assert.equal(first.tab.writes.length, 5, "the first explicit section selection is persisted");
+    assert.equal(first.tab.writes.length, 1, "the first explicit section selection is persisted");
     select(tree, selected(tree));
     assert.equal(
       first.tab.writes.length,
-      5,
+      1,
       "reselecting the current section is an idempotent state update",
     );
     workAgents = undefined;
@@ -964,6 +991,7 @@ test("compiled Work uses one workspace tab, source-scoped persistent UI, and UI-
       hierarchyMessage =
         "Some descendant inventories are unavailable (stale evidence or read limits). Descendants of exited or unverifiable agents are unavailable. Historical ancestry is not inferred.";
       workAgents = [child, parent];
+      focus(first, "a");
       tree = render();
       assert.doesNotMatch(text(tree), /Some descendant inventories are unavailable/);
       assert.doesNotMatch(text(tree), /Historical ancestry is not inferred/);
@@ -1881,9 +1909,16 @@ test("compiled Work uses one workspace tab, source-scoped persistent UI, and UI-
       "the native agent hook inventory includes hidden background agents",
     );
     ui.unmount();
-    assert.match(text(render(second)), /Select Work/, "client/host selection is isolated");
+    assert.equal(
+      workLabel(render(second)),
+      "Work for Conversation A",
+      "each host resolves its own Pi source",
+    );
     ui.unmount();
-    assert.match(text(render(first, { workspaceId: "elsewhere" })), /Select Work/);
+    assert.match(
+      text(render(first, { workspaceId: "elsewhere" })),
+      /No Pi conversations are available/,
+    );
     assert.equal(queries.length, 0);
     tree = render();
     assert.ok(
@@ -1897,8 +1932,17 @@ test("compiled Work uses one workspace tab, source-scoped persistent UI, and UI-
         payload: { kind: "upsert", agent: { ...agents[1], workspaceId: "new-workspace" } },
       }),
     );
-    assert.match(text(render()), /Select Work/, "moving source invalidates old workspace binding");
-    assert.equal(queries.length, 0);
+    assert.equal(
+      workLabel(render()),
+      "Work for Conversation A",
+      "other eligible Pi sources remain available",
+    );
+    assert.ok(
+      queries
+        .filter((query) => query.queryKey[0] === "harness-status")
+        .every((query) => query.queryKey.includes("a") && query.queryKey.includes("w")),
+      "the selected fallback remains bound to its exact source",
+    );
     click(first, "a");
     render();
     const target = {
@@ -1943,7 +1987,11 @@ test("compiled Work uses one workspace tab, source-scoped persistent UI, and UI-
         payload: { kind: "upsert", agent: { ...agents[0], archivedAt: "now" } },
       }),
     );
-    assert.match(text(render()), /Select Work/, "archiving source invalidates binding");
+    assert.match(
+      text(render()),
+      /No Pi conversations are available/,
+      "archiving source invalidates binding",
+    );
     assert.equal(queries.length, 0);
     first.observers.forEach((observer) =>
       observer.update({ type: "agent_update", payload: { kind: "upsert", agent: agents[0] } }),
@@ -2033,7 +2081,11 @@ test("compiled Work uses one workspace tab, source-scoped persistent UI, and UI-
     first.observers.forEach((observer) =>
       observer.update({ type: "agent_update", payload: { kind: "remove", agentId: "a" } }),
     );
-    assert.match(text(render()), /Select Work/, "removed source invalidates binding");
+    assert.match(
+      text(render()),
+      /No Pi conversations are available/,
+      "removed source invalidates binding",
+    );
     assert.equal(queries.length, 0);
     assert.equal(
       first.screens.length,
@@ -2059,6 +2111,27 @@ test("compiled Work uses one workspace tab, source-scoped persistent UI, and UI-
       },
       async reload() {},
     };
+    settings.values = { sources: [{ ...persisted, agentId: "b" }] };
+    rpcResponse = async () => ({ available: true, sessionId: "s", runtimeEpoch: "saved" });
+    const savedChoice = host();
+    await tick();
+    savedChoice.observers.forEach((observer) =>
+      observer.snapshot({
+        entries: agents.map((agent, index) => ({
+          agent: { ...agent, lastActivityAt: index === 0 ? "invalid" : undefined },
+        })),
+      }),
+    );
+    render(savedChoice);
+    await tick();
+    assert.equal(
+      workLabel(render(savedChoice)),
+      "Work for Conversation B",
+      "a valid saved source wins when candidates have no valid activity timestamp",
+    );
+    ui.unmount();
+    savedChoice.cleanup();
+    settings.values = { sources: [] };
     const writer = host();
     await tick();
     snapshot(writer);
@@ -2093,7 +2166,11 @@ test("compiled Work uses one workspace tab, source-scoped persistent UI, and UI-
       try {
         render(cold);
         await tick();
-        assert.match(text(render(cold)), /Select Work/, "wait for subscription hydration");
+        assert.match(
+          text(render(cold)),
+          /No Pi conversations are available/,
+          "wait for subscription hydration",
+        );
         assert.deepEqual(
           settings.values.sources[0].agentId,
           "a",
@@ -2147,17 +2224,31 @@ test("compiled Work uses one workspace tab, source-scoped persistent UI, and UI-
           cold.observers.forEach((observer) =>
             observer.update({ type: "agent_update", payload: { kind: "remove", agentId: "a" } }),
           );
-          assert.match(text(render(cold)), /Select Work/);
+          assert.equal(workLabel(render(cold)), "Work for Conversation B");
         } else {
-          assert.match(text(restoredTree), /Select Work/, scenario);
-          assert.equal(queries.length, 0, "invalid hint never queries another agent");
+          const expected = [
+            "removed",
+            "archived",
+            "wrong-workspace",
+            "wrong-provider",
+            "dormant",
+          ].includes(scenario)
+            ? "b"
+            : "a";
+          const expectedTitle = expected.toUpperCase();
+          assert.equal(workLabel(restoredTree), `Work for Conversation ${expectedTitle}`, scenario);
+          assert.equal(
+            queries.filter((query) => query.queryKey[0] === "harness-status").at(-1).queryKey[1],
+            expected,
+            "fallback queries only the chosen exact Pi source",
+          );
           settings.values = { sources: [{ ...persisted, agentId: "b" }] };
           render(cold);
           await tick();
-          assert.match(
-            text(render(cold)),
-            /Select Work/,
-            "invalid hint cannot fall through to a later unrelated hint",
+          assert.equal(
+            workLabel(render(cold)),
+            `Work for Conversation ${expectedTitle}`,
+            "a later saved hint cannot switch the current fallback source",
           );
         }
       } finally {
@@ -2172,7 +2263,7 @@ test("compiled Work uses one workspace tab, source-scoped persistent UI, and UI-
     const delayedSettings = host();
     await tick();
     snapshot(delayedSettings);
-    assert.match(text(render(delayedSettings)), /Select Work/);
+    assert.equal(workLabel(render(delayedSettings)), "Work for Conversation A");
     settings = readySettings;
     settings.values = { sources: [persisted] };
     rpcResponse = async () => ({ available: true, sessionId: "s", runtimeEpoch: "e" });
@@ -2201,7 +2292,7 @@ test("compiled Work uses one workspace tab, source-scoped persistent UI, and UI-
     );
     releaseRemoved({ available: true, sessionId: "s", runtimeEpoch: "e" });
     await tick();
-    assert.match(text(render(removedPending)), /Select Work/);
+    assert.equal(workLabel(render(removedPending)), "Work for Conversation B");
     ui.unmount();
     removedPending.cleanup();
 
@@ -2215,7 +2306,7 @@ test("compiled Work uses one workspace tab, source-scoped persistent UI, and UI-
     rpcResponse = async () => ({ available: false });
     render(reconnecting);
     await tick();
-    assert.match(text(render(reconnecting)), /Select Work/);
+    assert.equal(workLabel(render(reconnecting)), "Work for Conversation A");
     rpcResponse = async () => ({ available: true, sessionId: "s", runtimeEpoch: "new-epoch" });
     t.mock.timers.tick(5000);
     await tick();
@@ -2268,10 +2359,10 @@ test("compiled Work uses one workspace tab, source-scoped persistent UI, and UI-
     );
     releaseRestore({ available: true, sessionId: "s", runtimeEpoch: "e" });
     await tick();
-    assert.match(
-      text(render(removedExplicit)),
-      /Select Work/,
-      "removal of an explicitly selected source cannot revive an older pending restore",
+    assert.equal(
+      workLabel(render(removedExplicit)),
+      "Work for Conversation A",
+      "removal falls back to another eligible Pi source instead of an empty panel",
     );
     ui.unmount();
     removedExplicit.cleanup();
@@ -2296,7 +2387,7 @@ test("compiled Work uses one workspace tab, source-scoped persistent UI, and UI-
           observer.update({ type: "agent_update", payload: { kind: "upsert", agent } }),
         );
     updateChild(nativeChild);
-    const expectedBackgroundPills = ["pi-btw", "work"];
+    const expectedBackgroundPills = ["pi-btw"];
     const actualBackgroundPills = titledHost.pills.filter(
       (pill) =>
         pill.agentId === nativeChild.id &&
@@ -2306,16 +2397,13 @@ test("compiled Work uses one workspace tab, source-scoped persistent UI, and UI-
     assert.deepEqual(
       actualBackgroundPills.map((pill) => pill.id).sort(),
       expectedBackgroundPills,
-      "current/new background Pi chats get exactly one bridge-owned Work and BTW control",
+      "background Pi chats retain BTW but do not get a Work composer pill",
     );
     assert.ok(
       !titledHost.pills.some((pill) => pill.id === "pi-codex-account" && !pill.removed),
       "account composer ownership stays with paseo-accounts",
     );
-    assert.ok(
-      actualBackgroundPills.every((pill) => pill.workspaceId === nativeChild.workspaceId),
-      "composer controls target the exact background chat workspace",
-    );
+    assert.ok(!titledHost.pills.some((pill) => pill.id === "work"));
     workAgents = [
       {
         taskId: "title-task",
@@ -2329,8 +2417,8 @@ test("compiled Work uses one workspace tab, source-scoped persistent UI, and UI-
         paseoWorkspaceId: nativeChild.workspaceId,
       },
     ];
-    click(titledHost, "a");
-    tree = render(titledHost);
+    focus(titledHost, nativeChild.id);
+    tree = render(titledHost, { workspaceId: nativeChild.workspaceId });
     select(tree, "Agents");
     tree = render(titledHost);
     assert.ok(rows(tree).length, `Native title row missing: ${text(tree)}`);

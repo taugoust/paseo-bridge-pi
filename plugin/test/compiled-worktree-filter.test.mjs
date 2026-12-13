@@ -30,6 +30,7 @@ test("compiled Worktrees: explicit scope, branch identity, independent path link
   let sessionId = "session-a",
     snapshot,
     queryPromise,
+    queryFetchRequested = false,
     hookIndex = 0;
   const commands = [],
     hookStates = [],
@@ -106,8 +107,17 @@ test("compiled Worktrees: explicit scope, branch identity, independent path link
     if (name === "@tanstack/react-query")
       return {
         useQuery: (options) => {
-          queryPromise ??= options.queryFn();
-          return { data: data(), isError: false, isFetching: false, refetch: async () => {} };
+          if (!queryFetchRequested) {
+            queryPromise ??= options.queryFn();
+            queryFetchRequested = true;
+          }
+          return {
+            data: data(),
+            isError: false,
+            isPending: false,
+            isFetching: false,
+            refetch: async () => {},
+          };
         },
         useMutation: () => ({ mutate() {} }),
       };
@@ -140,17 +150,23 @@ test("compiled Worktrees: explicit scope, branch identity, independent path link
             ? textOf(n.props?.children)
             : "";
   async function render() {
-    hookIndex = 0;
-    const tree = worktrees.Component({
+    const props = {
       host: { id: "host" },
       agentId: "agent",
       workspaceId: "workspace",
       theme: { colors },
       layout: { platform: "web", compact: false },
       navigation: { openWorkspace: (input) => opened.push(input) },
-    });
+    };
+    queryFetchRequested = false;
+    hookIndex = 0;
+    let tree = worktrees.Component(props);
     await queryPromise;
     queryPromise = undefined;
+    queryFetchRequested = true;
+    hookIndex = 0;
+    tree = worktrees.Component(props);
+    queryFetchRequested = false;
     const nodes = [];
     const visit = (n) => {
       if (!n || typeof n !== "object") return;

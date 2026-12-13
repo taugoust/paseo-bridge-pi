@@ -1,5 +1,30 @@
 export type WorkSection = "jobs" | "agents" | "worktrees" | "goals";
 
+function activityTimestamp(value: string | undefined): number | undefined {
+  const parsed = Date.parse(value ?? "");
+  return Number.isFinite(parsed) ? parsed : undefined;
+}
+
+export function orderWorkSources<T extends { id: string; lastActivityAt?: string }>(
+  sources: readonly T[],
+): T[] {
+  return [...sources].sort((left, right) => {
+    const leftActivity = activityTimestamp(left.lastActivityAt);
+    const rightActivity = activityTimestamp(right.lastActivityAt);
+    if (leftActivity === undefined && rightActivity !== undefined) return 1;
+    if (leftActivity !== undefined && rightActivity === undefined) return -1;
+    return (rightActivity ?? 0) - (leftActivity ?? 0) || left.id.localeCompare(right.id);
+  });
+}
+
+export function mostRecentWorkSource<T extends { id: string; lastActivityAt?: string }>(
+  sources: readonly T[],
+): T | undefined {
+  return orderWorkSources(sources).find(
+    (source) => activityTimestamp(source.lastActivityAt) !== undefined,
+  );
+}
+
 /** One instance per host-scoped client contribution. Closing a native tab does
  * not dispose source-selection state, and this store has no work-control capabilities. */
 export function createWorkTabState() {

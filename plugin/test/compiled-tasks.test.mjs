@@ -19,7 +19,7 @@ const text = (node) =>
       : [node.props?.children].flat(Infinity).map(text).join(" ");
 
 test(
-  "compiled Work replaces legacy task pills, lazily scopes foreground/background queries and opens the workspace destination",
+  "compiled Work replaces legacy task pills, lazily scopes foreground/background queries in the explorer",
   { skip: !compilerPath },
   async () => {
     const { compilePlugin } = await import(pathToFileURL(resolve(compilerPath)));
@@ -259,8 +259,7 @@ test(
       observers.forEach((observer) =>
         observer.snapshot({ entries: [{ agent: { id: "a", workspaceId: "w", provider: "pi" } }] }),
       );
-      const control = pills.find((pill) => pill.id === "work");
-      assert.ok(control);
+      assert.ok(!pills.some((pill) => pill.id === "work"), "Work has no composer pill");
       assert.ok(
         !pills.some((pill) =>
           ["tasks", "harness-jobs", "harness-subagents", "foreground-tasks"].includes(pill.id),
@@ -271,39 +270,10 @@ test(
         0,
         "registration alone performs no task RPC",
       );
-      assert.equal(queries.length, 0, "hidden controls mount no queries");
-      const indicator = visit(jsx(control.button.icon, { ...props, size: 14, color: "#aaa" }));
-      assert.ok(
-        walk(indicator).some((n) => n.props.style?.backgroundColor === "#db932e"),
-        "waiting foreground permission produces the native attention ring",
-      );
-      assert.equal(
-        control.updates.at(-1).label,
-        "1 job",
-        "foreground duplicate is excluded from worker counts",
-      );
-      const savedJobs = backgroundJobs;
-      backgroundJobs = [];
-      task.status = "waiting";
-      const idleIndicator = visit(jsx(control.button.icon, { ...props, size: 14, color: "#aaa" }));
-      assert.ok(
-        walk(idleIndicator).some((n) => n.type === "Icon" && n.props.name === "Briefcase"),
-        "idle waiting-only work has no fake active spinner",
-      );
-      assert.equal(
-        control.updates.at(-1).label,
-        "1 job",
-        "waiting remains retained nonterminal work",
-      );
-      backgroundJobs = savedJobs;
-      task.status = "waiting-permission";
-      assert.equal(control.button.behavior.kind, "action");
-      control.button.behavior.onPress();
-      assert.deepEqual(opened, [
-        { id: "work", target: { workspaceId: "w", location: "workspace" } },
-      ]);
+      assert.equal(queries.length, 0, "hidden panels mount no queries");
       const panel = panels.find((panel) => panel.id === "work");
       assert.equal(panel.context, "workspace");
+      assert.deepEqual(panel.locations, ["explorer"]);
       const render = () => {
         queries.length = 0;
         return visit(jsx(panel.Component, { ...props, context: "workspace" }));
@@ -345,15 +315,11 @@ test(
         ).props.accessibilityState.selected,
       );
       assert.doesNotMatch(text(tree), /Helper/, "foreground task is not duplicated in Agents");
-      assert.equal(opened.length, 1, "section changes do not open legacy panels");
-      const prior = control.updates.length;
+      assert.equal(opened.length, 0, "section changes do not open unrelated panels");
       observers.forEach((observer) =>
         observer.update({ type: "agent_update", payload: { kind: "remove", agentId: "a" } }),
       );
-      visit(jsx(control.button.icon, { ...props, size: 14, color: "#aaa" }));
-      assert.equal(control.removed, true);
-      assert.equal(control.updates.length, prior, "removed controls ignore late summaries");
-      assert.match(text(render()), /Select Work/);
+      assert.match(text(render()), /No Pi conversations are available/);
       assert.equal(queries.length, 0, "removed source cannot keep querying");
     } finally {
       effects.forEach((fn) => fn());

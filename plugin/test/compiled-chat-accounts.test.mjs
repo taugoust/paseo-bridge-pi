@@ -353,6 +353,7 @@ test("Work and BTW register current and newly observed background Pi children wi
     },
     rpc: async () => ({}),
     addScreen: () => () => {},
+    addCommandCenterItem: () => () => {},
     addWorkspacePanel: () => () => {},
     openPanel() {},
     addComposerPill(input) {
@@ -385,7 +386,7 @@ test("Work and BTW register current and newly observed background Pi children wi
         .filter((p) => p.agentId === current.id)
         .map((p) => p.id)
         .sort(),
-      ["pi-btw", "work"],
+      ["pi-btw"],
     );
     const future = Object.freeze({ ...current, id: "new-background-child" });
     for (const { options, observer } of observers)
@@ -396,7 +397,7 @@ test("Work and BTW register current and newly observed background Pi children wi
         .filter((p) => p.agentId === future.id)
         .map((p) => p.id)
         .sort(),
-      ["pi-btw", "work"],
+      ["pi-btw"],
     );
     assert.equal(current.visibility, "background");
     assert.equal(future.visibility, "background");
@@ -447,6 +448,7 @@ test("shared controls keep exactly one registration through overlapping contribu
       },
       rpc: async () => ({}),
       addScreen: () => () => {},
+      addCommandCenterItem: () => () => {},
       addWorkspacePanel: (input) => {
         const panel = { ...input, removed: false };
         panels.push(panel);
@@ -511,7 +513,7 @@ test("shared controls keep exactly one registration through overlapping contribu
     });
     const child = Object.freeze({ ...main, id: "child", visibility: "background" });
     const future = Object.freeze({ ...child, id: "future-child" });
-    const expected = ["pi-btw", "pi-codex-account", "work"];
+    const expected = ["pi-btw", "pi-codex-account"];
     const ids = (id) =>
       h
         .live(id)
@@ -546,16 +548,10 @@ test("shared controls keep exactly one registration through overlapping contribu
       "one owner releasing cannot remove the remaining owner controls",
     );
     assert.equal(h.options[0].signal.aborted, false);
-    const oldWork = h.live(child.id).find((p) => p.id === "work");
     upsert({ ...child, workspaceId: "moved" });
     assert.ok(retained.every((p) => p.removed));
     assert.ok(h.live(child.id).every((p) => p.workspaceId === "moved"));
-    oldWork.button.behavior.onPress();
-    assert.equal(h.opened.length, 0, "stale Work actions cannot target the new workspace");
-    h.live(child.id)
-      .find((p) => p.id === "work")
-      .button.behavior.onPress();
-    assert.deepEqual(h.opened, [["work", { workspaceId: "moved", location: "workspace" }]]);
+    assert.ok(!h.live(child.id).some((p) => p.id === "work"));
     for (const ineligible of [
       { archivedAt: "archived" },
       { provider: "codex" },
@@ -576,7 +572,7 @@ test("shared controls keep exactly one registration through overlapping contribu
     assert.ok(h.panels.every((p) => p.removed));
     assert.equal(h.options[0].signal.aborted, true);
     assert.equal(other.options[0].signal.aborted, false);
-    assert.equal(other.live(main.id).length, 3);
+    assert.equal(other.live(main.id).length, 2);
     snapshot([main, child]);
     upsert(future);
     assert.equal(
@@ -663,7 +659,7 @@ test("disposing before subscription bootstrap prevents late registration; a fres
   }
 });
 
-test("full plugin contribution leaves the account pill to paseo-accounts and leases Work/BTW controls", async () => {
+test("full plugin contribution leaves the account pill to paseo-accounts and leases BTW controls", async () => {
   const load = (name) => {
     if (name === "@getpaseo/plugin/client") return translationApi;
     if (name === "@getpaseo/plugin") return { defineRpc: (x) => x, defineSettings: (x) => x };
@@ -743,7 +739,7 @@ test("full plugin contribution leaves the account pill to paseo-accounts and lea
         .filter((p) => ["work", "pi-btw", "pi-codex-account"].includes(p.id))
         .map((p) => p.id)
         .sort(),
-      ["pi-btw", "work"],
+      ["pi-btw"],
     );
     assert.equal(
       pills.some((p) => p.id === "pi-codex-account"),
