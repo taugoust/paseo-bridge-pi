@@ -167,7 +167,11 @@ test(
         before: () => () => {},
       });
       let wrongWorkspace = false,
-        loseReply = false;
+        loseReply = false,
+        statusOverride,
+        statusFailure = false,
+        holdControl = false,
+        releaseControl;
       const opened = [],
         navigated = [],
         requests = [],
@@ -198,6 +202,8 @@ test(
         const row = handlers.get(contract.name);
         row.contract.input.parse(input);
         requests.push({ name: contract.name, input });
+        if (contract.name === "workflows_status" && statusFailure)
+          throw Error("retry-stage failure");
         let done;
         if (contract.name === "workflows_control")
           pending.push(new Promise((resolve) => (done = resolve)));
@@ -205,6 +211,10 @@ test(
           const result = await row.handler(input, handlerContext);
           row.contract.output.parse(result);
           if (loseReply && contract.name === "workflows_control") throw Error("lost reply");
+          if (contract.name === "workflows_control" && holdControl)
+            await new Promise((resolve) => (releaseControl = resolve));
+          if (contract.name === "workflows_status" && statusOverride)
+            return row.contract.output.parse(statusOverride);
           return result;
         } finally {
           done?.();
@@ -213,7 +223,12 @@ test(
       let hook = 0,
         options,
         data,
-        isError = false;
+        isError = false,
+        notifyRender,
+        notifiedTree,
+        retryStageTree,
+        retryStageErrorState,
+        notificationCount = 0;
       const states = [],
         effects = [],
         observers = [],
@@ -235,7 +250,19 @@ test(
             data = await options.queryFn();
             isError = false;
           } catch {
+            // TanStack Query exposes failureReason while retrying, before isError
+            // becomes true. Notify/render this intermediate state as QueryObserver does.
+            if (options.notifyOnChangeProps === "all") {
+              notificationCount++;
+              retryStageErrorState = isError;
+              retryStageTree = notifyRender?.();
+              notifiedTree = retryStageTree;
+            }
             isError = true;
+          }
+          if (options.notifyOnChangeProps === "all") {
+            notificationCount++;
+            notifiedTree = notifyRender?.();
           }
           return { data, isError };
         },
@@ -349,6 +376,7 @@ test(
         hook = 0;
         return panels.get("pi-workflows").Component(props);
       };
+      notifyRender = () => render();
       const idle = async () => {
         const deadline = Date.now() + 10000;
         while (states[0]?.pending && Date.now() < deadline) await tick();
@@ -361,6 +389,8 @@ test(
       };
       let tree = render();
       await query.refetch();
+      assert.ok(notificationCount > 0, "initial successful status notifies the view");
+      assert.match(text(notifiedTree), /No goals yet/);
       tree = render();
       nodes(tree)
         .find((n) => n.props?.accessibilityLabel === "Goal objective")
@@ -387,6 +417,126 @@ test(
       tree = render();
       assert.equal(paidIntents, 1);
       assert.match(text(tree), /Native goal preview/);
+
+      // QueryObserver must notify even though available:false is a successful
+      // response (isError remains false). A callback from the previous render
+      // must re-check the live binding/availability before sending a mutation.
+      const stalePause = button(tree, "Pause Goal");
+      const controlsBeforeUnavailable = requests.filter(
+        (r) => r.name === "workflows_control",
+      ).length;
+      const richStatus = {
+        ...data,
+        snapshot: {
+          ...data.snapshot,
+          capabilities: { delegatedGoals: true, delegatedGoalExecution: true },
+          delegatedGoals: {
+            version: 1,
+            revision: 1,
+            entries: Array.from({ length: 62 }, (_, index) => ({
+              id: randomUUID(),
+              revision: 1,
+              text: `Delegated fixture goal ${index + 1}`,
+              status: "complete",
+              tasks: [],
+              child: null,
+              tokenBudget: null,
+              tokensUsed: 0,
+              automaticTurns: 0,
+              noProgressTurns: 0,
+              summary: null,
+              waiting: null,
+            })),
+          },
+        },
+      };
+      statusOverride = richStatus;
+      await query.refetch();
+      tree = notifiedTree;
+      assert.match(
+        text(tree),
+        /Completed · 62/,
+        "reactive render shows real-shaped delegated history",
+      );
+      statusOverride = { available: false, sessionId: null, runtimeEpoch: null, snapshot: null };
+      await query.refetch();
+      tree = notifiedTree;
+      assert.ok(notificationCount > 0);
+      assert.equal(isError, false);
+      assert.match(text(tree), /Completed · 62/, "history remains visible through withdrawal");
+      assert.equal(button(tree, "New goal").props.disabled, true);
+      stalePause.props.onPress();
+      await tick();
+      assert.equal(
+        requests.filter((r) => r.name === "workflows_control").length,
+        controlsBeforeUnavailable,
+        "stale callbacks cannot send a mutation after identity withdrawal",
+      );
+      statusOverride = richStatus;
+      await query.refetch();
+      tree = notifiedTree;
+      assert.match(text(tree), /Completed · 62/, "same-data recovery keeps the last-good history");
+      assert.equal(button(tree, "New goal").props.disabled, false, "verified recovery unlocks");
+
+      const priorBindingCallback = button(tree, "Pause Goal");
+      const requestsBeforeBindingSwap = requests.filter(
+        (r) => r.name === "workflows_control",
+      ).length;
+      const replacementRuntimeEpoch = randomUUID();
+      statusOverride = { ...richStatus, runtimeEpoch: replacementRuntimeEpoch };
+      await query.refetch();
+      tree = notifiedTree;
+      assert.equal(
+        data.runtimeEpoch,
+        replacementRuntimeEpoch,
+        "positive replacement binding was delivered",
+      );
+      priorBindingCallback.props.onPress();
+      await tick();
+      assert.equal(
+        requests.filter((r) => r.name === "workflows_control").length,
+        requestsBeforeBindingSwap,
+        "callback captured under a replaced positive binding cannot mutate",
+      );
+      assert.equal(
+        button(tree, "New goal").props.disabled,
+        false,
+        "new positive binding is verified",
+      );
+
+      const oldSourceCallback = button(tree, "Pause Goal");
+      const requestsBeforeSourceSwap = requests.filter(
+        (r) => r.name === "workflows_control",
+      ).length;
+      props.agentId = "agent-b";
+      render();
+      oldSourceCallback.props.onPress();
+      await tick();
+      assert.equal(
+        requests.filter((r) => r.name === "workflows_control").length,
+        requestsBeforeSourceSwap,
+        "callback captured for source A cannot mutate after rendering source B",
+      );
+      props.agentId = "agent";
+      tree = render();
+      statusOverride = undefined;
+      await query.refetch();
+      tree = notifiedTree;
+
+      statusFailure = true;
+      const retryNotificationsBefore = notificationCount;
+      await query.refetch();
+      assert.ok(notificationCount >= retryNotificationsBefore + 2, "retry-stage error is notified");
+      assert.equal(isError, true);
+      assert.equal(retryStageErrorState, false, "retry-stage render happens before isError");
+      assert.equal(button(retryStageTree, "New goal").props.disabled, true);
+      assert.equal(isError, true, "terminal query state follows the locked retry-stage render");
+      assert.equal(button(notifiedTree, "New goal").props.disabled, true);
+      statusFailure = false;
+      await query.refetch();
+      tree = notifiedTree;
+      assert.equal(button(tree, "New goal").props.disabled, false, "same-binding recovery unlocks");
+
       loseReply = true;
       button(tree, "Pause Goal").props.onPress();
       await pending.at(-1);
@@ -422,6 +572,22 @@ test(
       assert.match(opened[0].idempotencyKey, /^pi-worktree:/);
       assert.equal(navigated[0].workspaceId, "new-workspace");
       assert.equal(paidIntents, 1, "opening a workspace starts no model");
+
+      // A mutation can finish after the view switches source. Its response must
+      // not navigate from, or otherwise complete a caller in, the old view.
+      releaseControl = undefined;
+      holdControl = true;
+      button(tree, "Open new workspace").props.onPress();
+      while (!releaseControl) await tick();
+      props.agentId = "agent-b";
+      render();
+      releaseControl();
+      holdControl = false;
+      await pending.at(-1);
+      await idle();
+      assert.equal(navigated.length, 1, "late response cannot navigate after source switch");
+      props.agentId = "agent";
+      tree = render();
       const previous = requests.find((r) => r.name === "workflows_control").input;
       wrongWorkspace = true;
       await assert.rejects(rpc(handlers.get("workflows_control").contract, previous), /workspace/);

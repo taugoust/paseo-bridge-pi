@@ -141,9 +141,11 @@ function WorkflowsView({
     memories.set(sourceKey, saved);
   }
   const [, update] = useState(0),
-    mounted = useRef(true);
+    mounted = useRef(true),
+    currentSourceKey = useRef(sourceKey);
+  currentSourceKey.current = sourceKey;
   const redraw = () => {
-    if (mounted.current) update((n) => n + 1);
+    if (mounted.current && currentSourceKey.current === sourceKey) update((n) => n + 1);
   };
   useEffect(() => {
     mounted.current = true;
@@ -204,7 +206,7 @@ function WorkflowsView({
         return result;
       } catch (error) {
         if (sequence === saved.sequence) {
-          saved.refreshUnavailable = !!saved.lastGood;
+          saved.refreshUnavailable = true;
           saved.unavailable = !saved.lastGood;
         }
         throw error;
@@ -218,6 +220,10 @@ function WorkflowsView({
         : 5000,
     refetchOnReconnect: true,
     staleTime: 0,
+    // Workflow availability can change while `isError` stays false (for example,
+    // a successful available:false response), and retry failures are observable
+    // before TanStack Query transitions to its terminal error state.
+    notifyOnChangeProps: "all",
   });
   const lastGood = saved.lastGood,
     lastGoodData = workflowStatusView({
@@ -269,11 +275,40 @@ function WorkflowsView({
     dialog?.message && removalPreview?.success
       ? [dialog.message, describeRemovalLoss(removalPreview.data)].filter(Boolean).join("\n\n")
       : dialog?.message;
+  function liveSourceBindingMatches() {
+    const latest = saved.latestStatus;
+    if (
+      !mounted.current ||
+      currentSourceKey.current !== sourceKey ||
+      latest?.sourceKey !== sourceKey ||
+      latest.result.available !== true ||
+      !latest.result.sessionId ||
+      !latest.result.runtimeEpoch ||
+      !latest.result.snapshot
+    )
+      return false;
+    const latestBinding = JSON.stringify([
+      latest.result.sessionId,
+      latest.result.runtimeEpoch,
+      latest.result.snapshot.serviceEpoch,
+    ]);
+    return !!saved.binding && saved.binding === latestBinding && saved.binding === binding;
+  }
+  function mutationStillSafe() {
+    return (
+      liveSourceBindingMatches() &&
+      !locked &&
+      !saved.pending &&
+      !saved.refreshUnavailable &&
+      !(saved.failedAt > 0 && saved.refreshed <= saved.failedAt)
+    );
+  }
   async function post(
     fields: Record<string, unknown>,
   ): Promise<false | { snapshot: WorkflowSnapshot }> {
-    if (locked || saved.pending || !snapshot || !data?.runtimeEpoch || !data.sessionId)
-      return false;
+    // Event handlers may outlive the render that created them. Recheck mutable
+    // source/binding/availability state immediately before sending the RPC.
+    if (!mutationStillSafe() || !snapshot || !data?.runtimeEpoch || !data.sessionId) return false;
     saved.pending = true;
     saved.error = undefined;
     redraw();
@@ -290,7 +325,8 @@ function WorkflowsView({
         } as WorkflowRequest,
       });
       await query.refetch();
-      if (result.openedWorkspaceId && mounted.current && saved.binding === binding) {
+      if (!liveSourceBindingMatches()) return false;
+      if (result.openedWorkspaceId) {
         if (navigation?.openWorkspace)
           navigation.openWorkspace({
             workspaceId: result.openedWorkspaceId,
