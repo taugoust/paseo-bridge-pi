@@ -27,6 +27,9 @@ import {
 } from "./tmux-fork.js";
 
 const CONNECT_TIMEOUT_MS = 500;
+const TAKEOVER_POLL_MS = 1000;
+// Bridge sockets a terminal Pi for this session would open. Set once main() knows the session.
+let takeoverPaths = [];
 const args = process.argv.slice(2);
 
 // Keep in sync with extension/index.ts (pipePathForSession).
@@ -132,6 +135,44 @@ function bridge(socket, sessionFile) {
   socket.on("error", enterTombstone);
 }
 
+// #74: Paseo started a real Pi while no terminal Pi ran. That Pi runs in RPC mode, so it opens
+// no bridge and registers no owner. When a terminal Pi later opens its bridge for the same
+// session, stop ours so only one Pi writes the session file, and exit. The terminal Pi asks
+// Paseo to reconnect, and the next shim bridges to it.
+function handOverToTerminal(child, { switched = () => false, beforeNotice = () => {} } = {}) {
+  if (!takeoverPaths.length) return;
+  const force = (process.env.PI_PASEO_BRIDGE_FORCE ?? "").toLowerCase();
+  if (["1", "true", "on"].includes(force)) return; // Our own child then opens these sockets.
+  let probing = false;
+  const timer = setInterval(async () => {
+    if (probing || switched() || child.exitCode !== null) return;
+    const present = takeoverPaths.filter((candidate) => fs.existsSync(candidate));
+    if (!present.length) return;
+    probing = true;
+    try {
+      for (const candidate of present) {
+        const socket = await tryConnect(candidate);
+        if (!socket) continue; // A stale socket file is not a live terminal Pi.
+        socket.destroy();
+        if (switched() || child.exitCode !== null) return;
+        clearInterval(timer);
+        beforeNotice();
+        writeJsonLine({
+          type: "process_exit",
+          error: "A terminal Pi opened this session, so Paseo's own Pi stopped. Reconnecting.",
+        });
+        child.kill("SIGTERM");
+        setTimeout(() => child.kill("SIGKILL"), 5000).unref();
+        return;
+      }
+    } finally {
+      probing = false;
+    }
+  }, TAKEOVER_POLL_MS);
+  timer.unref();
+  child.once("exit", () => clearInterval(timer));
+}
+
 function resolveRealPi() {
   const override = process.env.PI_REAL_BIN;
   if (override) {
@@ -184,6 +225,7 @@ function passthrough() {
   const child = spawn(real.command, [...real.prefix, ...args], {
     stdio: "inherit",
   });
+  handOverToTerminal(child);
   child.on("error", (err) => {
     process.stderr.write(`pi-paseo-shim: failed to spawn real pi: ${err.message}\n`);
     process.exit(1);
@@ -286,6 +328,10 @@ function forkAwarePassthrough() {
   let firstPromptSeen = false;
   child.stdout.pipe(process.stdout);
   child.stderr.pipe(process.stderr);
+  handOverToTerminal(child, {
+    switched: () => switched,
+    beforeNotice: () => child.stdout.unpipe(process.stdout),
+  });
   child.on("error", (error) => {
     if (!switched) {
       process.stderr.write(`pi-paseo-shim: failed to spawn real pi: ${error.message}\n`);
@@ -433,7 +479,8 @@ async function main() {
       ...(assignedAgentId ? [pipePathForAgent(assignedAgentId)] : []),
       pipePathForSession(sessionFile),
     ];
-    for (const pipePath of [...new Set(candidatePaths)]) {
+    takeoverPaths = [...new Set(candidatePaths)];
+    for (const pipePath of takeoverPaths) {
       const socket = await tryConnect(pipePath);
       if (socket) {
         bridge(socket, sessionFile);
@@ -450,6 +497,7 @@ async function main() {
   }
   const target = parseTmuxTarget();
   if (target) {
+    takeoverPaths = []; // The topology relay launches and owns the terminal Pi itself.
     await topologyRelay({ target, args, sessionFile, waitForSocket });
     return;
   }
