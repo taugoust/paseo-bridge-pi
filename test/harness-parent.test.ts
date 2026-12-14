@@ -36,3 +36,31 @@ test("does not label roots or workers whose parent is absent", () => {
     assert.equal(harnessParentAgentId(id, [parent]), null);
   assert.equal(harnessParentAgentId("parent-session", []), null);
 });
+
+test("matches parents whose session file is not named after the session id", () => {
+  const paseoCreated = {
+    lifecycle: "active",
+    sessionFile: "/home/u/.pi/paseo-bridge/sessions/1797280641412_7f4578ed.jsonl",
+    agentId: "paseo-created-agent",
+  };
+  // Records written by this bridge carry the Pi session id.
+  assert.equal(
+    harnessParentAgentId("01a27646-session", [{ ...paseoCreated, sessionId: "01a27646-session" }]),
+    paseoCreated.agentId,
+  );
+  // Older records fall back to the session file's header.
+  const headers: Record<string, string> = { [paseoCreated.sessionFile]: "01a27646-session" };
+  assert.equal(
+    harnessParentAgentId("01a27646-session", [paseoCreated], (file) => headers[file] ?? null),
+    paseoCreated.agentId,
+  );
+  // A record with a different recorded id is not read again.
+  assert.equal(
+    harnessParentAgentId(
+      "01a27646-session",
+      [{ ...paseoCreated, sessionId: "other" }],
+      () => "01a27646-session",
+    ),
+    null,
+  );
+});
