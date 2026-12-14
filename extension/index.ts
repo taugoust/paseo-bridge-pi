@@ -2346,6 +2346,14 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
     return path.join(runtimeRegistryDir, `${key}.json`);
   }
 
+  function currentPiSessionId(): string | null {
+    try {
+      return latestCtx?.sessionManager.getSessionId() ?? null;
+    } catch {
+      return null;
+    }
+  }
+
   function writeRuntimeRecord(sessionFile: string, cwd: string): void {
     try {
       fs.mkdirSync(runtimeRegistryDir, { recursive: true, mode: 0o700 });
@@ -2392,6 +2400,8 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
             ...harnessRuntimeMetadata(),
             processStartToken: processStartToken(),
             sessionFile: path.resolve(sessionFile),
+            // Harness workers find their parent's Paseo agent by this id.
+            sessionId: currentPiSessionId(),
             bridgeSocket: pipePathForSession(sessionFile),
             agentId:
               currentAgentId ??
