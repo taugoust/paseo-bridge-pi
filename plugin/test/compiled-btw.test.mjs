@@ -2,7 +2,7 @@ import { translationApi } from "./translation-api.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createRequire } from "node:module";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL, fileURLToPath } from "node:url";
@@ -20,8 +20,8 @@ const tick = () => new Promise((resolve) => setImmediate(resolve));
 const nodes = (x) =>
   !x || typeof x !== "object" ? [] : [x, ...[x.props?.children].flat(Infinity).flatMap(nodes)];
 const text = (x) =>
-  typeof x === "string"
-    ? x
+  typeof x === "string" || typeof x === "number"
+    ? String(x)
     : !x || typeof x !== "object"
       ? ""
       : [x.props?.children].flat(Infinity).map(text).join("");
@@ -43,7 +43,17 @@ test(
     const dir = await mkdtemp(join(tmpdir(), "btw-ui-")),
       calls = [],
       model = { provider: "openai", id: "gpt-6-luna", api: "openai-responses" };
+    // BTW picks its model by tier; give the test its own tier table.
+    const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
+    process.env.PI_CODING_AGENT_DIR = join(dir, "agent");
+    await mkdir(process.env.PI_CODING_AGENT_DIR);
+    await writeFile(
+      join(process.env.PI_CODING_AGENT_DIR, "model-tiers.json"),
+      JSON.stringify({ openai: { cheap: model.id } }),
+    );
     const ctx = {
+      model,
+      getSystemPrompt: () => "Parent system prompt",
       sessionManager: {
         getSessionId: () => "session",
         getBranch: () => [
@@ -114,7 +124,7 @@ test(
         pathToFileURL(resolve(process.env.PASEO_PLUGIN_COMPILER))
       );
       const { clientBundle, serverBundle } = await compilePlugin({
-        client: resolve(root, "index.client.tsx"),
+        client: resolve(root, "private-engine-client-fixture.tsx"),
         server: resolve(root, "index.server.ts"),
       });
       const handlers = new Map();
@@ -130,6 +140,7 @@ test(
         registerSettings() {},
         registerUsageSource: () => () => {},
         before: () => () => {},
+        addHook: () => () => {},
       });
       let wrongWorkspace = false,
         loseReply = false;
@@ -197,12 +208,26 @@ test(
           return { data, isError };
         },
       };
+      const componentSlots = new Map(),
+        renderCounts = new Map();
       const jsx = (type, props, key) => {
         assert.ok(
           typeof type === "string" || typeof type === "function",
           `Missing host UI export ${type}`,
         );
-        return typeof type === "function" ? type(props) : { type, props, key };
+        if (typeof type !== "function") return { type, props, key };
+        const count = renderCounts.get(type) ?? 0;
+        renderCounts.set(type, count + 1);
+        const identity = type.name + ":" + (key ?? count);
+        if (!componentSlots.has(identity))
+          componentSlots.set(identity, (componentSlots.size + 1) * 1000);
+        const parentHook = hook;
+        hook = componentSlots.get(identity);
+        try {
+          return type(props);
+        } finally {
+          hook = parentHook;
+        }
       };
       const load = (name) => {
         if (name === "@getpaseo/plugin") return { defineRpc: (x) => x, defineSettings: (x) => x };
@@ -210,6 +235,8 @@ test(
           return { ...translationApi, useRpc: (contract) => (input) => rpc(contract, input) };
         if (name === "@getpaseo/plugin/client/react-native")
           return {
+            Icon: "Icon",
+            Modal: "Modal",
             ScrollView: "ScrollView",
             TextInput: "TextInput",
             copyText: async (value) => clipboard.push(value),
@@ -220,10 +247,46 @@ test(
             SettingsSection: "SettingsSection",
             SettingsSelect: "SettingsSelect",
           };
-        if (name === "react-native") return { View: "View", Text: "Text", Pressable: "Pressable" };
+        if (name === "react-native")
+          return {
+            AccessibilityInfo: {
+              isReduceMotionEnabled: async () => true,
+              addEventListener: () => ({ remove() {} }),
+            },
+            Animated: {
+              Value: class {
+                interpolate() {
+                  return this;
+                }
+                setValue() {}
+              },
+              timing: () => ({ start() {}, stop() {} }),
+              loop: () => ({ start() {}, stop() {} }),
+              View: "View",
+            },
+            Easing: { linear: (value) => value },
+            Image: "Image",
+            Linking: { openURL: async () => {} },
+            Platform: { OS: "web", select: (options) => options.web ?? options.default },
+            View: "View",
+            Text: "Text",
+            Pressable: "Pressable",
+          };
         if (name === "react/jsx-runtime") return { jsx, jsxs: jsx, Fragment: "Fragment" };
         if (name === "react")
           return {
+            useEffect: (effect) => {
+              effect();
+            },
+            useLayoutEffect: (effect) => {
+              effect();
+            },
+            useMemo: (factory) => factory(),
+            useRef: (value) => {
+              const i = hook++;
+              if (!(i in states)) states[i] = { current: value };
+              return states[i];
+            },
             useState: (initial) => {
               const i = hook++;
               if (!(i in states)) states[i] = typeof initial === "function" ? initial() : initial;
@@ -302,10 +365,14 @@ test(
       };
       const render = () => {
         hook = 0;
+        renderCounts.clear();
         return panels.get("pi-btw").Component(props);
       };
       const button = (tree, label) => {
-        const node = nodes(tree).find((n) => n.type === "Pressable" && text(n) === label);
+        const node = nodes(tree).find(
+          (n) =>
+            n.type === "Pressable" && (text(n) === label || n.props.accessibilityLabel === label),
+        );
         assert.ok(node, label);
         return node;
       };
@@ -315,13 +382,19 @@ test(
       const input = nodes(tree).find((n) => n.type === "TextInput");
       input.props.onChangeText("Explain this");
       tree = render();
-      const ask = button(tree, "Ask BTW");
+      const ask = button(tree, "Send message");
       ask.props.onPress();
       ask.props.onPress();
       await pendingControls.at(-1);
       await tick();
+      // The model call starts after session routing resolves.
+      const callDeadline = Date.now() + 10000;
+      while (!calls.length && Date.now() < callDeadline) await tick();
       assert.equal(calls.length, 1);
-      assert.equal(states[0].busy, false);
+      assert.equal(
+        states.some((value) => value?.busy === true),
+        false,
+      );
       tree = render();
       await query.refetch();
       tree = render();
@@ -334,7 +407,7 @@ test(
       await query.refetch();
       tree = render();
       assert.match(text(tree), /Finished answer/);
-      button(tree, "Copy answer").props.onPress();
+      button(tree, "Copy response").props.onPress();
       await tick();
       assert.deepEqual(clipboard, ["Finished answer"]);
       assert.ok(
@@ -346,18 +419,18 @@ test(
         .props.onChangeText("Second question");
       tree = render();
       loseReply = true;
-      button(tree, "Send follow-up").props.onPress();
+      button(tree, "Send message").props.onPress();
       await pendingControls.at(-1);
       await tick();
       tree = render();
       assert.match(text(tree), /may have completed/);
-      assert.equal(button(tree, "Send follow-up").props.disabled, true);
+      assert.equal(button(tree, "Send message").props.disabled, true);
       assert.equal(calls.length, 2);
       const count = requests.filter((r) => r.name === "btw_control").length;
       states.length = 0;
       tree = render();
       assert.equal(
-        button(tree, "Send follow-up").props.disabled,
+        button(tree, "Send message").props.disabled,
         true,
         "uncertain lock survives panel remount",
       );
@@ -369,7 +442,11 @@ test(
       loseReply = false;
       await query.refetch();
       tree = render();
-      button(tree, "I reviewed the refreshed status").props.onPress();
+      assert.equal(
+        nodes(tree).some((n) => text(n) === "I reviewed the refreshed chat"),
+        false,
+        "reopened BTW is a new isolated chat, not a retry of the uncertain old chat",
+      );
       calls[1].finish();
       await tick();
       await query.refetch();
@@ -386,6 +463,8 @@ test(
       stop();
       service.dispose();
       endpoint.close();
+      if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+      else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
       await rm(dir, { recursive: true, force: true });
     }
   },

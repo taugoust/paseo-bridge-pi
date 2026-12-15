@@ -178,12 +178,17 @@ test(
     const transport = new BridgeTransport(join(root, "parent-session.jsonl"), bridgePath);
     const handlers = new Map();
     const load = (name) => {
-      if (name === "@getpaseo/plugin") return { defineRpc: (contract) => contract };
+      if (name === "@getpaseo/plugin")
+        return { defineSettings: (contract) => contract, defineRpc: (contract) => contract };
       if (name === "node:os") return { ...require(name), homedir: () => home };
       return require(name);
     };
     const contribute = (0, eval)(serverBundle)(load).default;
     const cleanup = contribute({
+      registerSettings() {},
+      registerUsageSource: () => () => {},
+      before: () => () => {},
+      addHook: () => () => {},
       handle: (contract, handler) => handlers.set(contract.name, { contract, handler }),
     });
     let controller;

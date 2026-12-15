@@ -1,4 +1,5 @@
 import test from "node:test";
+import { createExternalStoreHook } from "./external-store-hook-fixture.mjs";
 import { translationApi } from "./translation-api.mjs";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
@@ -20,8 +21,8 @@ const tick = () => new Promise((resolve) => setImmediate(resolve));
 const nodes = (x) =>
   !x || typeof x !== "object" ? [] : [x, ...[x.props?.children].flat(Infinity).flatMap(nodes)];
 const text = (x) =>
-  typeof x === "string"
-    ? x
+  typeof x === "string" || typeof x === "number"
+    ? String(x)
     : !x || typeof x !== "object"
       ? ""
       : [x.props?.children].flat(Infinity).map(text).join("");
@@ -58,6 +59,7 @@ test(
     await writeFile(join(cwd, "seed"), "fixture");
     git("add", ".");
     git("-c", "commit.gpgsign=false", "commit", "-m", "Fixture");
+    git("worktree", "add", "-b", "fixture-worktree", join(dir, "other"));
     let paidIntents = 0,
       stops = 0;
     const runtime = {
@@ -65,25 +67,7 @@ test(
       activeGoal: undefined,
       snapshotSettingsApplicationState: () => ({}),
     };
-    const commands = {
-      async startGoal(text, tokenBudget) {
-        paidIntents++;
-        runtime.activeGoal = {
-          id: randomUUID(),
-          text,
-          tokenBudget,
-          status: "active",
-          tokensUsed: 0,
-          automaticModelTurns: 0,
-          toolFreeRepeatCount: 0,
-          iteration: 0,
-        };
-      },
-      pauseGoal() {
-        stops++;
-        runtime.activeGoal.status = "paused";
-      },
-    };
+    const commands = {}; // Saved controls never operate a root Goal engine.
     const ctx = {
       cwd,
       model: { provider: "openai", id: "gpt-6-luna" },
@@ -114,6 +98,39 @@ test(
             killed: !!error.killed,
           };
         }
+      },
+    };
+    // Only the external paid-execution boundary is controlled; registry and
+    // private service/bridge/client stay real. Create must never call this seam.
+    const previousExecutor = globalThis.__paeDelegatedGoalExecutorV1;
+    globalThis.__paeDelegatedGoalExecutorV1 = {
+      protocol: 1,
+      sessionId: ctx.sessionManager.getSessionId(),
+      executionAvailable: () => true,
+      async start(entry) {
+        assert.equal(runtime.activeGoal, undefined);
+        paidIntents++;
+        return {
+          taskId: "task:" + entry.id,
+          childId: "child:" + entry.id + ":1",
+          jobId: "job:" + entry.id + ":1",
+          attempt: 1,
+        };
+      },
+      async pause(entry) {
+        assert.ok(entry.child);
+        stops++;
+      },
+      async resume(entry) {
+        assert.ok(entry.child);
+        assert.equal(runtime.activeGoal, undefined);
+        paidIntents++;
+        return {
+          ...entry.child,
+          childId: "child:" + entry.id + ":" + (entry.child.attempt + 1),
+          jobId: "job:" + entry.id + ":" + (entry.child.attempt + 1),
+          attempt: entry.child.attempt + 1,
+        };
       },
     };
     const service = createWorkflowService(pi, ctx, runtime, commands, {
@@ -150,7 +167,7 @@ test(
           pathToFileURL(resolve(process.env.PASEO_PLUGIN_COMPILER))
         ),
         { clientBundle, serverBundle } = await compilePlugin({
-          client: resolve(root, "index.client.tsx"),
+          client: resolve(root, "private-engine-client-fixture.tsx"),
           server: resolve(root, "index.server.ts"),
         });
       const handlers = new Map();
@@ -165,6 +182,7 @@ test(
         registerSettings() {},
         registerUsageSource: () => () => {},
         before: () => () => {},
+        addHook: () => () => {},
       });
       let wrongWorkspace = false,
         loseReply = false,
@@ -190,6 +208,7 @@ test(
             }),
           },
           workspaces: {
+            list: async () => ({ entries: [], pageInfo: { hasMore: false } }),
             ref: () => ({ refresh: async () => ({ projectId: "project" }) }),
             create: async (input) => {
               opened.push(input);
@@ -267,12 +286,51 @@ test(
           return { data, isError };
         },
       };
+      // Component instances own their hook slots and effect cleanups. A component
+      // that a render no longer reaches is unmounted, as React would.
+      const componentSlots = new Map(),
+        renderCounts = new Map(),
+        componentCleanups = new Map(),
+        rendered = new Set();
+      let currentComponent,
+        nextSlot = 1;
+      const addCleanup = (cleanup) => {
+        if (!cleanup) return;
+        effects.push(cleanup);
+        if (currentComponent === undefined) return;
+        if (!componentCleanups.has(currentComponent)) componentCleanups.set(currentComponent, []);
+        componentCleanups.get(currentComponent).push(cleanup);
+      };
+      const unmountUnrendered = () => {
+        for (const [identity, slot] of componentSlots) {
+          if (rendered.has(identity)) continue;
+          componentSlots.delete(identity);
+          for (const cleanup of componentCleanups.get(identity) ?? []) cleanup();
+          componentCleanups.delete(identity);
+          for (let index = slot; index < slot + 1000; index++) delete states[index];
+        }
+      };
       const jsx = (type, props, key) => {
         assert.ok(
           typeof type === "string" || typeof type === "function",
-          `Missing UI export ${type}`,
+          `Missing UI export ${type} (props: ${Object.keys(props ?? {})})`,
         );
-        return typeof type === "function" ? type(props) : { type, props, key };
+        if (typeof type !== "function") return { type, props, key };
+        const count = renderCounts.get(type) ?? 0;
+        renderCounts.set(type, count + 1);
+        const identity = type.name + ":" + (key ?? count);
+        rendered.add(identity);
+        if (!componentSlots.has(identity)) componentSlots.set(identity, nextSlot++ * 1000);
+        const parentHook = hook,
+          parentComponent = currentComponent;
+        hook = componentSlots.get(identity);
+        currentComponent = identity;
+        try {
+          return type(props);
+        } finally {
+          hook = parentHook;
+          currentComponent = parentComponent;
+        }
       };
       const useState = (initial) => {
         const i = hook++;
@@ -282,32 +340,94 @@ test(
           (value) => (states[i] = typeof value === "function" ? value(states[i]) : value),
         ];
       };
+      const additionalQueries = new Map(),
+        additionalQueryErrors = [];
       const load = (name) => {
         if (name === "@getpaseo/plugin") return { defineRpc: (x) => x, defineSettings: (x) => x };
         if (name === "@getpaseo/plugin/client")
-          return { ...translationApi, useRpc: (contract) => (input) => rpc(contract, input) };
+          return {
+            ...translationApi,
+            useRpc: (contract) => (input) => rpc(contract, input),
+            useAgent: (id) => {
+              assert.equal(id, "", "controlled executor has no native host agent mapping");
+              return undefined;
+            },
+          };
         if (name === "@getpaseo/plugin/client/react-native")
-          return { ScrollView: "ScrollView", TextInput: "TextInput" };
+          return { Icon: "Icon", ScrollView: "ScrollView", TextInput: "TextInput" };
         if (name === "@getpaseo/plugin/client/ui")
           return {
+            Modal: Object.assign(({ open, ...props }) => (open ? { type: "Modal", props } : null), {
+              Content: "ModalContent",
+            }),
+            SettingsAction: (props) => ({
+              type: "Pressable",
+              props: { ...props, children: props.actionLabel },
+            }),
+            Icon: "Icon",
+            Loading: "Loading",
+            Markdown: "Markdown",
             SettingsCard: "SettingsCard",
             SettingsSection: "SettingsSection",
             SettingsSelect: "SettingsSelect",
           };
-        if (name === "react-native") return { View: "View", Text: "Text", Pressable: "Pressable" };
+        if (name === "react-native")
+          return {
+            AccessibilityInfo: {
+              isReduceMotionEnabled: async () => true,
+              addEventListener: () => ({ remove() {} }),
+            },
+            Animated: {
+              Value: class {
+                interpolate() {
+                  return this;
+                }
+                setValue() {}
+              },
+              timing: () => ({ start() {}, stop() {} }),
+              loop: () => ({ start() {}, stop() {} }),
+              View: "View",
+            },
+            Easing: { linear: (value) => value },
+            Image: "Image",
+            Linking: { openURL: async () => {} },
+            Platform: { OS: "web", select: (options) => options.web ?? options.default },
+            View: "View",
+            Text: "Text",
+            Pressable: "Pressable",
+          };
         if (name === "react/jsx-runtime") return { jsx, jsxs: jsx, Fragment: "Fragment" };
         if (name === "react")
           return {
             useState,
+            useSyncExternalStore: createExternalStoreHook(useState, addCleanup),
             useRef: (value) => useState(() => ({ current: value }))[0],
-            useEffect: (effect) => {
-              const cleanup = effect();
-              if (cleanup) effects.push(cleanup);
-            },
+            useEffect: (effect) => addCleanup(effect()),
+            useLayoutEffect: (effect) => addCleanup(effect()),
+            useMemo: (factory) => factory(),
           };
         if (name === "@tanstack/react-query")
           return {
             useQuery: (o) => {
+              if (o.queryKey[0] === "pi-goal-agent") {
+                const key = JSON.stringify(o.queryKey);
+                if (!additionalQueries.has(key)) {
+                  const row = { data: undefined, isError: false, promise: undefined };
+                  row.promise = Promise.resolve()
+                    .then(o.queryFn)
+                    .then(
+                      (value) => {
+                        row.data = value;
+                      },
+                      (error) => {
+                        row.isError = true;
+                        additionalQueryErrors.push(error);
+                      },
+                    );
+                  additionalQueries.set(key, row);
+                }
+                return additionalQueries.get(key);
+              }
               options = o;
               return query;
             },
@@ -374,13 +494,24 @@ test(
       };
       const render = () => {
         hook = 0;
-        return panels.get("pi-workflows").Component(props);
+        renderCounts.clear();
+        rendered.clear();
+        // A refetch timer can fire after cleanup; it must not hide the test's own failure.
+        const panel = panels.get("pi-workflows");
+        if (!panel) return null;
+        const tree = panel.Component(props);
+        unmountUnrendered();
+        return tree;
       };
       notifyRender = () => render();
       const idle = async () => {
         const deadline = Date.now() + 10000;
-        while (states[0]?.pending && Date.now() < deadline) await tick();
-        assert.equal(states[0]?.pending, false);
+        while (states.some((value) => value?.pending === true) && Date.now() < deadline)
+          await tick();
+        assert.equal(
+          states.some((value) => value?.pending === true),
+          false,
+        );
       };
       const button = (tree, label) => {
         const node = nodes(tree).find((n) => n.type === "Pressable" && text(n) === label);
@@ -392,11 +523,13 @@ test(
       assert.ok(notificationCount > 0, "initial successful status notifies the view");
       assert.match(text(notifiedTree), /No goals yet/);
       tree = render();
+      button(tree, "New goal").props.onPress();
+      tree = render();
       nodes(tree)
-        .find((n) => n.props?.accessibilityLabel === "Goal objective")
+        .find((n) => n.type === "TextInput" && n.props?.accessibilityLabel === "New goal")
         .props.onChangeText("Native goal preview");
       tree = render();
-      const start = button(tree, "Start Goal");
+      const start = button(tree, "Create");
       start.props.onPress();
       start.props.onPress();
       await pending.at(-1);
@@ -409,6 +542,28 @@ test(
         1,
         "synchronous lock prevents duplicate start",
       );
+
+      const draft = data.snapshot.delegatedGoals.entries[0];
+      assert.equal(data.snapshot.delegatedGoals.entries.length, 1);
+      assert.equal(draft.status, "paused", "Create saves metadata without paid work");
+      assert.equal(draft.child, null);
+      assert.equal(data.snapshot.goal, null);
+      assert.equal(runtime.activeGoal, undefined);
+      const startCoordinator = button(tree, "Start");
+      startCoordinator.props.onPress();
+      startCoordinator.props.onPress();
+      await pending.at(-1);
+      await idle();
+      await query.refetch();
+      tree = render();
+      assert.equal(paidIntents, 0, "Start still requires explicit paid confirmation");
+      assert.equal(
+        requests.filter(
+          (r) => r.name === "workflows_control" && r.input.request.action === "goals.start",
+        ).length,
+        1,
+        "duplicate Start clicks send one intent",
+      );
       assert.match(text(tree), /paid model calls/);
       button(tree, "Confirm").props.onPress();
       await pending.at(-1);
@@ -416,12 +571,22 @@ test(
       await query.refetch();
       tree = render();
       assert.equal(paidIntents, 1);
+      const started = data.snapshot.delegatedGoals.entries[0];
+      assert.equal(started.id, draft.id);
+      assert.equal(started.status, "active");
+      assert.equal(started.child.attempt, 1);
+      const startRequest = requests.find(
+        (r) => r.name === "workflows_control" && r.input.request.action === "goals.start",
+      ).input;
+      await rpc(handlers.get("workflows_control").contract, startRequest);
+      assert.equal(paidIntents, 1, "exact request retry never starts another coordinator");
+      assert.equal(runtime.activeGoal, undefined);
       assert.match(text(tree), /Native goal preview/);
 
       // QueryObserver must notify even though available:false is a successful
       // response (isError remains false). A callback from the previous render
       // must re-check the live binding/availability before sending a mutation.
-      const stalePause = button(tree, "Pause Goal");
+      const stalePause = button(tree, "Pause");
       const controlsBeforeUnavailable = requests.filter(
         (r) => r.name === "workflows_control",
       ).length;
@@ -433,34 +598,65 @@ test(
           delegatedGoals: {
             version: 1,
             revision: 1,
-            entries: Array.from({ length: 62 }, (_, index) => ({
-              id: randomUUID(),
-              revision: 1,
-              text: `Delegated fixture goal ${index + 1}`,
-              status: "complete",
-              tasks: [],
-              child: null,
-              tokenBudget: null,
-              tokensUsed: 0,
-              automaticTurns: 0,
-              noProgressTurns: 0,
-              summary: null,
-              waiting: null,
-            })),
+            entries: [
+              ...data.snapshot.delegatedGoals.entries,
+              ...Array.from({ length: 62 }, (_, index) => ({
+                id: randomUUID(),
+                revision: 1,
+                text: `Delegated fixture goal ${index + 1}`,
+                status: "complete",
+                tasks: [],
+                child: null,
+                tokenBudget: null,
+                tokensUsed: 0,
+                automaticTurns: 0,
+                noProgressTurns: 0,
+                summary: null,
+                waiting: null,
+              })),
+            ],
           },
         },
       };
       statusOverride = richStatus;
       await query.refetch();
       tree = notifiedTree;
+      // The selected goal stays open; its list shows the delegated history.
+      assert.match(text(tree), /Native goal preview/);
+      button(tree, "Goals").props.onPress();
+      tree = render();
       assert.match(
         text(tree),
         /Completed · 62/,
         "reactive render shows real-shaped delegated history",
       );
+      // The active goal may reopen on its own; lock and history checks use the list.
+      const listView = () => {
+        const back = nodes(tree).find((n) => n.type === "Pressable" && text(n) === "Goals");
+        if (back) {
+          back.props.onPress();
+          tree = render();
+        }
+        return tree;
+      };
+      const openGoal = () => {
+        nodes(render())
+          .find((n) => n.type === "Pressable" && text(n).includes("Native goal preview"))
+          .props.onPress();
+        return (tree = render());
+      };
+      // Take a goal's Pause callback from its detail view, then return to the list.
+      const pauseFromDetail = () => {
+        const detail = openGoal();
+        const pause = button(detail, "Pause");
+        button(detail, "Goals").props.onPress();
+        tree = render();
+        return pause;
+      };
       statusOverride = { available: false, sessionId: null, runtimeEpoch: null, snapshot: null };
       await query.refetch();
       tree = notifiedTree;
+      listView();
       assert.ok(notificationCount > 0);
       assert.equal(isError, false);
       assert.match(text(tree), /Completed · 62/, "history remains visible through withdrawal");
@@ -475,10 +671,11 @@ test(
       statusOverride = richStatus;
       await query.refetch();
       tree = notifiedTree;
+      listView();
       assert.match(text(tree), /Completed · 62/, "same-data recovery keeps the last-good history");
       assert.equal(button(tree, "New goal").props.disabled, false, "verified recovery unlocks");
 
-      const priorBindingCallback = button(tree, "Pause Goal");
+      const priorBindingCallback = pauseFromDetail();
       const requestsBeforeBindingSwap = requests.filter(
         (r) => r.name === "workflows_control",
       ).length;
@@ -486,6 +683,7 @@ test(
       statusOverride = { ...richStatus, runtimeEpoch: replacementRuntimeEpoch };
       await query.refetch();
       tree = notifiedTree;
+      listView();
       assert.equal(
         data.runtimeEpoch,
         replacementRuntimeEpoch,
@@ -504,7 +702,7 @@ test(
         "new positive binding is verified",
       );
 
-      const oldSourceCallback = button(tree, "Pause Goal");
+      const oldSourceCallback = pauseFromDetail();
       const requestsBeforeSourceSwap = requests.filter(
         (r) => r.name === "workflows_control",
       ).length;
@@ -522,6 +720,7 @@ test(
       statusOverride = undefined;
       await query.refetch();
       tree = notifiedTree;
+      listView();
 
       statusFailure = true;
       const retryNotificationsBefore = notificationCount;
@@ -538,7 +737,8 @@ test(
       assert.equal(button(tree, "New goal").props.disabled, false, "same-binding recovery unlocks");
 
       loseReply = true;
-      button(tree, "Pause Goal").props.onPress();
+      openGoal();
+      button(tree, "Pause").props.onPress();
       await pending.at(-1);
       await idle();
       await query.refetch();
@@ -550,13 +750,40 @@ test(
       loseReply = false;
       await query.refetch();
       tree = render();
-      assert.equal(button(tree, "I reviewed the refreshed status"), undefined);
       assert.equal(
-        button(tree, "Resume Goal").props.disabled,
+        nodes(tree).some(
+          (n) => n.type === "Pressable" && text(n) === "I reviewed the refreshed status",
+        ),
+        false,
+      );
+      assert.equal(
+        button(tree, "Resume").props.disabled,
         false,
         "controls unlock once the refreshed state is in",
       );
       assert.equal(paidIntents, 1, "no automatic retry");
+      assert.equal(data.snapshot.delegatedGoals.entries[0].status, "paused");
+      assert.equal(data.snapshot.delegatedGoals.entries[0].child.taskId, started.child.taskId);
+      button(tree, "Resume").props.onPress();
+      await pending.at(-1);
+      await idle();
+      await query.refetch();
+      tree = render();
+      assert.equal(paidIntents, 1, "Resume requires a new explicit paid confirmation");
+      button(tree, "Confirm").props.onPress();
+      await pending.at(-1);
+      await idle();
+      await query.refetch();
+      tree = render();
+      const resumed = data.snapshot.delegatedGoals.entries[0];
+      assert.equal(paidIntents, 2);
+      assert.equal(resumed.status, "active");
+      assert.equal(resumed.id, draft.id);
+      assert.equal(resumed.child.taskId, started.child.taskId);
+      assert.equal(resumed.child.attempt, started.child.attempt + 1);
+      assert.notEqual(resumed.child.childId, started.child.childId);
+      assert.equal(data.snapshot.goal, null);
+      assert.equal(runtime.activeGoal, undefined);
       // Inventory is asynchronous and never blocks Goal controls.
       const inventoryDeadline = Date.now() + 10000;
       while (!data.snapshot.worktrees.length && Date.now() < inventoryDeadline) {
@@ -564,34 +791,67 @@ test(
         await query.refetch();
       }
       tree = render();
-      button(tree, "Open new workspace").props.onPress();
+      button(tree, "Show all worktrees").props.onPress();
+      tree = render();
+      const worktreeRow = nodes(tree).find(
+        (n) => n.type === "Pressable" && text(n).includes("fixture-worktree"),
+      );
+      assert.ok(worktreeRow, "actual Git worktree appears in inventory");
+      worktreeRow.props.onPress();
+      tree = render();
+      const openWorkspaceLink = nodes(tree).find(
+        (n) =>
+          n.type === "Pressable" &&
+          n.props.accessibilityLabel === "Open workspace " + join(dir, "other"),
+      );
+      assert.ok(openWorkspaceLink, "real worktree path link is available");
+      assert.equal(openWorkspaceLink.props.disabled, false);
+      openWorkspaceLink.props.onPress();
       await pending.at(-1);
       await idle();
-      assert.equal(opened[0].source.path, cwd);
+      assert.equal(opened[0].source.path, join(dir, "other"));
       assert.equal(opened[0].source.projectId, "project");
       assert.match(opened[0].idempotencyKey, /^pi-worktree:/);
+      // Navigation follows the client's post-mutation refresh.
+      const navigationDeadline = Date.now() + 10000;
+      while (!navigated.length && Date.now() < navigationDeadline) await tick();
       assert.equal(navigated[0].workspaceId, "new-workspace");
-      assert.equal(paidIntents, 1, "opening a workspace starts no model");
+      assert.equal(paidIntents, 2, "opening a workspace starts no model");
 
       // A mutation can finish after the view switches source. Its response must
       // not navigate from, or otherwise complete a caller in, the old view.
       releaseControl = undefined;
       holdControl = true;
-      button(tree, "Open new workspace").props.onPress();
+      tree = render();
+      nodes(tree)
+        .find(
+          (n) =>
+            n.type === "Pressable" &&
+            n.props.accessibilityLabel === "Open workspace " + join(dir, "other"),
+        )
+        .props.onPress();
       while (!releaseControl) await tick();
       props.agentId = "agent-b";
       render();
+      const statusRequests = () => requests.filter((r) => r.name === "workflows_status").length;
+      const statusBeforeRelease = statusRequests();
       releaseControl();
       holdControl = false;
       await pending.at(-1);
       await idle();
+      // The late response is handled after the client's own status refresh.
+      const lateDeadline = Date.now() + 10000;
+      while (statusRequests() === statusBeforeRelease && Date.now() < lateDeadline) await tick();
+      assert.ok(statusRequests() > statusBeforeRelease, "the late response was processed");
+      const settleUntil = Date.now() + 500;
+      while (Date.now() < settleUntil) await tick();
       assert.equal(navigated.length, 1, "late response cannot navigate after source switch");
       props.agentId = "agent";
       tree = render();
       const previous = requests.find((r) => r.name === "workflows_control").input;
       wrongWorkspace = true;
       await assert.rejects(rpc(handlers.get("workflows_control").contract, previous), /workspace/);
-      assert.equal(paidIntents, 1);
+      assert.equal(paidIntents, 2);
       wrongWorkspace = false;
       await assert.rejects(
         rpc(handlers.get("workflows_control").contract, {
@@ -604,9 +864,20 @@ test(
       stop = () => {};
       assert.ok(pills.every((p) => p.removed));
       assert.equal(panels.size, 0);
+      await Promise.all([...additionalQueries.values()].map((row) => row.promise));
+      assert.ok(
+        additionalQueries.size > 0,
+        "actual child evidence queries ran independently of workflow status",
+      );
+      assert.deepEqual(
+        additionalQueryErrors,
+        [],
+        "ancillary private RPC failures must not be ignored",
+      );
     } finally {
       stop();
       service.dispose();
+      globalThis.__paeDelegatedGoalExecutorV1 = previousExecutor;
       endpoint.close();
       await rm(dir, { recursive: true, force: true });
     }
