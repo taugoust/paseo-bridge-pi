@@ -10,15 +10,31 @@ import {
 const consumerModule = process.env.PASEO_SUBAGENT_ADAPTER_MODULE;
 async function production() {
   const url = pathToFileURL(consumerModule!);
-  const [{ piExtensions }, { PiExtensionHost }, { PiRpcAgentSession }, { ProviderSubagentStore }] =
-    await Promise.all([
-      import(new URL("../registry.js", url).href),
-      import(new URL("../host.js", url).href),
-      import(new URL("../../agent.js", url).href),
-      import(new URL("../../../../provider-subagents/store.js", url).href),
-    ]);
+  const [
+    { piExtensions },
+    { PiExtensionHost },
+    { PiRpcAgentSession },
+    { ProviderSubagentStore },
+    { AgentTimeline },
+  ] = await Promise.all([
+    import(new URL("../registry.js", url).href),
+    import(new URL("../host.js", url).href),
+    import(new URL("../../agent.js", url).href),
+    import(new URL("../../../../provider-subagents/store.js", url).href),
+    import(new URL("../../../../timeline/index.js", url).href),
+  ]);
   const host = new PiExtensionHost(piExtensions);
-  const store = new ProviderSubagentStore();
+  const subagents = new ProviderSubagentStore(new AgentTimeline());
+  // The store is async; queue writes in order and let reads wait for them.
+  let pending = Promise.resolve();
+  const store = {
+    apply(parent: string, provider: string, event: unknown) {
+      pending = pending.then(() => subagents.apply(parent, provider, event));
+    },
+    list: (parent: string) => pending.then(() => subagents.list(parent)),
+    fetchTimeline: (parent: string, id: string, options: unknown) =>
+      pending.then(() => subagents.fetchTimeline(parent, id, options)),
+  };
   const apply = (mapping: any) => {
     assert.deepEqual(
       mapping?.childSessions ?? [],
@@ -103,7 +119,7 @@ for (const args of [
                 result: null,
               }),
             );
-            assert.deepEqual(store.list("parent"), []);
+            assert.deepEqual(await store.list("parent"), []);
             const end = ends.find((event) => event.toolCallId === start.toolCallId)!;
             const mapping = host.mapToolCall({
               callId: start.toolCallId,
@@ -146,8 +162,7 @@ for (const args of [
                 }),
               );
             }
-            assert.deepEqual(store.list("parent"), []);
-            assert.deepEqual(store.listAll(), []);
+            assert.deepEqual(await store.list("parent"), []);
           }
         } finally {
           host.close();
@@ -195,7 +210,7 @@ for (const toolName of ["subagent", "Agent"]) {
           );
           for (const event of mapping.events)
             if (event.type === "provider_subagent") store.apply("parent", "pi", event.event);
-          assert.equal(store.list("parent").length, 1);
+          assert.equal((await store.list("parent")).length, 1);
         }
       } finally {
         host.close();
@@ -224,7 +239,7 @@ test(
           item: { type: "assistant_message", text: `Retained ${id}` },
         });
       }
-      const before = store.fetchTimeline("parent", oldId, { direction: "tail", limit: 100 });
+      const before = await store.fetchTimeline("parent", oldId, { direction: "tail", limit: 100 });
       apply(
         host.mapToolCall({
           callId: oldId,
@@ -251,7 +266,9 @@ test(
             },
           ],
         });
+      // Real session methods, so the handler's own helpers are exercised too.
       const context = {
+        __proto__: PiRpcAgentSession.prototype,
         extensionHost: host,
         currentTurnIdForEvent: () => undefined,
         emitExtensionOutput: apply,
@@ -260,20 +277,20 @@ test(
       const handler = (PiRpcAgentSession.prototype as any).handleExtensionUiRequest;
       for (let reconnect = 0; reconnect < 2; reconnect++)
         handler.call(context, { method: "paseo_native_subagents", message });
+      assert.deepEqual((await store.list("parent")).map((row: any) => row.id).sort(), [
+        "independent",
+        "other-provider",
+      ]);
       assert.deepEqual(
-        store
-          .list("parent")
-          .map((row: any) => row.id)
-          .sort(),
-        ["independent", "other-provider"],
-      );
-      assert.deepEqual(
-        store.fetchTimeline("parent", oldId, { direction: "tail", limit: 100 }),
+        await store.fetchTimeline("parent", oldId, { direction: "tail", limit: 100 }),
         before,
       );
       assert.match(
         JSON.stringify(
-          store.fetchTimeline("parent", "legacy-binding", { direction: "tail", limit: 100 }),
+          await store.fetchTimeline("parent", "legacy-binding", {
+            direction: "tail",
+            limit: 100,
+          }),
         ),
         /Retained legacy-binding/,
       );

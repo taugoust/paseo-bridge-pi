@@ -105,9 +105,13 @@ test(
         extensionFactories: [factory],
       });
       await loader.reload();
+      // Without stored credentials Pi selects no default model; start on Codex.
+      const codexModel = runtime.getModels("openai-codex")[0];
+      assert.ok(codexModel, "the runtime knows an openai-codex model");
       const result = await createAgentSession({
         cwd: root,
         agentDir: root,
+        model: codexModel,
         modelRuntime: runtime,
         settingsManager: settings,
         resourceLoader: loader,
@@ -176,6 +180,7 @@ test(
         handle: (contract, handler) => handlers.set(contract.name, { contract, handler }),
         registerUsageSource: () => () => {},
         before: () => () => {},
+        addHook: () => () => {},
       });
       const context = {
         paseo: {
