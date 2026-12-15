@@ -411,6 +411,7 @@ test(
       };
       let capabilities: any;
       try {
+        await waitForFile(path.join(temporary, "lifecycle.capabilities"), deadline);
         capabilities = JSON.parse(
           await readFile(path.join(temporary, "lifecycle.capabilities"), "utf8"),
         );
