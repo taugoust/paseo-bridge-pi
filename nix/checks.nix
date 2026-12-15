@@ -75,7 +75,7 @@ pkgs.runCommand "paseo-bridge-pi-pure-helpers"
       test/shim-tombstone.test.ts test/shim-terminal-takeover.test.ts \
       test/session-model-request.test.ts test/import-placement.test.ts \
       test/session-file-ready.test.ts test/subagent-task-projection.test.ts \
-      test/subagent-native-projection.test.ts \
+      test/subagent-native-projection.test.ts test/typecheck-config.test.mjs \
       plugin/test/jobs-pages.test.ts plugin/test/agent-directory.test.ts \
       plugin/test/work-tab.test.ts plugin/test/workflow-state.test.ts \
       plugin/test/native-code-model.test.ts plugin/test/native-tool-details.test.ts plugin/test/native-truncated-result.test.ts \
