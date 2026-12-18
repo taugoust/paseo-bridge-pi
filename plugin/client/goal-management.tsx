@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { Text, View } from "react-native";
 import { TextInput } from "@getpaseo/plugin/client/react-native";
+import { Combobox } from "@getpaseo/plugin/client/ui";
+import { GoalDateTime } from "./goal-date-time";
 import { Metadata, NativeButton, type PresentationColors } from "./presentation";
 import { GoalButton } from "./goal-language";
 import type { GoalManagement } from "../shared/goal-management";
@@ -48,6 +50,12 @@ export function GoalManagementFields({
       />
     </View>
   );
+  const toggleDependency = (id: string) =>
+    set({
+      depends: value.depends?.includes(id)
+        ? value.depends.filter((dependency) => dependency !== id)
+        : [...(value.depends ?? []), id],
+    });
   return (
     <View style={{ gap: 10 }}>
       <GoalButton
@@ -83,29 +91,50 @@ export function GoalManagementFields({
               />
             ))}
           </View>
-          <Metadata colors={colors}>Dependencies</Metadata>
-          {choices.map((goal) => {
-            const selected = value.depends?.includes(goal.id) === true;
-            return (
+          <Combobox
+            title="Dependencies"
+            icon="GitBranch"
+            value={null}
+            disabled={locked}
+            search={async ({ query }) =>
+              choices
+                .filter((goal) =>
+                  `${goal.text} ${goal.id}`.toLowerCase().includes(query.trim().toLowerCase()),
+                )
+                .map((goal) => ({
+                  id: goal.id,
+                  label: `${value.depends?.includes(goal.id) ? "✓ " : ""}${goal.text}`,
+                  description: goal.id.slice(0, 8),
+                }))
+            }
+            onSelect={({ item }) => toggleDependency(item.id)}
+          />
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+            {(value.depends ?? []).map((id) => (
               <NativeButton
-                key={goal.id}
+                key={id}
                 colors={colors}
                 disabled={locked}
-                label={`${selected ? "✓ " : ""}${goal.text} · ${goal.id.slice(0, 8)}`}
-                onPress={() =>
-                  set({
-                    depends: selected
-                      ? value.depends!.filter((id) => id !== goal.id)
-                      : [...(value.depends ?? []), goal.id],
-                  })
-                }
+                style={{ maxWidth: "100%", minHeight: 44, borderRadius: 20 }}
+                label={`Remove ${choices.find((goal) => goal.id === id)?.text ?? id} · ${id.slice(0, 8)} ×`}
+                onPress={() => toggleDependency(id)}
               />
-            );
-          })}
-          {field("Wait until, ISO 8601", value.wait ?? "", (text) => set({ wait: text || null }))}
-          {field("Scheduled start, ISO 8601", value.scheduled ?? "", (text) =>
-            set({ scheduled: text || null }),
-          )}
+            ))}
+          </View>
+          <GoalDateTime
+            label="Wait until"
+            value={value.wait}
+            onChange={(wait) => set({ wait })}
+            colors={colors}
+            locked={locked}
+          />
+          <GoalDateTime
+            label="Scheduled start"
+            value={value.scheduled}
+            onChange={(scheduled) => set({ scheduled })}
+            colors={colors}
+            locked={locked}
+          />
           {field("Linked issue", value.linkedIssue ?? "", (text) =>
             set({ linkedIssue: text || null }),
           )}

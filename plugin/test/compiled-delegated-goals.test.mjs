@@ -20,7 +20,7 @@ for (const directory of ["client", "shared"])
   );
 await writeFile(
   resolve(fixture, "index.client.tsx"),
-  'export { DelegatedGoals, savedPresentation } from "./client/delegated-goals"; export { assignedTickets } from "./client/assigned-goals"; export { goalAgentRoute } from "./shared/goal-agent"; export { GoalReview } from "./client/goal-review"; export { GoalQuestionAttachments } from "./client/goal-question-attachments";',
+  'export { DelegatedGoals, savedPresentation } from "./client/delegated-goals"; export { assignedTickets } from "./client/assigned-goals"; export { goalAgentRoute } from "./shared/goal-agent"; export { GoalReview } from "./client/goal-review"; export { GoalQuestionAttachments } from "./client/goal-question-attachments"; export { GoalManagementFields } from "./client/goal-management";',
 );
 await writeFile(
   resolve(fixture, "index.server.ts"),
@@ -143,6 +143,8 @@ function harness(options = {}) {
         SettingsSection: "SettingsSection",
         SettingsCard: "SettingsCard",
         SettingsAction: "SettingsAction",
+        SettingsSelect: "SettingsSelect",
+        Combobox: "Combobox",
         Modal: Object.assign((props) => jsx("Modal", props), { Content: "ModalContent" }),
       };
     return require(name);
@@ -154,6 +156,7 @@ function harness(options = {}) {
     goalAgentRoute,
     GoalReview,
     GoalQuestionAttachments,
+    GoalManagementFields,
   } = (0, eval)(clientBundle)(load);
   function walk(node, path = "root") {
     if (Array.isArray(node)) return node.flatMap((item, index) => walk(item, `${path}/${index}`));
@@ -171,6 +174,7 @@ function harness(options = {}) {
     draw: (props) => walk({ type: DelegatedGoals, props }),
     drawReview: (props) => walk({ type: GoalReview, props }),
     drawAttachments: (props) => walk({ type: GoalQuestionAttachments, props }),
+    drawManagement: (props) => walk({ type: GoalManagementFields, props }),
     remount: () => states.clear(),
     setLocale: (next) => {
       locale = next;
@@ -2568,7 +2572,6 @@ test("management form stays collapsed and submits structured saved Goal fields",
   button(nodes, "Management").props.onPress();
   nodes = h.draw(props);
   textbox(nodes, "Repositories, one path per line").props.onChangeText("/repo/a\n/repo/b\n");
-  textbox(nodes, "Scheduled start, ISO 8601").props.onChangeText("2030-01-01T10:00:00Z");
   nodes = h.draw(props);
   assert.equal(textbox(nodes, "Repositories, one path per line").props.value, "/repo/a\n/repo/b\n");
   button(nodes, "Store pi-auto preference").props.onPress();
@@ -2578,7 +2581,6 @@ test("management form stays collapsed and submits structured saved Goal fields",
   assert.equal(calls[0].brief, "Preserve native behavior");
   assert.deepEqual(calls[0].management, {
     repos: ["/repo/a", "/repo/b"],
-    scheduled: "2030-01-01T10:00:00Z",
     piAuto: true,
   });
   const id = "11111111-1111-4111-8111-111111111111";
@@ -2597,4 +2599,106 @@ test("management form stays collapsed and submits structured saved Goal fields",
     }).success,
     false,
   );
+});
+
+test("management dependencies search, toggle and chip removal preserve ids", async () => {
+  const h = harness();
+  const choices = [
+    { id: "11111111-1111-4111-8111-111111111111", text: "Build compiler" },
+    { id: "22222222-2222-4222-8222-222222222222", text: "Ship calendar" },
+  ];
+  const props = {
+    colors,
+    locked: false,
+    choices,
+    value: {},
+    onChange(change) {
+      props.value = { ...props.value, ...change };
+    },
+  };
+  let nodes = h.drawManagement(props);
+  button(nodes, "Management").props.onPress();
+  nodes = h.drawManagement(props);
+  const picker = () => h.drawManagement(props).find((node) => node.type === "Combobox").props;
+  assert.deepEqual(
+    (await picker().search({ query: "COMPILER" })).map((item) => item.id),
+    [choices[0].id],
+  );
+  assert.deepEqual(
+    (await picker().search({ query: "22222222" })).map((item) => item.id),
+    [choices[1].id],
+  );
+  assert.deepEqual(await picker().search({ query: "missing" }), []);
+  const items = await picker().search({ query: "" });
+  picker().onSelect({ item: items[0] });
+  picker().onSelect({ item: items[1] });
+  assert.deepEqual(
+    props.value.depends,
+    choices.map((goal) => goal.id),
+  );
+  picker().onSelect({ item: items[0] });
+  assert.deepEqual(props.value.depends, [choices[1].id]);
+  nodes = h.drawManagement(props);
+  nodes
+    .find(
+      (node) =>
+        node.type === "Pressable" &&
+        node.props.style({}).some((style) => style?.borderRadius === 20),
+    )
+    .props.onPress();
+  assert.deepEqual(props.value.depends, []);
+  props.locked = true;
+  assert.equal(picker().disabled, true);
+});
+
+test("calendar editing navigates months, selects local date and time, and clears both fields", () => {
+  const h = harness();
+  const initial = new Date(2030, 0, 31, 8, 15).toISOString();
+  const props = {
+    colors,
+    locked: false,
+    choices: [],
+    value: { wait: initial, scheduled: initial },
+    onChange(change) {
+      props.value = { ...props.value, ...change };
+    },
+  };
+  button(h.drawManagement(props), "Management").props.onPress();
+  for (const key of ["wait", "scheduled"]) {
+    let nodes = h.drawManagement(props);
+    // The date field's current-value button is followed by its clear button.
+    const dateButtons = nodes.filter(
+      (node) =>
+        node.type === "Pressable" &&
+        node.props.accessibilityLabel?.includes(new Date(initial).toLocaleString()),
+    );
+    dateButtons[0].props.onPress();
+    nodes = h.drawManagement(props);
+    button(nodes, "Next month").props.onPress();
+    nodes = h.drawManagement(props);
+    assert.equal(button(nodes, "31"), undefined);
+    assert.ok(button(nodes, "28"));
+    button(nodes, "Previous month").props.onPress();
+    nodes = h.drawManagement(props);
+    button(nodes, "15").props.onPress();
+    nodes = h.drawManagement(props);
+    nodes
+      .filter((node) => node.type === "Pressable" && node.props.accessibilityLabel === "17")
+      .at(-1)
+      .props.onPress();
+    nodes = h.drawManagement(props);
+    button(nodes, "45").props.onPress();
+    nodes = h.drawManagement(props);
+    button(nodes, "Set date").props.onPress();
+    assert.equal(props.value[key], new Date(2030, 0, 15, 17, 45).toISOString());
+    nodes = h.drawManagement(props);
+    const clear = nodes.filter(
+      (node) =>
+        node.type === "Pressable" &&
+        node.props.accessibilityLabel?.startsWith("Clear ") &&
+        !node.props.accessibilityLabel.includes("pi-auto"),
+    );
+    clear[key === "wait" ? 0 : 1].props.onPress();
+    assert.equal(props.value[key], null);
+  }
 });
