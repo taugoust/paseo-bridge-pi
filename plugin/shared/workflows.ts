@@ -182,6 +182,10 @@ export const goalPrSchema = z
     url: z.string().max(4096).url(),
     title: z.string().max(1000).optional(),
     branch: z.string().max(512).optional(),
+    head: z
+      .string()
+      .regex(/^[a-f0-9]{40,64}$/)
+      .optional(),
     state: z.enum(["open", "merged", "closed"]),
     ci: z.enum(["green", "pending", "failed"]).nullable(),
     checkedAt: z.number().nonnegative(),
@@ -197,6 +201,7 @@ export const goalCheckSchema = z
   .strict();
 export const delegatedGoalEntrySchema = z
   .object({
+    brief: z.string().max(4000).optional(),
     planning: goalPlanningSchema.optional(),
     prs: z.array(goalPrSchema).max(20).optional(),
     checks: z.array(goalCheckSchema).max(20).optional(),
