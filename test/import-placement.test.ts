@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import test from "node:test";
 import {
   importRetryDelay,
+  findImportedPiAgent,
   paseoImportArgs,
   retryableWorkspaceImportFailure,
   workspaceIdForPlacement,
@@ -98,4 +99,83 @@ test("workspace projection rejection retries are bounded; ambiguous outcomes do 
     30000,
     undefined,
   ]);
+});
+
+test("an import race adopts only the exact existing unarchived Pi handle", async () => {
+  const calls: Array<string | undefined> = [];
+  const result = await findImportedPiAgent("/private/session.jsonl", async (cursor) => {
+    calls.push(cursor);
+    return cursor
+      ? {
+          entries: [
+            {
+              agent: {
+                id: "existing",
+                provider: "pi",
+                persistence: { nativeHandle: "/private/session.jsonl" },
+              },
+            },
+          ],
+          pageInfo: { hasMore: false, nextCursor: null },
+        }
+      : {
+          entries: [
+            {
+              agent: {
+                id: "foreign",
+                provider: "pi",
+                persistence: { nativeHandle: "/other/session.jsonl" },
+              },
+            },
+            {
+              agent: {
+                id: "wrong-provider",
+                provider: "claude",
+                persistence: { nativeHandle: "/private/session.jsonl" },
+              },
+            },
+            {
+              agent: {
+                id: "archived",
+                provider: "pi",
+                archivedAt: "2026-01-01",
+                persistence: { nativeHandle: "/private/session.jsonl" },
+              },
+            },
+          ],
+          pageInfo: { hasMore: true, nextCursor: "next" },
+        };
+  });
+  assert.equal(result, "existing");
+  assert.deepEqual(calls, [undefined, "next"]);
+});
+
+test("ambiguous or incomplete agent inventories cannot retarget a Pi session", async () => {
+  const entries = ["one", "two"].map((id) => ({
+    agent: {
+      id,
+      provider: "pi",
+      persistence: { nativeHandle: "/session" },
+    },
+  }));
+  assert.equal(
+    await findImportedPiAgent("/session", async () => ({
+      entries,
+      pageInfo: { hasMore: false, nextCursor: null },
+    })),
+    undefined,
+  );
+  assert.equal(
+    await findImportedPiAgent("/missing", async () => ({
+      entries,
+      pageInfo: { hasMore: false, nextCursor: null },
+    })),
+    undefined,
+  );
+  await assert.rejects(
+    findImportedPiAgent("/session", async () => ({
+      entries: [],
+      pageInfo: { hasMore: true, nextCursor: "repeated" },
+    })),
+  );
 });

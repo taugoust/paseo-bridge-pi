@@ -29,6 +29,7 @@ import { fileURLToPath } from "node:url";
 import { parseTmuxTarget } from "../shim/tmux-target.js";
 import {
   paseoImportArgs,
+  findImportedPiAgent,
   importRetryDelay,
   retryableWorkspaceImportFailure,
   workspaceIdForPlacement,
@@ -2695,6 +2696,33 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
       importRetryAt = Date.now() + delay;
       importAttempted.delete(sessionFile);
     };
+    const adoptExistingSession = async () => {
+      const connection = openPaseoWs();
+      if (!connection) return;
+      try {
+        const agentId = await findImportedPiAgent(sessionFile, (cursor) =>
+          connection.request((requestId) => ({
+            type: "fetch_agents_request",
+            requestId,
+            includeBackground: true,
+            page: { limit: 100, ...(cursor ? { cursor } : {}) },
+          })),
+        );
+        if (agentId && isCurrent()) {
+          writeAgentMapEntry(sessionFile, agentId);
+          // Match the known-agent path. A previous TUI may have ended before this lookup.
+          runPaseoCli(cli, ["agent", "reload", agentId, "--json", ...hostArgs], (code, output) => {
+            if (!isCurrent()) return;
+            debugLog(`existing agent reload exited ${code}: ${output.slice(0, 200)}`);
+            if (code === 0) adoptAgent(agentId, true);
+          });
+        }
+      } catch (error) {
+        debugLog(`existing session lookup failed: ${String(error)}`);
+      } finally {
+        connection.close();
+      }
+    };
     const runImport = () => {
       let args: string[];
       try {
@@ -2714,6 +2742,7 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
         if (!isCurrent()) return;
         debugLog(`paseo import exited ${code}: ${output.slice(0, 500)}`);
         if (code !== 0) {
+          void adoptExistingSession();
           if (
             process.platform === "linux" &&
             process.env.PASEO_TMUX_TOPOLOGY === "1" &&
