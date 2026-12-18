@@ -2571,12 +2571,15 @@ test("management form stays collapsed and submits structured saved Goal fields",
   textbox(nodes, "Scheduled start, ISO 8601").props.onChangeText("2030-01-01T10:00:00Z");
   nodes = h.draw(props);
   assert.equal(textbox(nodes, "Repositories, one path per line").props.value, "/repo/a\n/repo/b\n");
+  button(nodes, "Store pi-auto preference").props.onPress();
+  nodes = h.draw(props);
   button(nodes, "Create").props.onPress();
   await tick();
   assert.equal(calls[0].brief, "Preserve native behavior");
   assert.deepEqual(calls[0].management, {
     repos: ["/repo/a", "/repo/b"],
     scheduled: "2030-01-01T10:00:00Z",
+    piAuto: true,
   });
   const id = "11111111-1111-4111-8111-111111111111";
   assert.equal(

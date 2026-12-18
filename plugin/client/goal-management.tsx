@@ -109,10 +109,13 @@ export function GoalManagementFields({
           {field("Linked issue", value.linkedIssue ?? "", (text) =>
             set({ linkedIssue: text || null }),
           )}
+          <Metadata colors={colors}>
+            pi-auto is a stored preference. It does not change Goal execution yet.
+          </Metadata>
           <GoalButton
             colors={colors}
             disabled={locked}
-            label={value.piAuto ? "Disable pi-auto" : "Enable pi-auto"}
+            label={value.piAuto ? "Clear pi-auto preference" : "Store pi-auto preference"}
             onPress={() => set({ piAuto: !value.piAuto })}
           />
         </View>
@@ -142,7 +145,7 @@ export function GoalManagementDetails({
     ...(value.wait ? [`Wait until ${value.wait}`] : []),
     ...(value.scheduled ? [`Scheduled ${value.scheduled}`] : []),
     ...(value.linkedIssue ? [`Issue ${value.linkedIssue}`] : []),
-    `pi-auto ${value.piAuto ? "enabled" : "disabled"}`,
+    `pi-auto preference ${value.piAuto ? "on" : "off"}. Not applied to runs yet.`,
   ];
   return (
     <View style={{ gap: 6 }}>

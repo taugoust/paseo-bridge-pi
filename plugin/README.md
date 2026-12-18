@@ -58,7 +58,8 @@ This compiles the production plugin with the host compiler and exercises native 
 With the negotiated Goal management capability, saved Goal create/edit also includes the brief.
 Taskwarrior Goals have a **Management** section that is collapsed by default. It shows and edits
 repositories, priority, dependencies on other session Goals, wait/scheduled dates, linked issue and
-pi-auto. Creation stays paused. A separately authorized start can wait for dependencies or dates,
+pi-auto. The pi-auto value is a stored preference only. It does not change Goal execution or
+approval behavior yet. Creation stays paused. A separately authorized start can wait for dependencies or dates,
 and the view distinguishes that queued start from a claimed run. Native controls are unchanged
 apart from brief editing. Older Pi runtimes retain their existing fields and controls. The bridge
 probes the capability with a read-only request and falls back without sending mutation fields an
