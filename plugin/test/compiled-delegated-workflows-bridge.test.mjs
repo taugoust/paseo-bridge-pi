@@ -99,6 +99,7 @@ test("compiled delegated controls cross the real private bridge with session/run
           noProgressTurns: 0,
           summary: null,
           waiting: null,
+          stopProof: { privateRuntimeEvidence: true },
         });
         snapshot.delegatedGoals.revision++;
         return snapshot;
@@ -170,6 +171,10 @@ test("compiled delegated controls cross the real private bridge with session/run
     assert.equal(result.snapshot.delegatedGoals.entries.length, 1);
     assert.equal(result.snapshot.delegatedGoals.entries[0].status, "paused");
     assert.equal(result.snapshot.delegatedGoals.entries[0].child, null);
+    assert.equal(Object.hasOwn(result.snapshot.delegatedGoals.entries[0], "stopProof"), false);
+    assert.deepEqual(snapshot.delegatedGoals.entries[0].stopProof, {
+      privateRuntimeEvidence: true,
+    });
     assert.equal(result.snapshot.goal, null);
     assert.equal(result.snapshot.idle, false);
     assert.equal(Object.hasOwn(received.at(-1), "clientCapabilities"), false);

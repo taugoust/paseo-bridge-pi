@@ -19,5 +19,22 @@ export function workflowUiPayload(value: unknown): unknown {
       snapshot.capabilities as Record<string, unknown>;
     snapshot.capabilities = capabilities;
   }
+  if (
+    snapshot.delegatedGoals &&
+    typeof snapshot.delegatedGoals === "object" &&
+    !Array.isArray(snapshot.delegatedGoals)
+  ) {
+    const catalog = snapshot.delegatedGoals as Record<string, unknown>;
+    if (Array.isArray(catalog.entries))
+      snapshot.delegatedGoals = {
+        ...catalog,
+        entries: catalog.entries.map((entry) => {
+          if (!entry || typeof entry !== "object" || Array.isArray(entry)) return entry;
+          // Older producers included this runtime-only proof. It grants no UI authority.
+          const { stopProof: _proof, ...view } = entry;
+          return view;
+        }),
+      };
+  }
   return snapshot;
 }
