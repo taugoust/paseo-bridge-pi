@@ -19,6 +19,8 @@ import { GoalQuestions, type GoalQuestion } from "./goal-questions";
 import { assignedTickets, type AssignedTicket } from "./assigned-goals";
 import { GoalRecordedDetails } from "./goal-recorded-details";
 import { GoalPlanning } from "./goal-planning";
+import { GoalManagementDetails, GoalManagementFields } from "./goal-management";
+import type { GoalManagement } from "../shared/goal-management";
 import type { z } from "zod";
 import type { delegatedGoalEntrySchema, workflowSnapshotSchema } from "../shared/workflows";
 import { GoalPullRequests } from "./goal-prs";
@@ -63,6 +65,8 @@ type Props = {
   executionAvailable: boolean;
   limitsEditable?: boolean;
   planningAvailable?: boolean;
+  managementAvailable?: boolean;
+  briefEditable?: boolean;
   model: string | null;
   limits: { automaticTurns: number | null; noProgressTurns: number | null };
   post(
@@ -101,6 +105,9 @@ function GoalForm({
   limits,
   limitsOnly = false,
   hideLimits = false,
+  managementAvailable = false,
+  briefEditable = false,
+  choices = [],
   onCancel,
   onSubmit,
 }: {
@@ -109,6 +116,9 @@ function GoalForm({
   goal?: Ticket;
   locked: boolean;
   limitsOnly?: boolean;
+  managementAvailable?: boolean;
+  briefEditable?: boolean;
+  choices?: Array<{ id: string; text: string }>;
   // This chat's goal edits its limits separately, through Edit limits.
   hideLimits?: boolean;
   limits: Props["limits"];
@@ -119,6 +129,8 @@ function GoalForm({
     openedRevision: number | undefined,
     continuationLimits: { automaticTurns: number | null; noProgressTurns: number | null },
     tasks: string[],
+    brief: string,
+    management: GoalManagement,
   ): Promise<boolean>;
 }) {
   const { t } = useGoalText();
@@ -139,6 +151,8 @@ function GoalForm({
     if (!model) {
       model = openGoalForm({
         objective: goal?.text,
+        brief: goal && !goal.assigned ? goal.brief : undefined,
+        management: goal && !goal.assigned ? goal.management : undefined,
         tokenBudget: goal?.tokenBudget,
         continuationLimits: goal?.continuationLimits,
       });
@@ -205,6 +219,34 @@ function GoalForm({
             </Metadata>
           ) : null}
         </View>
+      ) : null}
+      {briefEditable && !limitsOnly && !goal?.assigned ? (
+        <View style={{ gap: 8 }}>
+          <Metadata colors={colors}>Brief</Metadata>
+          <TextInput
+            accessibilityLabel="Goal brief"
+            value={state.brief}
+            onChangeText={form.setBrief}
+            multiline
+            maxLength={4000}
+            editable={!locked}
+            style={[input, { minHeight: 100 }]}
+          />
+        </View>
+      ) : null}
+      {managementAvailable && !limitsOnly && !goal?.assigned ? (
+        <GoalManagementFields
+          colors={colors}
+          locked={locked}
+          value={state.management}
+          onChange={form.setManagement}
+          choices={choices.filter((choice) => choice.id !== goal?.id)}
+        />
+      ) : null}
+      {state.managementError ? (
+        <Metadata colors={colors} alert>
+          {state.managementError}
+        </Metadata>
       ) : null}
       {!goal && !limitsOnly ? (
         <View style={{ gap: 8 }}>
@@ -347,6 +389,8 @@ function GoalForm({
               openedRevision,
               state.continuationLimits,
               tasks,
+              state.brief,
+              state.management,
             ).then((ok) => {
               if (ok) {
                 form.setObjective("");
@@ -383,6 +427,8 @@ export function DelegatedGoals({
   executionAvailable,
   limitsEditable = false,
   planningAvailable = false,
+  managementAvailable = false,
+  briefEditable = false,
   model,
   limits,
   post,
@@ -589,13 +635,26 @@ export function DelegatedGoals({
           locked={disabled}
           limits={limits}
           onCancel={() => select(null)}
-          onSubmit={async (objective, tokenBudget, _revision, continuationLimits, tasks) => {
+          managementAvailable={managementAvailable}
+          briefEditable={briefEditable}
+          choices={registry.entries}
+          onSubmit={async (
+            objective,
+            tokenBudget,
+            _revision,
+            continuationLimits,
+            tasks,
+            brief,
+            management,
+          ) => {
             const known = new Set(registry.entries.map((entry) => entry.id));
             const result = await post({
               operation: "start",
               action: "goals.create",
               expectedGoalId: null,
               objective,
+              ...(briefEditable ? { brief } : {}),
+              ...(managementAvailable ? { management } : {}),
               continuationLimits,
               ...(tokenBudget === undefined ? {} : { tokenBudget }),
             });
@@ -747,7 +806,18 @@ export function DelegatedGoals({
           limits={limits}
           hideLimits={goal.assigned}
           onCancel={() => setEditing(false)}
-          onSubmit={async (objective, tokenBudget, openedRevision, continuationLimits) => {
+          managementAvailable={managementAvailable}
+          briefEditable={briefEditable}
+          choices={registry.entries}
+          onSubmit={async (
+            objective,
+            tokenBudget,
+            openedRevision,
+            continuationLimits,
+            _tasks,
+            brief,
+            management,
+          ) => {
             // This chat's goal: Pi edits it and asks for confirmation first.
             const ok = goal.assigned
               ? !!(await post({
@@ -759,6 +829,8 @@ export function DelegatedGoals({
                 }))
               : await action("edit", {
                   objective,
+                  ...(briefEditable ? { brief } : {}),
+                  ...(managementAvailable ? { management } : {}),
                   expectedEntryRevision: openedRevision,
                   tokenBudget: tokenBudget ?? null,
                   continuationLimits,
@@ -837,6 +909,19 @@ export function DelegatedGoals({
       style={{ minWidth: 0, gap: 20 }}
     >
       {back}
+      {!goal.assigned && goal.brief ? (
+        <Text selectable style={{ color: colors.foreground }}>
+          {goal.brief}
+        </Text>
+      ) : null}
+      {!goal.assigned ? (
+        <GoalManagementDetails
+          colors={colors}
+          value={goal.management}
+          choices={registry.entries}
+          queued={goal.startState?.state === "queued"}
+        />
+      ) : null}
       <View style={{ gap: 8 }}>
         <Text
           accessibilityRole="header"

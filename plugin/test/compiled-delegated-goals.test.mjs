@@ -2539,3 +2539,59 @@ test("the current-session goal shows its pull requests and their completion cond
     assert.ok(texts.includes(expected), expected);
   assert.ok(texts.includes('"name":"Clock"'), "the pending condition shows as running on its PR");
 });
+
+test("management form stays collapsed and submits structured saved Goal fields", async () => {
+  const h = harness(),
+    calls = [];
+  const props = {
+    registry: { version: 1, revision: 0, entries: [] },
+    colors,
+    identity: "management-create",
+    locked: false,
+    busy: false,
+    executionAvailable: true,
+    briefEditable: true,
+    managementAvailable: true,
+    limits: {},
+    model: null,
+    post: async (request) => {
+      calls.push(request);
+      return false;
+    },
+  };
+  let nodes = h.draw(props);
+  button(nodes, "New goal").props.onPress();
+  nodes = h.draw(props);
+  assert.equal(textbox(nodes, "Repositories, one path per line"), undefined);
+  textbox(nodes, "New goal").props.onChangeText("Build the integration");
+  textbox(nodes, "Goal brief").props.onChangeText("Preserve native behavior");
+  button(nodes, "Management").props.onPress();
+  nodes = h.draw(props);
+  textbox(nodes, "Repositories, one path per line").props.onChangeText("/repo/a\n/repo/b\n");
+  textbox(nodes, "Scheduled start, ISO 8601").props.onChangeText("2030-01-01T10:00:00Z");
+  nodes = h.draw(props);
+  assert.equal(textbox(nodes, "Repositories, one path per line").props.value, "/repo/a\n/repo/b\n");
+  button(nodes, "Create").props.onPress();
+  await tick();
+  assert.equal(calls[0].brief, "Preserve native behavior");
+  assert.deepEqual(calls[0].management, {
+    repos: ["/repo/a", "/repo/b"],
+    scheduled: "2030-01-01T10:00:00Z",
+  });
+  const id = "11111111-1111-4111-8111-111111111111";
+  assert.equal(
+    schemas.delegatedGoalEntrySchema.safeParse({
+      ...entry(id),
+      management: calls[0].management,
+      startState: { state: "queued", runId: null },
+    }).success,
+    true,
+  );
+  assert.equal(
+    schemas.delegatedGoalEntrySchema.safeParse({
+      ...entry(id),
+      management: { priority: "invalid" },
+    }).success,
+    false,
+  );
+});

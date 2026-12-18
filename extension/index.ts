@@ -2061,7 +2061,8 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
           request?.serviceEpoch !== identity.serviceEpoch
         )
           throw new Error("Workflow session unavailable");
-        const result = await service.handle(request);
+        const { clientCapabilities, ...fields } = request;
+        const result = await service.handle(fields, clientCapabilities);
         // Goal can start a turn while this request settles. Fresh event-context wrappers
         // are expected; bind to session/runtime/service identity, not wrapper identity.
         if (

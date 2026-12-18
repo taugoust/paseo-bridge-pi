@@ -52,6 +52,24 @@ function archiveLegacyClearedGoal(snapshot: WorkflowSnapshot, agentId: string): 
   return { ...snapshot, notice: null, completedGoals: completedGoals.slice(-50) };
 }
 export function createWorkflowsHandlers(read = readWorkflowsDescriptor, call = callWorkflows) {
+  const understood = new Map<string, boolean>();
+  const binding = (d: AccountControlsDescriptor) =>
+    `${d.sessionId}/${d.serviceEpoch}/${d.runtimeEpoch}`;
+  const negotiated = (d: AccountControlsDescriptor, request: Record<string, unknown>) =>
+    understood.get(binding(d))
+      ? { ...request, clientCapabilities: { goalManagementV1: true } }
+      : request;
+  async function snapshotRequest(d: AccountControlsDescriptor) {
+    const request = { operation: "snapshot", sessionId: d.sessionId, serviceEpoch: d.serviceEpoch };
+    let result: any;
+    try {
+      result = await call(d, { ...request, clientCapabilities: { goalManagementV1: true } });
+    } catch {
+      result = await call(d, request);
+    }
+    understood.set(binding(d), result?.capabilities?.goalManagementV1 === true);
+    return result;
+  }
   async function target(
     input: { agentId: string; workspaceId: string },
     context: PluginHandlerContext,
@@ -119,15 +137,7 @@ export function createWorkflowsHandlers(read = readWorkflowsDescriptor, call = c
           snapshot: null,
         };
       let snapshot = archiveLegacyClearedGoal(
-        workflowSnapshotSchema.parse(
-          workflowUiPayload(
-            await call(d, {
-              operation: "snapshot",
-              sessionId: d.sessionId,
-              serviceEpoch: d.serviceEpoch,
-            }),
-          ),
-        ),
+        workflowSnapshotSchema.parse(workflowUiPayload(await snapshotRequest(d))),
         input.agentId,
       );
       if (snapshot.worktrees.length)
@@ -178,7 +188,15 @@ export function createWorkflowsHandlers(read = readWorkflowsDescriptor, call = c
           await recheck(input, context, d);
         }
       }
-      const result = responseSchema.parse(workflowUiPayload(await call(d, input.request)));
+      if (
+        input.request.operation === "start" &&
+        (input.request.management !== undefined || input.request.brief !== undefined) &&
+        !understood.get(binding(d))
+      )
+        throw new Error("Refresh before editing Goal management");
+      const result = responseSchema.parse(
+        workflowUiPayload(await call(d, negotiated(d, input.request))),
+      );
       await recheck(input, context, d);
       if (result.sessionId !== d.sessionId || result.serviceEpoch !== d.serviceEpoch)
         throw new Error("Workflow identity mismatch");
