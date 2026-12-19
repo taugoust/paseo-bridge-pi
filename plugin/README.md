@@ -70,8 +70,12 @@ and worker counts stay unknown; no context percentage is invented, and Goal toke
 totals are labeled separately.
 
 Graph shows **only inter-Goal `management.depends`**: A → B means A must finish before B
-can run. It retains done prerequisites, renders every edge (including layer-skipping
-edges), highlights the selected path and explicitly shows unknown dependency IDs.
+can run. It retains done prerequisites, draws individual cubic SVG edges with separate
+ports (including direct layer-skipping curves, detouring only around cards), centres
+measured-height layers in parent-barycentre order, highlights the selected path and
+explicitly shows unknown dependency IDs. On narrow screens the graph is a topological
+list with tappable After/Blocks links that focus and scroll to the related Goal, not a
+horizontal canvas. Wait dates use a short locale date, with time only today/tomorrow.
 It does not turn workers or checklist dependencies into Goals. There is no drag-to-start,
 auto-start, permission approval, new execution authority or new Goal store.
 

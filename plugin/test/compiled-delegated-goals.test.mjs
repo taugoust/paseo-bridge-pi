@@ -2876,6 +2876,66 @@ test("phone starts with attention, then switches to one lane without hiding rela
   assert.ok(byId("goal-related-b"), "selected prerequisite exposes its dependent");
 });
 
+test("narrow graph is a topological linked list with in-place related-Goal scrolling, not a horizontal canvas", () => {
+  const h = harness();
+  const entries = [
+    { ...entry("b"), management: { depends: ["a"] } },
+    entry("a"),
+    entry("independent"),
+  ];
+  const props = {
+    overview: { compact: true },
+    registry: { version: 1, revision: 1, entries },
+    colors,
+    identity: "narrow-graph",
+    locked: true,
+    busy: false,
+    executionAvailable: true,
+    model: null,
+    limits: { automaticTurns: null, noProgressTurns: null },
+    post: async () => {
+      throw new Error("graph navigation must not mutate");
+    },
+  };
+  let nodes = h.draw(props);
+  const byId = (id) => nodes.find((node) => node.props.testID === id);
+  byId("goal-view-graph").props.onPress();
+  nodes = h.draw(props);
+  assert.ok(byId("goal-graph-list"));
+  assert.equal(byId("goal-graph-canvas"), undefined);
+  assert.equal(
+    nodes.some((node) => node.type === "ScrollView" && node.props.horizontal),
+    false,
+  );
+  assert.deepEqual(
+    nodes
+      .filter((node) => node.props.testID?.startsWith("goal-graph-node-"))
+      .map((node) => node.props.testID),
+    ["goal-graph-node-a", "goal-graph-node-independent", "goal-graph-node-b"],
+  );
+  assert.equal(byId("goal-card-a").props.style.height, undefined);
+  const scrolls = [];
+  nodes.find((node) => node.type === "ScrollView" && node.props.ref).props.ref.current = {
+    scrollTo: (options) => scrolls.push(options),
+  };
+  const content = {};
+  byId("goal-overview-content").props.ref.current = content;
+  byId("goal-graph-node-a").props.ref({
+    measureLayout: (relativeTo, positioned) => {
+      assert.equal(relativeTo, content);
+      positioned(0, 64);
+    },
+  });
+  byId("goal-related-a").props.onPress();
+  nodes = h.draw(props);
+  assert.ok(
+    byId("goal-graph-list"),
+    "related links focus the list rather than replace it with a detail screen",
+  );
+  assert.deepEqual(scrolls, [{ y: 64, animated: false }]);
+  assert.notEqual(byId("goal-card-a").props.style.borderColor, colors.border);
+});
+
 test("cleared cards retain completed task evidence without implying success or live execution", () => {
   const h = harness();
   const cleared = {

@@ -1,10 +1,14 @@
-import { useState, type ReactNode } from "react";
-import { Pressable, Text, View } from "react-native";
+import { useRef, useState, type ReactNode } from "react";
+import { Pressable, Text, View, type ScrollView as NativeScrollView } from "react-native";
 import { ScrollView, TextInput, Icon } from "@getpaseo/plugin/client/react-native";
 import { ExternalLink } from "@getpaseo/plugin/client/ui";
 import { Metadata, NativeButton, type PresentationColors } from "./presentation";
 import { goalShortTitle } from "./goal-title";
 import { timeAgo } from "./work-layout";
+import { useGoalText } from "./goal-language";
+import { goalWaitDate } from "./goal-history";
+import { GoalsGraphEdge } from "./goals-graph-edge";
+import type { GoalGraphNode } from "./goal-dependency-graph";
 import { GoalExecutionControl, type DelegatedGoal } from "./delegated-goals";
 import {
   goalLanes,
@@ -14,7 +18,6 @@ import {
   layoutGoalGraph,
   goalGraphPath,
   graphNodeWidth,
-  graphNodeHeight,
   type GoalLane,
 } from "./goals-overview-model";
 
@@ -46,7 +49,13 @@ export function GoalsOverview({
   post,
   renderDetail,
 }: GoalsOverviewProps) {
+  const { locale } = useGoalText();
   const [selected, select] = useState<string>();
+  const [graphDetail, setGraphDetail] = useState(false);
+  const [graphHeights, setGraphHeights] = useState<Record<string, number>>({});
+  const overviewScroll = useRef<NativeScrollView | null>(null);
+  const overviewContent = useRef<View | null>(null);
+  const graphRefs = useRef(new Map<string, View>());
   const [mode, setMode] = useState<"board" | "graph">("board");
   const [repo, setRepo] = useState<string>();
   const [search, setSearch] = useState("");
@@ -55,6 +64,30 @@ export function GoalsOverview({
   const [focusedLane, setFocusedLane] = useState(false);
   const [width, setWidth] = useState(0);
   const phone = compact || (width > 0 && width < 760);
+  const changeMode = (next: "board" | "graph") => {
+    setMode(next);
+    if (phone) {
+      select(undefined);
+      setGraphDetail(false);
+    }
+  };
+  const focusGraphGoal = (id: string) => {
+    select(id);
+    setGraphDetail(!graph.nodes.some((node) => node.id === id));
+    const node = graphRefs.current.get(id);
+    if (node && overviewContent.current)
+      node.measureLayout(
+        overviewContent.current,
+        (_x, y) => overviewScroll.current?.scrollTo({ y, animated: false }),
+        () => {},
+      );
+  };
+  const recordGraphHeight = (id: string, height: number) => {
+    if (height > 0)
+      setGraphHeights((previous) =>
+        previous[id] === height ? previous : { ...previous, [id]: height },
+      );
+  };
   const projection = projectGoals(entries, {
     repo,
     search,
@@ -85,7 +118,7 @@ export function GoalsOverview({
       </Text>
     </Pressable>
   );
-  const related = (goal: DelegatedGoal) => {
+  const related = (goal: Pick<DelegatedGoal, "id" | "management">) => {
     const blocks = entries.filter((other) => other.management?.depends?.includes(goal.id));
     const after = goal.management?.depends ?? [];
     return (
@@ -104,7 +137,9 @@ export function GoalsOverview({
                   key={id}
                   testID={`goal-related-${id}`}
                   accessibilityRole="button"
-                  onPress={() => select(id)}
+                  onPress={() =>
+                    phone && mode === "graph" && !graphDetail ? focusGraphGoal(id) : select(id)
+                  }
                   style={{ minHeight: 36, justifyContent: "center", maxWidth: "100%" }}
                 >
                   <Text numberOfLines={2} style={{ color: blue, fontSize: 13 }}>
@@ -159,7 +194,6 @@ export function GoalsOverview({
         style={{
           padding: 14,
           gap: 8,
-          height: graph ? graphNodeHeight : undefined,
           minWidth: 0,
           borderWidth: 1,
           borderColor:
@@ -180,7 +214,10 @@ export function GoalsOverview({
           accessibilityRole="button"
           testID={`goal-select-${goal.id}`}
           accessibilityLabel={`Select Goal ${goalShortTitle(goal.text)}`}
-          onPress={() => select(goal.id)}
+          onPress={() => {
+            select(goal.id);
+            if (phone && graph) setGraphDetail(true);
+          }}
           style={{ gap: 9 }}
         >
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
@@ -233,7 +270,7 @@ export function GoalsOverview({
             <View
               testID={`goal-task-strip-${goal.id}`}
               accessibilityLabel={`${done} of ${goal.tasks.length} tasks complete`}
-              style={{ flexDirection: "row", flexWrap: "wrap", gap: 3 }}
+              style={{ flexDirection: "row", flexWrap: "wrap", gap: 3, maxWidth: "100%" }}
             >
               {tasks.map((task) => (
                 <View
@@ -267,7 +304,7 @@ export function GoalsOverview({
                   : wait.after.length
                     ? `Starts after ${wait.after.map((id) => goalShortTitle(entries.find((other) => other.id === id)?.text ?? `unknown Goal ${id}`)).join(", ")}`
                     : wait.until
-                      ? `Waits until ${new Date(wait.until).toLocaleString()}`
+                      ? `Waits until ${goalWaitDate(wait.until, Date.now(), locale)}`
                       : bucket === "paused" && goal.status === "paused"
                         ? "Ready · not running"
                         : goal.waiting || activity?.text || goal.status.replaceAll("_", " ")}
@@ -340,10 +377,46 @@ export function GoalsOverview({
             }
           />
         ) : null}
-        {!graph && phone ? related(goal) : null}
+        {phone ? related(goal) : null}
       </View>
     );
   };
+  const graphNode = (node: GoalGraphNode) => (
+    <>
+      {node.goal ? (
+        card(node.goal, true)
+      ) : (
+        <View
+          style={{
+            padding: 14,
+            gap: 8,
+            backgroundColor: colors.surface1,
+            borderWidth: 1,
+            borderColor: selected === node.id ? blue : colors.statusWarning,
+            borderRadius: 10,
+          }}
+        >
+          <Pressable
+            testID={`goal-select-${node.id}`}
+            accessibilityRole="button"
+            onPress={() => {
+              select(node.id);
+              if (phone) setGraphDetail(true);
+            }}
+          >
+            <Text style={{ color: colors.statusWarning }}>Unknown dependency</Text>
+            <Metadata colors={colors}>{node.id}</Metadata>
+          </Pressable>
+          {phone ? related({ id: node.id }) : null}
+        </View>
+      )}
+      {node.cyclic ? (
+        <Text style={{ color: colors.statusWarning, fontSize: 11 }}>
+          Dependency cycle or waiting on a cycle
+        </Text>
+      ) : null}
+    </>
+  );
   const selectedGoal = entries.find((goal) => goal.id === selected);
   const detail = selected ? (
     <View
@@ -370,7 +443,7 @@ export function GoalsOverview({
       </ScrollView>
     </View>
   ) : null;
-  if (phone && selected) return detail;
+  if (phone && selected && (mode === "board" || graphDetail)) return detail;
   const counts = (
     <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
       <Text style={{ color: colors.statusWarning, fontSize: 13 }}>
@@ -397,7 +470,7 @@ export function GoalsOverview({
     </View>
   );
   const graphVisible = goalLanes.flatMap((key) => projection.lanes[key]);
-  const graph = layoutGoalGraph(entries, graphVisible);
+  const graph = layoutGoalGraph(entries, mode === "graph" ? graphVisible : [], graphHeights);
   const path = goalGraphPath(graph.edges, selected);
   return (
     <View
@@ -409,11 +482,11 @@ export function GoalsOverview({
           {title("Goals", 24)}
           {!phone ? counts : null}
           <View style={{ flexDirection: "row", marginLeft: "auto", gap: 4 }}>
-            {chip("Board", mode === "board", () => setMode("board"), "goal-view-board")}
+            {chip("Board", mode === "board", () => changeMode("board"), "goal-view-board")}
             {chip(
               phone ? "Dependency graph" : "Graph",
               mode === "graph",
-              () => setMode("graph"),
+              () => changeMode("graph"),
               "goal-view-graph",
             )}
           </View>
@@ -422,10 +495,10 @@ export function GoalsOverview({
         <View style={{ flexDirection: "row", gap: 6 }}>
           {chip(`Needs you · ${projection.needs.length}`, false, () => {
             setFocusedLane(false);
-            setMode("board");
+            changeMode("board");
           })}
-          {chip("Board", mode === "board", () => setMode("board"), "goal-view-board")}
-          {chip("Graph", mode === "graph", () => setMode("graph"), "goal-view-graph")}
+          {chip("Board", mode === "board", () => changeMode("board"), "goal-view-board")}
+          {chip("Graph", mode === "graph", () => changeMode("graph"), "goal-view-graph")}
         </View>
       ) : null}
       {!phone ? (
@@ -451,241 +524,221 @@ export function GoalsOverview({
           />
         </View>
       ) : null}
-      <ScrollView style={{ flex: 1, minWidth: 0 }} contentContainerStyle={{ gap: 16, flexGrow: 1 }}>
-        {projection.needs.length && (!phone || (!focusedLane && mode === "board")) ? (
-          <View testID="goals-needs-you" style={{ gap: 10 }}>
-            {title(`⊙ Needs you · ${projection.needs.length}`)}
-            <View
-              style={{
-                borderWidth: 1,
-                borderColor: colors.border,
-                borderRadius: 12,
-                overflow: "hidden",
-              }}
-            >
-              {projection.needs.map((need, index) => (
-                <View
-                  key={`${need.goal.id}/${need.kind}/${index}`}
-                  style={{
-                    backgroundColor: colors.surface1,
-                    padding: 14,
-                    borderTopWidth: index ? 1 : 0,
-                    borderColor: colors.border,
-                    flexDirection: phone ? "column" : "row",
-                    alignItems: phone ? "stretch" : "center",
-                    gap: 12,
-                  }}
-                >
-                  <Text
-                    style={{
-                      color: need.kind === "merge" ? colors.statusSuccess : colors.statusWarning,
-                      fontSize: 13,
-                      minWidth: 90,
-                    }}
-                  >
-                    {need.kind === "question"
-                      ? "? Question"
-                      : need.kind === "merge"
-                        ? "Merge"
-                        : "⊙ Decision"}
-                  </Text>
-                  <View style={{ flex: 1, gap: 4 }}>
-                    {title(
-                      need.kind === "question"
-                        ? (need.question.request.questions[0]?.prompt ?? "Question")
-                        : need.kind === "merge"
-                          ? `${need.pr.ref} · CI green · awaiting merge`
-                          : need.goal.waiting || need.goal.status.replaceAll("_", " "),
-                    )}
-                    <Metadata colors={colors}>
-                      {goalShortTitle(need.goal.text)} ·{" "}
-                      {need.goal.management?.repos?.join(" · ") || "Repo unknown"}
-                    </Metadata>
-                  </View>
-                  {need.kind === "merge" ? (
-                    <ExternalLink href={need.pr.url}>
-                      <Text style={{ color: blue, padding: 10 }}>Review</Text>
-                    </ExternalLink>
-                  ) : (
-                    <NativeButton
-                      colors={colors}
-                      label={need.kind === "question" ? "Answer" : "Review"}
-                      primary={need.kind === "question"}
-                      style={{ alignSelf: phone ? "flex-end" : undefined }}
-                      onPress={() => select(need.goal.id)}
-                    />
-                  )}
-                </View>
-              ))}
-            </View>
-          </View>
-        ) : null}
-        {phone ? (
-          <View style={{ gap: 12 }}>
-            {!focusedLane && mode === "board" ? (
-              <>
-                {counts}
-                {chip("Dependency graph", false, () => setMode("graph"), "goal-view-graph")}
-                <ScrollView horizontal contentContainerStyle={{ gap: 6 }}>
-                  {chip("All repos", !repo, () => setRepo(undefined))}
-                  {projection.repos.map((value) =>
-                    chip(value, repo === value, () => setRepo(value)),
-                  )}
-                </ScrollView>
-                <TextInput
-                  accessibilityLabel="Search loaded Goal titles"
-                  placeholder="Search Goals"
-                  placeholderTextColor={colors.foregroundMuted}
-                  value={search}
-                  onChangeText={setSearch}
-                  style={{
-                    color: colors.foreground,
-                    padding: 10,
-                    borderWidth: 1,
-                    borderColor: colors.border,
-                    borderRadius: 8,
-                  }}
-                />
-              </>
-            ) : null}
-            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 4 }}>
-              {goalLanes.map((key) =>
-                chip(
-                  `${labels[key]} ${projection.counts[key]}`,
-                  lane === key,
-                  () => {
-                    setLane(key);
-                    setFocusedLane(true);
-                    setMode("board");
-                  },
-                  `goal-lane-${key}`,
-                ),
-              )}
-            </View>
-          </View>
-        ) : null}
-        <View style={{ flex: 1, flexDirection: "row", gap: 16, minHeight: 500 }}>
-          <View style={{ flex: 1, minWidth: 0, gap: 14 }}>
-            {mode === "board" ? (
-              (phone ? [lane] : goalLanes).map((key) =>
-                key === "done" && !showDone && !phone ? null : (
-                  <View key={key} style={{ gap: 8 }}>
-                    <Metadata colors={colors}>
-                      {labels[key].toUpperCase()} ·{" "}
-                      {key === "done" ? projection.doneTotal : projection.lanes[key].length}
-                    </Metadata>
-                    {projection.lanes[key].map((goal) => card(goal))}
-                    {!projection.lanes[key].length ? (
-                      <Metadata colors={colors}>No Goals in this lane</Metadata>
-                    ) : null}
-                    {key === "done" && projection.doneTotal > projection.lanes.done.length ? (
-                      <Metadata colors={colors}>
-                        Showing the most recent {projection.lanes.done.length} of{" "}
-                        {projection.doneTotal} loaded finished Goals
-                      </Metadata>
-                    ) : null}
-                  </View>
-                ),
-              )
-            ) : (
+      <ScrollView
+        ref={overviewScroll}
+        style={{ flex: 1, minWidth: 0 }}
+        contentContainerStyle={{ flexGrow: 1 }}
+      >
+        <View ref={overviewContent} testID="goal-overview-content" style={{ gap: 16, flexGrow: 1 }}>
+          {projection.needs.length && (!phone || (!focusedLane && mode === "board")) ? (
+            <View testID="goals-needs-you" style={{ gap: 10 }}>
+              {title(`⊙ Needs you · ${projection.needs.length}`)}
               <View
                 style={{
-                  flex: 1,
-                  backgroundColor: colors.surface0,
                   borderWidth: 1,
                   borderColor: colors.border,
                   borderRadius: 12,
                   overflow: "hidden",
                 }}
               >
-                <Metadata colors={colors} style={{ padding: 14 }}>
-                  A → B means A must finish before B can run · dimmed = waiting on prerequisites
-                </Metadata>
-                <ScrollView horizontal>
-                  <View style={{ width: graph.width, height: graph.height }}>
-                    {graph.edges.map((edge) => {
-                      const highlighted = path.has(edge.from) && path.has(edge.to);
-                      const color = highlighted ? blue : colors.foregroundMuted;
-                      return (
-                        <View
-                          key={`${edge.from}/${edge.to}`}
-                          testID={`goal-edge-${edge.from}-${edge.to}`}
-                          pointerEvents="none"
-                          style={{ position: "absolute", inset: 0 }}
-                        >
-                          {edge.points.slice(1).map((end, i) => {
-                            const start = edge.points[i];
-                            return (
-                              <View
-                                key={i}
-                                style={{
-                                  position: "absolute",
-                                  left: Math.min(start.x, end.x),
-                                  top: Math.min(start.y, end.y),
-                                  width: Math.max(highlighted ? 2 : 1, Math.abs(end.x - start.x)),
-                                  height: Math.max(highlighted ? 2 : 1, Math.abs(end.y - start.y)),
-                                  backgroundColor: color,
-                                }}
-                              />
-                            );
-                          })}
-                          <Text
-                            style={{
-                              position: "absolute",
-                              left: edge.points.at(-1)!.x - 5,
-                              top: edge.points.at(-1)!.y - 14,
-                              color,
-                              fontSize: 14,
-                            }}
-                          >
-                            ▾
-                          </Text>
-                        </View>
-                      );
-                    })}
-                    {graph.nodes.map((node) => (
-                      <View
-                        key={node.id}
-                        style={{
-                          position: "absolute",
-                          left: node.x,
-                          top: node.y,
-                          width: graphNodeWidth,
-                          height: graphNodeHeight,
-                        }}
-                      >
-                        {node.goal ? (
-                          card(node.goal, true)
-                        ) : (
-                          <Pressable
-                            accessibilityRole="button"
-                            onPress={() => select(node.id)}
-                            style={{
-                              height: graphNodeHeight,
-                              padding: 14,
-                              backgroundColor: colors.surface1,
-                              borderWidth: 1,
-                              borderColor: colors.statusWarning,
-                              borderRadius: 10,
-                            }}
-                          >
-                            <Text style={{ color: colors.statusWarning }}>Unknown dependency</Text>
-                            <Metadata colors={colors}>{node.id}</Metadata>
-                          </Pressable>
-                        )}
-                        {node.cyclic ? (
-                          <Text style={{ color: colors.statusWarning, fontSize: 11 }}>
-                            Dependency cycle or waiting on a cycle
-                          </Text>
-                        ) : null}
-                      </View>
-                    ))}
+                {projection.needs.map((need, index) => (
+                  <View
+                    key={`${need.goal.id}/${need.kind}/${index}`}
+                    style={{
+                      backgroundColor: colors.surface1,
+                      padding: 14,
+                      borderTopWidth: index ? 1 : 0,
+                      borderColor: colors.border,
+                      flexDirection: phone ? "column" : "row",
+                      alignItems: phone ? "stretch" : "center",
+                      gap: 12,
+                    }}
+                  >
+                    <Text
+                      style={{
+                        color: need.kind === "merge" ? colors.statusSuccess : colors.statusWarning,
+                        fontSize: 13,
+                        minWidth: 90,
+                      }}
+                    >
+                      {need.kind === "question"
+                        ? "? Question"
+                        : need.kind === "merge"
+                          ? "Merge"
+                          : "⊙ Decision"}
+                    </Text>
+                    <View style={{ flex: 1, gap: 4 }}>
+                      {title(
+                        need.kind === "question"
+                          ? (need.question.request.questions[0]?.prompt ?? "Question")
+                          : need.kind === "merge"
+                            ? `${need.pr.ref} · CI green · awaiting merge`
+                            : need.goal.waiting || need.goal.status.replaceAll("_", " "),
+                      )}
+                      <Metadata colors={colors}>
+                        {goalShortTitle(need.goal.text)} ·{" "}
+                        {need.goal.management?.repos?.join(" · ") || "Repo unknown"}
+                      </Metadata>
+                    </View>
+                    {need.kind === "merge" ? (
+                      <ExternalLink href={need.pr.url}>
+                        <Text style={{ color: blue, padding: 10 }}>Review</Text>
+                      </ExternalLink>
+                    ) : (
+                      <NativeButton
+                        colors={colors}
+                        label={need.kind === "question" ? "Answer" : "Review"}
+                        primary={need.kind === "question"}
+                        style={{ alignSelf: phone ? "flex-end" : undefined }}
+                        onPress={() => select(need.goal.id)}
+                      />
+                    )}
                   </View>
-                </ScrollView>
+                ))}
               </View>
-            )}
+            </View>
+          ) : null}
+          {phone && mode === "board" ? (
+            <View style={{ gap: 12 }}>
+              {!focusedLane && mode === "board" ? (
+                <>
+                  {counts}
+                  {chip("Dependency graph", false, () => changeMode("graph"), "goal-view-graph")}
+                  <ScrollView horizontal contentContainerStyle={{ gap: 6 }}>
+                    {chip("All repos", !repo, () => setRepo(undefined))}
+                    {projection.repos.map((value) =>
+                      chip(value, repo === value, () => setRepo(value)),
+                    )}
+                  </ScrollView>
+                  <TextInput
+                    accessibilityLabel="Search loaded Goal titles"
+                    placeholder="Search Goals"
+                    placeholderTextColor={colors.foregroundMuted}
+                    value={search}
+                    onChangeText={setSearch}
+                    style={{
+                      color: colors.foreground,
+                      padding: 10,
+                      borderWidth: 1,
+                      borderColor: colors.border,
+                      borderRadius: 8,
+                    }}
+                  />
+                </>
+              ) : null}
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 4 }}>
+                {goalLanes.map((key) =>
+                  chip(
+                    `${labels[key]} ${projection.counts[key]}`,
+                    lane === key,
+                    () => {
+                      setLane(key);
+                      setFocusedLane(true);
+                      changeMode("board");
+                    },
+                    `goal-lane-${key}`,
+                  ),
+                )}
+              </View>
+            </View>
+          ) : null}
+          <View style={{ flex: 1, flexDirection: "row", gap: 16, minHeight: 500 }}>
+            <View style={{ flex: 1, minWidth: 0, gap: 14 }}>
+              {mode === "board" ? (
+                (phone ? [lane] : goalLanes).map((key) =>
+                  key === "done" && !showDone && !phone ? null : (
+                    <View key={key} style={{ gap: 8 }}>
+                      <Metadata colors={colors}>
+                        {labels[key].toUpperCase()} ·{" "}
+                        {key === "done" ? projection.doneTotal : projection.lanes[key].length}
+                      </Metadata>
+                      {projection.lanes[key].map((goal) => card(goal))}
+                      {!projection.lanes[key].length ? (
+                        <Metadata colors={colors}>No Goals in this lane</Metadata>
+                      ) : null}
+                      {key === "done" && projection.doneTotal > projection.lanes.done.length ? (
+                        <Metadata colors={colors}>
+                          Showing the most recent {projection.lanes.done.length} of{" "}
+                          {projection.doneTotal} loaded finished Goals
+                        </Metadata>
+                      ) : null}
+                    </View>
+                  ),
+                )
+              ) : phone ? (
+                <View testID="goal-graph-list" style={{ gap: 12 }}>
+                  <Metadata colors={colors}>
+                    A → B means A must finish before B can run · prerequisites first
+                  </Metadata>
+                  {graph.nodes.map((node) => (
+                    <View
+                      key={node.id}
+                      testID={`goal-graph-node-${node.id}`}
+                      ref={(view) => {
+                        if (view) graphRefs.current.set(node.id, view);
+                        else graphRefs.current.delete(node.id);
+                      }}
+                    >
+                      {graphNode(node)}
+                    </View>
+                  ))}
+                </View>
+              ) : (
+                <View
+                  style={{
+                    backgroundColor: colors.surface0,
+                    borderWidth: 1,
+                    borderColor: colors.border,
+                    borderRadius: 12,
+                    overflow: "hidden",
+                  }}
+                >
+                  <Metadata colors={colors} style={{ padding: 14 }}>
+                    A → B means A must finish before B can run · dimmed = waiting on prerequisites
+                  </Metadata>
+                  <ScrollView
+                    horizontal
+                    contentContainerStyle={{ minWidth: "100%", justifyContent: "center" }}
+                  >
+                    <View
+                      testID="goal-graph-canvas"
+                      style={{ width: graph.width, height: graph.height, overflow: "hidden" }}
+                    >
+                      {graph.edges.map((edge) => {
+                        const highlighted = path.has(edge.from) && path.has(edge.to);
+                        return (
+                          <GoalsGraphEdge
+                            key={`${edge.from}/${edge.to}`}
+                            edge={edge}
+                            highlighted={highlighted}
+                            color={highlighted ? blue : colors.foregroundMuted}
+                          />
+                        );
+                      })}
+                      {graph.nodes.map((node) => (
+                        <View
+                          key={node.id}
+                          testID={`goal-graph-node-${node.id}`}
+                          onLayout={(event) =>
+                            recordGraphHeight(node.id, event.nativeEvent.layout.height)
+                          }
+                          style={{
+                            position: "absolute",
+                            left: node.x,
+                            top: node.y,
+                            width: graphNodeWidth,
+                          }}
+                        >
+                          {graphNode(node)}
+                        </View>
+                      ))}
+                    </View>
+                  </ScrollView>
+                </View>
+              )}
+            </View>
+            {!phone ? detail : null}
           </View>
-          {detail}
         </View>
       </ScrollView>
     </View>
