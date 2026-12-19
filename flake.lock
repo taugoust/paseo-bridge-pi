@@ -37,11 +37,11 @@
         "nixpkgs": "nixpkgs_2"
       },
       "locked": {
-        "lastModified": 1797091209,
-        "narHash": "sha256-Y5VTY7wS61BohLYzlc0VMURHFKvMtgji8TjKurZCIS8=",
+        "lastModified": 1797701328,
+        "narHash": "sha256-QIAXUqMrNDbxvtFBuaUxjyZxUf3luKhLSMoC2YXdOSs=",
         "owner": "taugoust",
         "repo": "paseo",
-        "rev": "44e5216287f9c2a27f4ca260c693dd563a3517f7",
+        "rev": "b85c01ac282b061743629c0f3a7c8d6cff57b0af",
         "type": "github"
       },
       "original": {

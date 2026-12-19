@@ -629,6 +629,53 @@ export function nativeToolParityCases(paseoNames = []) {
       },
       output: text("User-visible tool report"),
     });
+  const subscription = {
+    agentId: "fixture-agent",
+    serverId: "fixture-host",
+    boundToParent: false,
+    createdAt: "2026-12-19T10:00:00.000Z",
+  };
+  for (const [leaf, input, result] of [
+    [
+      "subscribe_agent",
+      { agentId: subscription.agentId, serverId: subscription.serverId },
+      {
+        subscription,
+        targetStatus: "idle",
+        targetWaitingOn: 0,
+        guidance: "Subscribed to future turns.",
+      },
+    ],
+    [
+      "unsubscribe_agent",
+      { agentId: subscription.agentId, serverId: subscription.serverId },
+      {
+        unsubscribed: true,
+        agentId: subscription.agentId,
+        serverId: subscription.serverId,
+      },
+    ],
+    ["list_agent_subscriptions", {}, { subscriptions: [subscription] }],
+    [
+      "create_agent",
+      { initialPrompt: "Fixture", detached: true, subscribe: false },
+      {
+        agentId: subscription.agentId,
+        status: "idle",
+        detached: true,
+        subscribed: false,
+      },
+    ],
+  ]) {
+    // Native Pi normalizes structured-only MCP replies to typed text content.
+    cases.push({
+      id: `subscriptions-${leaf}`,
+      family: "paseo-catalog",
+      name: `mcp__paseo__${leaf}`,
+      input,
+      output: { ...text(JSON.stringify(result)), structuredContent: result },
+    });
+  }
   for (const leaf of paseoNames)
     cases.push({
       id: `paseo-${leaf}`,

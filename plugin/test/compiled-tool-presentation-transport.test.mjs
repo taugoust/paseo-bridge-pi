@@ -71,6 +71,79 @@ import {PASEO_PRESENTATION_TOOL_NAMES} from './shared/tool-presentation';export 
     [...paseo.PASEO_TOOL_NAMES].sort(),
     "security whitelist cannot silently miss new catalog entries",
   );
+  for (const leaf of ["subscribe_agent", "unsubscribe_agent", "list_agent_subscriptions"]) {
+    const name = `mcp__paseo__${leaf}`;
+    const args = leaf === "list_agent_subscriptions" ? {} : { agentId: "target", serverId: "host" };
+    const projected = bridge.extractToolPresentationArguments(name, args);
+    assert.deepEqual(projected, args, `${leaf} keeps reviewed public target fields`);
+    assert.deepEqual(bridge.validateToolPresentationArguments(name, projected), args);
+    assert.equal(
+      bridge.extractToolPresentationArguments(name, { ...args, capability: "PRIVATE" }),
+      undefined,
+    );
+    assert.equal(
+      bridge.extractToolPresentationArguments(name, { agentId: "x".repeat(8193) }),
+      undefined,
+    );
+    const result = {
+      content: [{ type: "text", text: "Public subscription result" }],
+      details: { capability: "PRIVATE" },
+    };
+    const metadata = bridge.extractToolPresentation(name, result);
+    assert.ok(metadata, `${leaf} uses the bounded catalog result projection`);
+    assert.deepEqual(metadata.result.details, {});
+    assert.ok(!JSON.stringify(metadata).includes("PRIVATE"));
+    assert.deepEqual(bridge.validateToolPresentation(metadata), metadata);
+    const publicSubscription = {
+      agentId: "target",
+      serverId: "host",
+      boundToParent: false,
+      createdAt: "2026-12-19T10:00:00.000Z",
+    };
+    const publicResult =
+      leaf === "subscribe_agent"
+        ? {
+            subscription: publicSubscription,
+            targetStatus: "idle",
+            targetWaitingOn: 0,
+            guidance: "Subscribed.",
+          }
+        : leaf === "unsubscribe_agent"
+          ? { unsubscribed: true, agentId: "target", serverId: "host" }
+          : { subscriptions: [publicSubscription] };
+    const structured = bridge.extractToolPresentation(name, {
+      content: [],
+      structuredContent: { ...publicResult, capability: "PRIVATE" },
+    });
+    assert.ok(structured, `${leaf} preserves genuine structured-only MCP replies`);
+    assert.deepEqual(structured.result.structuredContent, publicResult);
+    assert.deepEqual(bridge.validateToolPresentation(structured), structured);
+    assert.equal(
+      bridge.validateToolPresentation({
+        ...structured,
+        result: {
+          ...structured.result,
+          structuredContent: { ...publicResult, capability: "PRIVATE" },
+        },
+      }),
+      undefined,
+    );
+    assert.equal(bridge.extractToolPresentation(`mcp__other__${leaf}`, result), undefined);
+    assert.equal(
+      bridge.extractToolPresentation(name, {
+        content: [{ type: "text", text: "x".repeat(20000) }],
+      }),
+      undefined,
+    );
+  }
+  assert.deepEqual(
+    bridge.extractToolPresentationArguments("mcp__paseo__create_agent", {
+      detached: true,
+      subscribe: false,
+    }),
+    { detached: true, subscribe: false },
+    "v0.22 subscription choices are explicit booleans, not legacy notifyOnFinish",
+  );
   const peer = process.env.PI_EXTENSIONS_PRESENTATION
     ? await import(pathToFileURL(resolve(process.env.PI_EXTENSIONS_PRESENTATION)))
     : undefined;

@@ -145,6 +145,33 @@ const schemas = {
   "web.run": {},
   paseo_catalog: {},
 } as const;
+// Reviewed public subscription fields only, never arbitrary MCP result JSON.
+const subscription = {
+  agentId: s,
+  serverId: s,
+  boundToParent: b,
+  createdAt: s,
+} as const;
+const paseoStructuredResults = {
+  subscribe_agent: {
+    subscription,
+    targetStatus: s,
+    targetWaitingOn: n,
+    guidance: s,
+  },
+  unsubscribe_agent: { unsubscribed: b, agentId: s, serverId: s },
+  list_agent_subscriptions: {
+    subscriptions: [{ ...subscription, title: s, targetStatus: s, targetWaitingOn: n }],
+  },
+  create_agent: {
+    agentId: s,
+    status: s,
+    detached: b,
+    subscribed: b,
+    currentModeId: s,
+    cwd: s,
+  },
+} as const;
 type SearchResult =
   | string
   | { tool_use_id: string; content: { title: string; url: string }[] }
@@ -187,12 +214,16 @@ export type ToolPresentation = {
           results?: SearchResult[];
         }
       : {
-          structuredContent?: {
-            output?: string;
-            exitCode?: number;
-            exit_code?: number;
-            code?: number;
-          };
+          structuredContent?:
+            | {
+                output?: string;
+                exitCode?: number;
+                exit_code?: number;
+                code?: number;
+              }
+            | (K extends "paseo_catalog"
+                ? Infer<(typeof paseoStructuredResults)[keyof typeof paseoStructuredResults]>
+                : never);
         });
   };
 }[keyof typeof schemas];
@@ -217,6 +248,9 @@ const own = (value: object, key: string): boolean =>
 export const PASEO_PRESENTATION_TOOL_NAMES = [
   "create_agent",
   "send_agent_prompt",
+  "subscribe_agent",
+  "unsubscribe_agent",
+  "list_agent_subscriptions",
   "get_agent_status",
   "get_agent_activity",
   "list_agents",
@@ -285,14 +319,10 @@ export const PASEO_PRESENTATION_TOOL_NAMES = [
   "browser_evaluate",
 ] as const;
 const paseoNames = new Set<string>(PASEO_PRESENTATION_TOOL_NAMES);
-/** Only native-recognized search aliases and exact public Paseo catalog leaves. */
-function schemaName(name: string): string {
-  const parts = name.toLowerCase().split("__");
-  const leaf = parts[parts.length - 1]!;
-  if (searchLeaves.includes(leaf)) return leaf;
+function paseoLeaf(name: string): string | undefined {
   const normalized = name.trim().toLowerCase();
   const segments = normalized.split("__").filter(Boolean);
-  const paseoLeaf = normalized.includes("__")
+  const candidate = normalized.includes("__")
     ? segments.length >= 3 &&
       segments[0] === "mcp" &&
       (segments[1] === "paseo" || segments[1]!.startsWith("paseo_"))
@@ -302,11 +332,22 @@ function schemaName(name: string): string {
         (normalized.split(".")[0] === "paseo" || normalized.split(".")[0]!.startsWith("paseo_"))
       ? normalized.split(".").slice(1).join(".")
       : undefined;
-  return paseoLeaf && paseoNames.has(paseoLeaf)
-    ? "paseo_catalog"
-    : name === "paseo_catalog"
-      ? ""
-      : name;
+  return candidate && paseoNames.has(candidate) ? candidate : undefined;
+}
+/** Only native-recognized search aliases and exact public Paseo catalog leaves. */
+function schemaName(name: string): string {
+  const parts = name.toLowerCase().split("__");
+  const leaf = parts[parts.length - 1]!;
+  if (searchLeaves.includes(leaf)) return leaf;
+  return paseoLeaf(name) ? "paseo_catalog" : name === "paseo_catalog" ? "" : name;
+}
+function paseoStructuredSchema(
+  toolName: string,
+): (typeof paseoStructuredResults)[keyof typeof paseoStructuredResults] | undefined {
+  const leaf = paseoLeaf(toolName);
+  return leaf && own(paseoStructuredResults, leaf)
+    ? paseoStructuredResults[leaf as keyof typeof paseoStructuredResults]
+    : undefined;
 }
 function isSearch(name: string): boolean {
   return searchLeaves.includes(schemaName(name)) || name === "web" || name === "web.run";
@@ -437,7 +478,7 @@ function project(value: unknown, schema: Schema, strict = false): unknown {
   }
   return result;
 }
-function resultSchema(name: keyof typeof schemas): Schema {
+function resultSchema(name: keyof typeof schemas, toolName: string): Schema {
   return {
     content: [{ type: s, text: s }],
     isError: b,
@@ -451,7 +492,15 @@ function resultSchema(name: keyof typeof schemas): Schema {
     details: schemas[name],
     ...(isSearch(name)
       ? { structuredContent: search, ...search }
-      : { structuredContent: { output: s, exitCode: n, exit_code: n, code: n } }),
+      : {
+          structuredContent: {
+            output: s,
+            exitCode: n,
+            exit_code: n,
+            code: n,
+            ...(name === "paseo_catalog" ? paseoStructuredSchema(toolName) : {}),
+          },
+        }),
   };
 }
 /** Extract only genuine typed results; never parse strings or embedded JSON text. */
@@ -475,14 +524,19 @@ export function extractToolPresentation(
       return;
     const safe = project(
       result,
-      resultSchema(name as keyof typeof schemas),
+      resultSchema(name as keyof typeof schemas, toolName),
     ) as ToolPresentation["result"];
     if (safe.content?.some((block) => block.type !== "text" || typeof block.text !== "string"))
       return;
-    // Catalog metadata has no safe arbitrary structuredContent schema. If it is
-    // the only payload, keep the original text fallback rather than suppress it.
+    // Catalog metadata without a reviewed structured schema keeps its original
+    // text fallback. Never admit arbitrary structured MCP result objects.
     if (
       name === "paseo_catalog" &&
+      !(
+        paseoStructuredSchema(toolName) &&
+        safe.structuredContent &&
+        Object.keys(safe.structuredContent).length > 0
+      ) &&
       !safe.content?.some((block) => block.text.length) &&
       ![safe.output, safe.stdout, safe.text, safe.message, safe.error].some(
         (value) => typeof value === "string" && value.length,
@@ -531,6 +585,7 @@ const searchArguments = {
 const paseoArguments = {
   title: s,
   agentId: s,
+  serverId: s,
   provider: s,
   workspaceId: s,
   cwd: s,
@@ -592,6 +647,8 @@ const paseoArguments = {
   waitMs: n,
   maxDepth: n,
   background: b,
+  detached: b,
+  subscribe: b,
   notifyOnFinish: b,
   internal: b,
   clearExpires: b,
@@ -719,7 +776,11 @@ export function validateToolPresentation(value: unknown): ToolPresentation | und
       Object.keys(value).some((k) => !["version", "toolName", "result"].includes(k))
     )
       return;
-    project(value.result, resultSchema(schemaName(value.toolName) as keyof typeof schemas), true);
+    project(
+      value.result,
+      resultSchema(schemaName(value.toolName) as keyof typeof schemas, value.toolName),
+      true,
+    );
     const extracted = extractToolPresentation(value.toolName, value.result);
     return extracted;
   } catch {
