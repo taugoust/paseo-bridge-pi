@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 import { Icon, ScrollView, TextInput } from "@getpaseo/plugin/client/react-native";
 import { SettingsSelect, Modal } from "@getpaseo/plugin/client/ui";
@@ -20,6 +20,11 @@ import {
 import { worktreeGroups, type WorktreeView } from "../shared/worktree-groups";
 import { recordedAgentName } from "../shared/worktree-agent";
 import { DelegatedGoals } from "./delegated-goals";
+import { goalNeeds } from "./goals-overview-model";
+import { harnessSubagentsListRpc } from "../shared/harness-readonly";
+import { readSubagents } from "./subagent-pages";
+import { goalAgentEvidence } from "../shared/goal-agent";
+import { treeAttemptKey } from "../shared/subagent-tree";
 import { GoalAgent } from "./goal-agent";
 import { GoalReview } from "./goal-review";
 import { GoalQuestionAttachments } from "./goal-question-attachments";
@@ -94,6 +99,9 @@ export function WorkflowsPanel(props: PluginAgentPanelProps) {
 export function WorkflowsSection(props: PluginAgentPanelProps) {
   return <WorkflowsView {...props} section="goal" embedded />;
 }
+export function GoalsScreenBody(props: Omit<WorkflowViewProps, "section">) {
+  return <WorkflowsView {...props} section="goal" embedded overview />;
+}
 export function WorktreesPanel(props: PluginAgentPanelProps) {
   return <WorkflowsView {...props} section="worktrees" />;
 }
@@ -104,9 +112,15 @@ export function WorktreesSection(
 ) {
   return <WorkflowsView {...props} section="worktrees" embedded />;
 }
-type WorkflowViewProps = Omit<PluginAgentPanelProps, "navigation"> & {
+type WorkflowViewProps = Pick<
+  PluginAgentPanelProps,
+  "host" | "agentId" | "workspaceId" | "theme" | "layout"
+> & {
   navigation?: PluginAgentPanelProps["navigation"];
   section: "goal" | "worktrees";
+  overview?: boolean;
+  badgeOnly?: boolean;
+  renderCoordinatorWorkers?: (target: { agentId: string; workspaceId: string }) => ReactNode;
   embedded?: boolean;
   onOpenWorkspace?: (id: string) => void;
 };
@@ -118,6 +132,9 @@ function WorkflowsView({
   layout,
   navigation,
   section,
+  overview = false,
+  badgeOnly = false,
+  renderCoordinatorWorkers,
   embedded = false,
   onOpenWorkspace,
 }: WorkflowViewProps) {
@@ -126,7 +143,8 @@ function WorkflowsView({
   const [listWidth, setListWidth] = useState(0);
   const status = useRpc(workflowsStatusRpc),
     control = useRpc(workflowsControlRpc),
-    review = useRpc(workflowsReviewRpc);
+    review = useRpc(workflowsReviewRpc),
+    listAgents = useRpc(harnessSubagentsListRpc);
   const sourceKey = JSON.stringify([host.id, agentId, workspaceId]);
   let saved = memories.get(sourceKey);
   if (!saved) {
@@ -261,6 +279,57 @@ function WorkflowsView({
     groups = worktreeGroups(snapshot, saved.worktreeView),
     visibleWorktrees = groups.flatMap((group) => group.trees);
   const delegatedGoals = snapshot?.delegatedGoals;
+  const workers = useQuery({
+    queryKey: [
+      "harness-list",
+      "subagents",
+      agentId,
+      workspaceId,
+      data?.sessionId,
+      data?.runtimeEpoch,
+      host.id,
+    ],
+    enabled: overview && !badgeOnly && !!data && !locked,
+    queryFn: () =>
+      readSubagents((cursor) =>
+        listAgents({
+          agentId,
+          workspaceId,
+          expectedSessionId: data!.sessionId,
+          expectedRuntimeEpoch: data!.runtimeEpoch,
+          includeDescendants: true,
+          limit: 50,
+          ...(cursor ? { cursor } : {}),
+        }),
+      ),
+    refetchInterval: 5000,
+    refetchOnReconnect: true,
+  });
+  const workerCounts: Record<string, number> = {};
+  const inventory =
+    !workers.isError &&
+    !locked &&
+    workers.data?.state === "available" &&
+    !workers.data.stale &&
+    !workers.data.hierarchyPartial
+      ? workers.data
+      : undefined;
+  if (inventory && data)
+    for (const entry of delegatedGoals?.entries ?? []) {
+      if (!entry.child) continue;
+      const coordinator = goalAgentEvidence(
+        entry.child,
+        { agentId, workspaceId, sessionId: data.sessionId, runtimeEpoch: data.runtimeEpoch },
+        inventory.items,
+        true,
+      );
+      if (coordinator)
+        workerCounts[entry.id] = new Set(
+          inventory.items
+            .filter((row) => row.parentKey === treeAttemptKey(coordinator))
+            .map((row) => row.childId),
+        ).size;
+    }
   const parsedRemovalPreview =
     snapshot?.operationAction === "worktree.remove"
       ? worktreeRemovalPreviewSchema.safeParse(snapshot.worktreeRemovalPreview)
@@ -653,11 +722,29 @@ function WorkflowsView({
     );
   }
 
+  if (badgeOnly) {
+    const count = goalNeeds(delegatedGoals?.entries ?? []).length;
+    return count ? (
+      <Text
+        accessibilityLabel={`${count} Goals need you`}
+        style={{ color: colors.statusWarning, fontSize: 12, paddingHorizontal: 6 }}
+      >
+        {count}
+      </Text>
+    ) : null;
+  }
   const Container = embedded ? View : ScrollView;
   return (
     <Container
       {...(embedded
-        ? { style: { padding: section === "worktrees" ? 0 : 8, gap: 8, minWidth: 0 } }
+        ? {
+            style: {
+              flex: overview ? 1 : undefined,
+              padding: overview || section === "worktrees" ? 0 : 8,
+              gap: 8,
+              minWidth: 0,
+            },
+          }
         : {
             style: { flex: 1, backgroundColor: colors.surface0, minWidth: 0 },
             contentContainerStyle: { padding: 12, gap: 12 },
@@ -873,6 +960,7 @@ function WorkflowsView({
             <>
               <DelegatedGoals
                 key={binding}
+                overview={overview ? { compact: layout.compact, workerCounts } : undefined}
                 registry={delegatedGoals ?? { version: 1, revision: 0, entries: [] }}
                 assignedGoal={goal ?? null}
                 completedAssigned={completedGoals}
@@ -963,6 +1051,8 @@ function WorkflowsView({
                       agentId={agentId}
                       workspaceId={workspaceId}
                       theme={theme}
+                      goalTokens={entry.tokensUsed}
+                      renderWorkers={overview ? renderCoordinatorWorkers : undefined}
                       onOpenAgent={
                         navigation?.openAgent
                           ? (id) => navigation.openAgent({ agentId: id, serverId: host.id })

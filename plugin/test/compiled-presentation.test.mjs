@@ -171,7 +171,7 @@ test("compiled unsupported Goals shows read-only legacy state and history with r
     if (name === "@tanstack/react-query")
       return {
         useQuery: (options) => {
-          queryOptions = options;
+          if (options.queryKey[0] === "pi-workflows") queryOptions = options;
           return {
             data: reply,
             isPending: false,

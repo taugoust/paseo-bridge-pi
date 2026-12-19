@@ -149,6 +149,7 @@ test(
         },
       },
       rpc: async () => ({ available: false, enabled: null }),
+      addSidebarHeaderItem: () => () => {},
       addScreen: () => () => {},
       openScreen() {},
       addWorkspacePanel: (panel) => {

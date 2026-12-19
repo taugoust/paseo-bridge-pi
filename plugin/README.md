@@ -51,6 +51,30 @@ PASEO_PLUGIN_COMPILER=/path/to/paseo/lib/paseo/packages/server/dist/server/serve
 
 This compiles the production plugin with the host compiler and exercises native panel registration, source changes, view-state restoration, delayed scroll hydration, stale navigation and UI-only unmounts. Missing compiler dependencies fail rather than silently skip. The test does not replace a visual client review.
 
+## Goals overview screen
+
+**Goals** in the sidebar (badged with the number of Needs-you items), **Open Goals** in
+Command Center, and **Work → Goals → Open Goals screen** open the same full-width screen.
+It reads one boss Pi session's existing workflow snapshot, using Work's source selection;
+the scope picker switches owners, never aggregates hosts or starts work.
+
+Needs you separates recorded Goal questions, open green-CI PRs awaiting merge, and
+blocked/limit-reached decisions. Board groups Running, explicitly authorized Queued,
+Paused and bounded recent Done Goals. Repo chips and search filter loaded titles only.
+On phones, Needs you comes first; tapping a lane focuses its cards, with a way back to
+the inbox and filters. Details reuse the existing Goal document, questions, guarded
+Start/Pause/Resume controls, review sections and verified coordinator/worker tree.
+Available stamp/cache observations show the last completed coordinator turn and last
+prompt token count, bound to that coordinator's own session/runtime. Missing metrics
+and worker counts stay unknown; no context percentage is invented, and Goal token
+totals are labeled separately.
+
+Graph shows **only inter-Goal `management.depends`**: A → B means A must finish before B
+can run. It retains done prerequisites, renders every edge (including layer-skipping
+edges), highlights the selected path and explicitly shows unknown dependency IDs.
+It does not turn workers or checklist dependencies into Goals. There is no drag-to-start,
+auto-start, permission approval, new execution authority or new Goal store.
+
 ## Worktree and Goal
 
 **Work → Goals** manages independent goals in a responsive list/detail workspace. **Create** saves paused metadata, even while the parent chat is running; it does not launch a child, send a prompt, or interrupt the parent. **Start** (or **Resume**) requires explicit confirmation and delegates execution to a dedicated child. Each entry has its own objective, checklist, status, limits and child linkage. The parent does not run these goals through its own automatic-continuation engine. Paused entries can be edited or given explicit tasks; changing an objective or clearing an active child still requires pausing. **Edit limits** changes token and response limits for running or paused goals without resetting counters, enforcing exceeded limits at the next safe boundary. Clear retains history and is not successful completion. Completed and cleared goals remain distinct in **History**. The existing per-child Goal engine and `update_progress` remain the execution sources of truth. Dedicated children can inspect `goal_manage` status, but contract-management mutations belong to authenticated parent controls; normal/root Goal tooling is unchanged. Task descriptions must be distinct after trimming, and an exhausted explicit token budget must be raised or removed before Resume. Unassigned goals appear under **Unassigned**; child-linked goals appear under **Delegated**, independently of execution status. An existing singular parent goal is shown separately as **Assigned** and is never migrated, overwritten or copied into a child automatically. All three groups use the same redesigned ticket view. Older runtimes cannot use unsupported mutation controls; existing Pi sessions need reload after a coordinated upgrade.

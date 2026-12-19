@@ -26,6 +26,8 @@ import type { z } from "zod";
 import type { delegatedGoalEntrySchema, workflowSnapshotSchema } from "../shared/workflows";
 import { GoalPullRequests } from "./goal-prs";
 import { goalShortTitle } from "./goal-title";
+import { GoalsOverview } from "./goals-overview";
+import { GoalStats } from "./goal-coordinator-stats";
 
 /** The parent owns records; only the linked child owns execution. */
 export type DelegatedGoal = z.infer<typeof delegatedGoalEntrySchema>;
@@ -53,6 +55,10 @@ export function savedPresentation(goal: DelegatedGoal): SavedGoalPresentation {
   };
 }
 type Props = {
+  overview?: { compact: boolean; workerCounts?: Record<string, number> };
+  selectedGoalId?: string;
+  onSelectGoal?: (id: string | null) => void;
+  relatedGoals?: ReactNode;
   assignedGoal?: z.infer<typeof workflowSnapshotSchema>["goal"];
   completedAssigned?: z.infer<typeof workflowSnapshotSchema>["completedGoals"];
   registry: DelegatedGoalRegistry;
@@ -76,6 +82,37 @@ type Props = {
 };
 const terminal = (goal: Pick<DelegatedGoal, "status">) =>
   goal.status === "complete" || goal.status === "cleared";
+/** Shared execution affordance; the owning WorkflowsView supplies the guarded post. */
+export function GoalExecutionControl({
+  goal,
+  colors,
+  disabled,
+  executionAvailable,
+  onAction,
+}: {
+  goal: DelegatedGoal;
+  colors: PresentationColors;
+  disabled: boolean;
+  executionAvailable: boolean;
+  onAction(name: "pause" | "resume" | "start"): void;
+}) {
+  if (terminal(goal)) return null;
+  const active = goal.status === "active";
+  const action = active ? "pause" : goal.child ? "resume" : "start";
+  const exhausted = goal.tokenBudget != null && goal.tokensUsed >= goal.tokenBudget;
+  return (
+    <NativeButton
+      colors={colors}
+      label={active ? "Pause" : goal.child ? "Resume" : "Start"}
+      primary={!active}
+      disabled={disabled || (!active && (!executionAvailable || exhausted))}
+      onPress={() => {
+        if (!disabled && (active || (executionAvailable && !exhausted))) onAction(action);
+      }}
+      style={{ paddingVertical: 4, paddingHorizontal: 10, alignSelf: "flex-start" }}
+    />
+  );
+}
 const drafts = new Map<string, ReturnType<typeof openGoalForm>>();
 const draftRevisions = new Map<string, number | undefined>();
 // Paseo can remount a workspace panel when its compact framing changes. Keep
@@ -417,8 +454,37 @@ function GoalForm({
   );
 }
 
-export function DelegatedGoals({
+export function DelegatedGoals(props: Props) {
+  if (props.overview)
+    return (
+      <GoalsOverview
+        entries={props.registry.entries}
+        colors={props.colors}
+        compact={props.overview.compact}
+        workerCounts={props.overview.workerCounts}
+        locked={props.locked || props.busy}
+        executionAvailable={props.executionAvailable}
+        post={props.post}
+        renderDetail={(id, close, relationships) => (
+          <DelegatedGoalsDocument
+            key={id}
+            {...props}
+            selectedGoalId={id}
+            relatedGoals={relationships}
+            onSelectGoal={(next) => {
+              if (!next) close();
+            }}
+          />
+        )}
+      />
+    );
+  return <DelegatedGoalsDocument {...props} />;
+}
+function DelegatedGoalsDocument({
   registry,
+  selectedGoalId,
+  onSelectGoal,
+  relatedGoals,
   assignedGoal = null,
   completedAssigned = [],
   colors,
@@ -443,7 +509,12 @@ export function DelegatedGoals({
     ...assignedTickets(assignedGoal, completedAssigned),
   ];
   const [width, setWidth] = useState(0);
-  const [selected, setSelected] = useViewState<string | null>(identity, "selected", null);
+  const [localSelected, setLocalSelected] = useViewState<string | null>(identity, "selected", null);
+  const selected = selectedGoalId ?? localSelected;
+  const setSelected = (id: string | null) => {
+    if (onSelectGoal) onSelectGoal(id);
+    else setLocalSelected(id);
+  };
   const [history, setHistory] = useViewState<boolean>(identity, "history", false);
   const [selectionReview, setSelectionReview] = useViewState<boolean>(
     identity,
@@ -885,17 +956,15 @@ export function DelegatedGoals({
       </View>
     ) : !goal.assigned && !terminal(goal) ? (
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-        {goal.status === "active"
-          ? button("Pause", () => {
-              void action("pause");
-            })
-          : button(
-              goal.child ? "Resume" : "Start",
-              () => {
-                void action(goal.child ? "resume" : "start");
-              },
-              disabled || !executionAvailable || budgetExhausted,
-            )}
+        <GoalExecutionControl
+          goal={goal}
+          colors={colors}
+          disabled={disabled}
+          executionAvailable={executionAvailable}
+          onAction={(name) => {
+            void action(name);
+          }}
+        />
         <NativeButton
           colors={colors}
           label="···"
@@ -1050,7 +1119,7 @@ export function DelegatedGoals({
             {owner}
             {goal.assigned && goal.endedAt ? ` · ${time(goal.endedAt)}` : ""}
           </Metadata>
-          {goal.assigned ? null : renderAgent?.(goal)}
+          {goal.assigned || selectedGoalId ? null : renderAgent?.(goal)}
         </View>
         {goal.waiting ? (
           <Text
@@ -1073,6 +1142,14 @@ export function DelegatedGoals({
         </View>
         {actions}
       </View>
+      {selectedGoalId && !goal.assigned ? (
+        goal.child ? (
+          renderAgent?.(goal)
+        ) : (
+          <GoalStats colors={colors} tokens={goal.tokensUsed} />
+        )
+      ) : null}
+      {relatedGoals}
       {moreOpen && goal.assigned && !terminal(goal) && !locked ? (
         <View
           style={{

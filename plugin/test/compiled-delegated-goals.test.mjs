@@ -73,6 +73,8 @@ function harness(options = {}) {
   };
   const jsx = (type, props) => ({ type, props: props ?? {} });
   const load = (name) => {
+    if (name === "@getpaseo/plugin") return { defineRpc: (contract) => contract };
+    if (name === "@tanstack/react-query") return { useQuery: () => ({}) };
     if (name === "react")
       return {
         useState(initial) {
@@ -2786,4 +2788,90 @@ test("calendar editing navigates months, selects local date and time, and clears
     clear[key === "wait" ? 0 : 1].props.onPress();
     assert.equal(props.value[key], null);
   }
+});
+
+test("overview selection and graph are read-only; explicit execution reuses revision-bound controls and stale locks", async () => {
+  const h = harness();
+  const calls = [];
+  const a = entry("a"),
+    b = { ...entry("b"), management: { depends: ["a", "unknown"] } };
+  const props = {
+    overview: { compact: false },
+    registry: { version: 1, revision: 1, entries: [a, b] },
+    colors,
+    identity: "overview",
+    locked: false,
+    busy: false,
+    executionAvailable: true,
+    model: null,
+    limits: { automaticTurns: null, noProgressTurns: null },
+    post: async (fields) => {
+      calls.push(fields);
+      return false;
+    },
+  };
+  let nodes = h.draw(props);
+  const byId = (id) => nodes.find((node) => node.props.testID === id);
+  assert.ok(byId("goal-card-a"));
+  assert.equal(calls.length, 0);
+  byId("goal-view-graph").props.onPress();
+  nodes = h.draw(props);
+  assert.ok(byId("goal-edge-a-b"));
+  assert.ok(byId("goal-edge-unknown-b"));
+  byId("goal-select-a").props.onPress();
+  nodes = h.draw(props);
+  assert.equal(calls.length, 0, "selecting does not authorize execution");
+  const start = nodes.find(
+    (node) =>
+      node.type === "Pressable" && node.props.onPress && node.props.accessibilityLabel === "Start",
+  );
+  assert.ok(start);
+  start.props.onPress();
+  await tick();
+  assert.deepEqual(calls, [
+    { operation: "start", action: "goals.start", expectedGoalId: "a", expectedEntryRevision: 2 },
+  ]);
+  props.locked = true;
+  nodes = h.draw(props);
+  assert.equal(button(nodes, "Start").props.disabled, true);
+  button(nodes, "Start").props.onPress();
+  await tick();
+  assert.equal(calls.length, 1);
+});
+
+test("phone starts with attention, then switches to one lane without hiding related Goal navigation", () => {
+  const h = harness();
+  const a = entry("a", "active"),
+    b = {
+      ...entry("b"),
+      management: { depends: ["a"] },
+      startState: { state: "queued", runId: null },
+    },
+    c = entry("c", "blocked");
+  const props = {
+    overview: { compact: true },
+    registry: { version: 1, revision: 1, entries: [a, b, c] },
+    colors,
+    identity: "phone-overview",
+    locked: true,
+    busy: false,
+    executionAvailable: true,
+    model: null,
+    limits: { automaticTurns: null, noProgressTurns: null },
+    post: async () => {
+      throw new Error("navigation must not mutate");
+    },
+  };
+  let nodes = h.draw(props);
+  const byId = (id) => nodes.find((node) => node.props.testID === id);
+  assert.ok(byId("goals-needs-you"));
+  byId("goal-lane-queued").props.onPress();
+  nodes = h.draw(props);
+  assert.equal(byId("goals-needs-you"), undefined);
+  assert.ok(byId("goal-card-b"));
+  assert.equal(byId("goal-card-a"), undefined);
+  assert.ok(byId("goal-related-a"));
+  byId("goal-related-a").props.onPress();
+  nodes = h.draw(props);
+  assert.ok(byId("goal-related-b"), "selected prerequisite exposes its dependent");
 });

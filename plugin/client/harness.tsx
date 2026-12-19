@@ -17,8 +17,11 @@ import {
   type PluginAgentPanelProps,
   type PluginClientContext,
   type PluginWorkspacePanelProps,
+  type PluginScreenProps,
+  type PluginSidebarItemProps,
 } from "@getpaseo/plugin/client";
 import * as pluginClient from "@getpaseo/plugin/client";
+import { SidebarRow } from "@getpaseo/plugin/client/ui";
 import { z } from "zod";
 
 type TerminalRef = { readonly id: string; readonly hostId: string };
@@ -91,7 +94,13 @@ import {
 } from "../shared/harness-readonly";
 
 import { ForegroundTasksSection } from "./foreground-tasks";
-import { WorktreesPanel, WorktreesSection, WorkflowsSection, WorkflowsPanel } from "./workflows";
+import {
+  WorktreesPanel,
+  WorktreesSection,
+  WorkflowsSection,
+  WorkflowsPanel,
+  GoalsScreenBody,
+} from "./workflows";
 import { foregroundTasksStatusRpc } from "../shared/foreground-tasks";
 import { statusPresentation } from "./status-presentation";
 import { isActiveAgent, isActiveWorkStatus } from "../shared/work-display";
@@ -194,7 +203,8 @@ function registerHarness(client: PluginClientContext) {
     }, 5000);
     retries.add(timer);
   };
-  function WorkPanel(props: PluginWorkspacePanelProps) {
+  function WorkPanel(props: PluginWorkspacePanelProps & { goalsScreen?: boolean }) {
+    const [scopeOpen, setScopeOpen] = useState(false);
     const settings = useSettings(workSourceSettings);
     const [, refresh] = useState(0);
     useEffect(() => {
@@ -222,12 +232,14 @@ function registerHarness(client: PluginClientContext) {
       choices.map(([id, entry]) => ({ id, lastActivityAt: entry.lastActivityAt })),
     )?.id;
     const preferredAgentId =
-      focusedEntry?.workspaceId === workspaceId
-        ? focusedAgentId
-        : work.explicit(workspaceId) && selectedEntry?.workspaceId === workspaceId
-          ? selectedAgentId
-          : (mostRecentAgentId ??
-            (selectedEntry?.workspaceId === workspaceId ? selectedAgentId : choices[0]?.[0]));
+      props.goalsScreen && selectedEntry?.workspaceId === workspaceId
+        ? selectedAgentId
+        : focusedEntry?.workspaceId === workspaceId
+          ? focusedAgentId
+          : work.explicit(workspaceId) && selectedEntry?.workspaceId === workspaceId
+            ? selectedAgentId
+            : (mostRecentAgentId ??
+              (selectedEntry?.workspaceId === workspaceId ? selectedAgentId : choices[0]?.[0]));
     const agentId = preferredAgentId;
     const currentSource = useRef(agentId);
     currentSource.current = agentId;
@@ -331,19 +343,36 @@ function registerHarness(client: PluginClientContext) {
       if (agentId && work.selected(workspaceId) !== agentId)
         work.select(workspaceId, agentId, true);
     }, [agentId, workspaceId]);
-    const sourcePicker = !followsFocusedAgent ? (
+    const pickerChoices = props.goalsScreen
+      ? orderWorkSources(
+          [...entries].map(([id, entry]) => ({ id, entry, lastActivityAt: entry.lastActivityAt })),
+        ).map(({ id, entry }) => [id, entry] as const)
+      : choices;
+    const sourcePicker = (
+      props.goalsScreen ? scopeOpen && pickerChoices.length > 1 : !followsFocusedAgent
+    ) ? (
       <View style={{ maxHeight: 180, paddingHorizontal: 12, paddingTop: 8 }}>
         <Metadata colors={props.theme.colors}>Choose a Pi conversation</Metadata>
-        {choices.length ? (
+        {pickerChoices.length ? (
           <ScrollView style={{ maxHeight: 144 }}>
-            {choices.map(([id, entry]) => (
+            {pickerChoices.map(([id, entry]) => (
               <NativeRow
                 key={id}
                 colors={props.theme.colors}
                 title={entry.title || "Untitled conversation"}
                 detail={id === agentId ? "Selected" : undefined}
                 selected={id === agentId}
-                onPress={() => work.select(workspaceId, id)}
+                onPress={() => {
+                  work.select(entry.workspaceId, id);
+                  if (props.goalsScreen) {
+                    setScopeOpen(false);
+                    if (entry.workspaceId !== workspaceId)
+                      client.openScreen({
+                        screenId: "goals",
+                        params: { workspaceId: entry.workspaceId },
+                      });
+                  }
+                }}
                 accessibilityLabel={`Work source ${entry.title || "Untitled conversation"}`}
                 style={{ paddingVertical: 6 }}
               />
@@ -374,6 +403,31 @@ function registerHarness(client: PluginClientContext) {
       currentSource.current === agentId &&
       entries.get(agentId) === entry &&
       entry?.workspaceId === workspaceId;
+    if (props.goalsScreen)
+      return (
+        <View style={{ flex: 1 }}>
+          {pickerChoices.length > 1 ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Choose Goal owner"
+              onPress={() => setScopeOpen(!scopeOpen)}
+              style={{ paddingHorizontal: 24, paddingTop: 12 }}
+            >
+              <Metadata colors={props.theme.colors}>Scope · {entry?.title || agentId} ▾</Metadata>
+            </Pressable>
+          ) : null}
+          {sourcePicker}
+          <GoalsScreenBody
+            key={agentId}
+            {...props}
+            agentId={agentId}
+            renderCoordinatorWorkers={(target) => <CoordinatorWorkers {...props} {...target} />}
+            onOpenWorkspace={(id) =>
+              conversations.openWorkspace({ workspaceId: id, serverId: props.host.id })
+            }
+          />
+        </View>
+      );
     return (
       <View style={{ flex: 1 }}>
         {sourcePicker}
@@ -383,6 +437,10 @@ function registerHarness(client: PluginClientContext) {
           context="agent"
           agentId={agentId}
           tab={props.tab}
+          openGoals={() => {
+            work.select(workspaceId, agentId);
+            client.openScreen({ screenId: "goals", params: { workspaceId } });
+          }}
           opened={work.opened(workspaceId, agentId)}
           sourceVersion={work.version(workspaceId, agentId)}
           sourceTitle={entry?.title || "Conversation work"}
@@ -400,7 +458,79 @@ function registerHarness(client: PluginClientContext) {
       </View>
     );
   }
+  // Screen and sidebar use the Work tab's exact owner selection. No portfolio
+  // aggregation: choose one workspace/source, then query that owner's workflow.
+  function screenWorkspace() {
+    const sources = [...entries].map(([id, entry]) => ({ id, ...entry }));
+    return orderWorkSources(sources).sort(
+      (a, b) => (work.explicit(b.workspaceId) ?? 0) - (work.explicit(a.workspaceId) ?? 0),
+    )[0]?.workspaceId;
+  }
+  function GoalsScreen(props: PluginScreenProps) {
+    const [, refresh] = useState(0);
+    useEffect(() => work.subscribe(() => refresh((n) => n + 1)), []);
+    const workspaceId = props.params.workspaceId ?? screenWorkspace();
+    if (!workspaceId)
+      return (
+        <WorkEmpty
+          colors={props.theme.colors}
+          icon="Target"
+          title="No Goal owner selected"
+          hint="Open a Pi conversation to see its Goals."
+        />
+      );
+    return (
+      <WorkPanel
+        {...props}
+        workspaceId={workspaceId}
+        context="workspace"
+        params={{}}
+        revision={0}
+        tab={{ state: undefined, setState() {}, setModified() {} }}
+        goalsScreen
+      />
+    );
+  }
+  function GoalsSidebar(props: PluginSidebarItemProps) {
+    const [, refresh] = useState(0);
+    useEffect(() => work.subscribe(() => refresh((n) => n + 1)), []);
+    const workspaceId = props.currentScreen?.params.workspaceId ?? screenWorkspace();
+    const choices = [...entries].filter(([, entry]) => entry.workspaceId === workspaceId);
+    const agentId = workspaceId
+      ? (work.selected(workspaceId) ??
+        mostRecentWorkSource(choices.map(([id, entry]) => ({ id, ...entry })))?.id ??
+        choices[0]?.[0])
+      : undefined;
+    return (
+      <SidebarRow
+        icon="Target"
+        label="Goals"
+        active={props.currentScreen?.screenId === "goals"}
+        onPress={() =>
+          props.openScreen({ screenId: "goals", params: workspaceId ? { workspaceId } : {} })
+        }
+        trailing={
+          workspaceId && agentId ? (
+            <GoalsScreenBody {...props} agentId={agentId} workspaceId={workspaceId} badgeOnly />
+          ) : null
+        }
+      />
+    );
+  }
   const panels = [
+    client.addScreen({ id: "goals", title: "Goals", Component: GoalsScreen }),
+    client.addSidebarHeaderItem({ id: "goals", title: "Goals", Component: GoalsSidebar }),
+    client.addCommandCenterItem({
+      id: "open-goals",
+      title: "Open Goals",
+      icon: "Target",
+      keywords: ["goals", "board", "dependencies"],
+      context: "global",
+      onSelect(context) {
+        const workspaceId = screenWorkspace();
+        context.openScreen({ screenId: "goals", params: workspaceId ? { workspaceId } : {} });
+      },
+    }),
     client.addWorkspacePanel({
       id: "work",
       title: "Work",
@@ -580,6 +710,25 @@ function JobsPanel(props: PluginAgentPanelProps) {
 function SubagentsPanel(props: PluginAgentPanelProps) {
   return <HarnessPanel {...props} kind="subagents" />;
 }
+/** The same owner-bound worker tree used by Work, scoped to a resolved coordinator. */
+export function CoordinatorWorkers(
+  props: Pick<
+    PluginAgentPanelProps,
+    "agentId" | "workspaceId" | "host" | "theme" | "layout" | "navigation"
+  >,
+) {
+  return (
+    <HarnessPanel
+      {...props}
+      context="agent"
+      params={{ agentId: props.agentId }}
+      revision={0}
+      tab={{ state: undefined, setState() {}, setModified() {} }}
+      kind="subagents"
+      embedded
+    />
+  );
+}
 type JobScope = { agentId: string; workspaceId: string; host: { id: string } };
 function useWorkSummary(
   { agentId, workspaceId, host }: JobScope,
@@ -702,6 +851,7 @@ function sameWorkViewState(left: WorkViewState, right: WorkViewState): boolean {
 function WorkOverview(
   props: PluginAgentPanelProps & {
     opened: number;
+    openGoals(): void;
     sourceVersion: number;
     sourceTitle: string;
     resolveChildTitle: ChildTitleResolver;
@@ -815,7 +965,10 @@ function WorkOverview(
           ) : section === "worktrees" ? (
             <WorktreesSection {...props} onOpenWorkspace={props.openWorkspace} />
           ) : (
-            <WorkflowsSectionEmbed {...props} />
+            <View style={{ gap: 12 }}>
+              <NativeButton colors={colors} label="Open Goals screen" onPress={props.openGoals} />
+              <WorkflowsSectionEmbed {...props} />
+            </View>
           )}
         </WorkColumn>
       </WorkScroll>
