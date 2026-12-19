@@ -1205,7 +1205,7 @@ test("goal page puts status, progress and tasks before clamped Markdown brief an
     post: async () => false,
   };
   let nodes = h.draw(props);
-  button(nodes, "Ship the calm goal page.").props.onPress();
+  button(nodes, "Ship the calm goal page").props.onPress();
   nodes = h.draw(props);
   const at = (predicate) => nodes.findIndex(predicate);
   const markdown = (text) => (n) => n.type === "Markdown" && n.props.children === text;
