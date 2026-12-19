@@ -124,20 +124,34 @@ export function GoalsOverview({
   const card = (goal: DelegatedGoal, graph = false) => {
     const bucket = goalLane(goal),
       wait = goalWaits(goal, entries, Date.now());
-    const activity = [...(goal.story?.activity ?? [])].sort((a, b) => b.at - a.at)[0];
-    const done = goal.tasks.filter((task) => task.status === "completed").length;
+    const activity = [
+      ...(bucket === "done"
+        ? (goal.story?.timeline ?? []).filter(
+            (event) => event.kind === "completed" || event.kind === "cleared",
+          )
+        : (goal.story?.activity ?? [])),
+    ].sort((a, b) => b.at - a.at)[0];
+    const tasks =
+      bucket === "done"
+        ? goal.tasks.map((task) =>
+            task.status === "completed" ? task : { ...task, status: "pending" as const },
+          )
+        : goal.tasks;
+    const done = tasks.filter((task) => task.status === "completed").length;
     const tint =
-      goal.status === "blocked"
-        ? colors.statusDanger
-        : goal.status === "usage_limited" || goal.status === "budget_limited"
-          ? colors.statusWarning
-          : bucket === "running"
-            ? blue
-            : bucket === "queued"
-              ? teal
-              : bucket === "done"
-                ? colors.statusSuccess
-                : colors.foregroundMuted;
+      goal.status === "cleared"
+        ? colors.foregroundMuted
+        : goal.status === "blocked"
+          ? colors.statusDanger
+          : goal.status === "usage_limited" || goal.status === "budget_limited"
+            ? colors.statusWarning
+            : bucket === "running"
+              ? blue
+              : bucket === "queued"
+                ? teal
+                : bucket === "done"
+                  ? colors.statusSuccess
+                  : colors.foregroundMuted;
     return (
       <View
         key={goal.id}
@@ -172,17 +186,19 @@ export function GoalsOverview({
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
             <Icon
               name={
-                goal.status === "blocked"
-                  ? "Ban"
-                  : goal.status === "usage_limited" || goal.status === "budget_limited"
-                    ? "CircleAlert"
-                    : bucket === "running"
-                      ? "CircleDot"
-                      : bucket === "queued"
-                        ? "Clock"
-                        : bucket === "done"
-                          ? "Check"
-                          : "Pause"
+                goal.status === "cleared"
+                  ? "X"
+                  : goal.status === "blocked"
+                    ? "Ban"
+                    : goal.status === "usage_limited" || goal.status === "budget_limited"
+                      ? "CircleAlert"
+                      : bucket === "running"
+                        ? "CircleDot"
+                        : bucket === "queued"
+                          ? "Clock"
+                          : bucket === "done"
+                            ? "Check"
+                            : "Pause"
               }
               size={15}
               color={tint}
@@ -215,10 +231,11 @@ export function GoalsOverview({
           </View>
           <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
             <View
+              testID={`goal-task-strip-${goal.id}`}
               accessibilityLabel={`${done} of ${goal.tasks.length} tasks complete`}
               style={{ flexDirection: "row", flexWrap: "wrap", gap: 3 }}
             >
-              {goal.tasks.map((task) => (
+              {tasks.map((task) => (
                 <View
                   key={task.id}
                   style={{
@@ -243,13 +260,17 @@ export function GoalsOverview({
             </Metadata>
             {!graph ? (
               <Text numberOfLines={2} style={{ color: tint, fontSize: 12, flexShrink: 1 }}>
-                {wait.after.length
-                  ? `Starts after ${wait.after.map((id) => goalShortTitle(entries.find((other) => other.id === id)?.text ?? `unknown Goal ${id}`)).join(", ")}`
-                  : wait.until
-                    ? `Waits until ${new Date(wait.until).toLocaleString()}`
-                    : bucket === "paused" && goal.status === "paused"
-                      ? "Ready · not running"
-                      : goal.waiting || activity?.text || goal.status.replaceAll("_", " ")}
+                {bucket === "done"
+                  ? goal.status === "cleared"
+                    ? "Cleared"
+                    : "Complete"
+                  : wait.after.length
+                    ? `Starts after ${wait.after.map((id) => goalShortTitle(entries.find((other) => other.id === id)?.text ?? `unknown Goal ${id}`)).join(", ")}`
+                    : wait.until
+                      ? `Waits until ${new Date(wait.until).toLocaleString()}`
+                      : bucket === "paused" && goal.status === "paused"
+                        ? "Ready · not running"
+                        : goal.waiting || activity?.text || goal.status.replaceAll("_", " ")}
               </Text>
             ) : null}
             {!graph && activity ? (
@@ -291,7 +312,9 @@ export function GoalsOverview({
         </Pressable>
         {graph ? (
           <Text numberOfLines={1} style={{ color: tint, fontSize: 11 }}>
-            {bucket === "paused" ? goal.status.replaceAll("_", " ") : bucket}
+            {bucket === "paused" || goal.status === "cleared"
+              ? goal.status.replaceAll("_", " ")
+              : bucket}
             {wait.after.length
               ? " · waiting on prerequisites"
               : wait.until

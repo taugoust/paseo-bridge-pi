@@ -2875,3 +2875,47 @@ test("phone starts with attention, then switches to one lane without hiding rela
   nodes = h.draw(props);
   assert.ok(byId("goal-related-b"), "selected prerequisite exposes its dependent");
 });
+
+test("cleared cards retain completed task evidence without implying success or live execution", () => {
+  const h = harness();
+  const cleared = {
+    ...entry("cleared", "cleared"),
+    tasks: [
+      { id: "done", text: "Finished work", status: "completed" },
+      { id: "was-running", text: "Stopped work", status: "in_progress" },
+      { id: "was-blocked", text: "Unfinished work", status: "blocked" },
+    ],
+  };
+  const props = {
+    overview: { compact: true },
+    registry: { version: 1, revision: 1, entries: [cleared] },
+    colors,
+    identity: "cleared-overview",
+    locked: true,
+    busy: false,
+    executionAvailable: true,
+    model: null,
+    limits: { automaticTurns: null, noProgressTurns: null },
+    post: async () => {
+      throw new Error("terminal cards must not execute");
+    },
+  };
+  let nodes = h.draw(props);
+  nodes.find((node) => node.props.testID === "goal-lane-done").props.onPress();
+  nodes = h.draw(props);
+  assert.ok(nodes.some((node) => node.type === "Icon" && node.props.name === "X"));
+  assert.equal(
+    nodes.some((node) => node.type === "Icon" && node.props.name === "Check"),
+    false,
+  );
+  const strip = nodes.find((node) => node.props.testID === "goal-task-strip-cleared");
+  assert.deepEqual(
+    strip.props.children.map((dot) => dot.props.style.backgroundColor),
+    [colors.statusSuccess, colors.border, colors.border],
+  );
+  assert.equal(
+    cleared.tasks[1].status,
+    "in_progress",
+    "presentation must not rewrite producer records",
+  );
+});
