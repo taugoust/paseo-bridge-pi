@@ -37,17 +37,17 @@
         "nixpkgs": "nixpkgs_2"
       },
       "locked": {
-        "lastModified": 1797694502,
+        "lastModified": 1797701328,
         "narHash": "sha256-QIAXUqMrNDbxvtFBuaUxjyZxUf3luKhLSMoC2YXdOSs=",
         "owner": "taugoust",
         "repo": "paseo",
-        "rev": "1aac76c37bf938ff6aee2db41f8c5529efcea312",
+        "rev": "b85c01ac282b061743629c0f3a7c8d6cff57b0af",
         "type": "github"
       },
       "original": {
         "owner": "taugoust",
+        "ref": "pi-integration",
         "repo": "paseo",
-        "rev": "1aac76c37bf938ff6aee2db41f8c5529efcea312",
         "type": "github"
       }
     },
