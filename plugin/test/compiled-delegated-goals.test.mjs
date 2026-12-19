@@ -145,6 +145,7 @@ function harness(options = {}) {
         SettingsAction: "SettingsAction",
         SettingsSelect: "SettingsSelect",
         Combobox: "Combobox",
+        Markdown: "Markdown",
         Modal: Object.assign((props) => jsx("Modal", props), { Content: "ModalContent" }),
       };
     return require(name);
@@ -1101,13 +1102,25 @@ test("goal page has no tab strip, keeps equal ordered task segments and merges t
       backgroundColor,
     })),
   );
-  assert.deepEqual(
+  const taskLabels = () =>
     nodes
       .filter((n) => n.props.accessible && /^Task \d: /.test(n.props.accessibilityLabel))
-      .map((n) => n.props.accessibilityLabel),
-    ["Task 0: completed", "Task 1: in progress", "Task 2: blocked", "Task 3: pending"],
-    "checklist rows keep task order and name their status",
+      .map((n) => n.props.accessibilityLabel);
+  assert.deepEqual(
+    taskLabels(),
+    ["Task 1: in progress", "Task 2: blocked", "Task 3: pending"],
+    "open checklist rows keep task order and name their status; finished ones start collapsed",
   );
+  nodes
+    .find((n) => n.type === "Pressable" && n.props.accessibilityLabel === "Completed, 1")
+    .props.onPress();
+  nodes = h.draw(props);
+  assert.deepEqual(taskLabels(), [
+    "Task 1: in progress",
+    "Task 2: blocked",
+    "Task 3: pending",
+    "Task 0: completed",
+  ]);
   assert.ok(
     nodes.some(
       (n) =>
@@ -1124,11 +1137,10 @@ test("goal page has no tab strip, keeps equal ordered task segments and merges t
     "blocked checklist uses danger rather than warning",
   );
   const done = nodes.find((n) => n.type === "Text" && n.props.children === "Task 0");
-  assert.equal(done.props.selectable, true);
   assert.equal(
     done.props.style.textDecorationLine,
     "line-through",
-    "completed titles stay selectable and are struck through, not hidden",
+    "completed titles are struck through, not hidden",
   );
   assert.ok(
     !nodes.some((n) => n.props.children === "Created from a durable record"),
@@ -1167,6 +1179,79 @@ test("goal page has no tab strip, keeps equal ordered task segments and merges t
     nodes.find((n) => n.props.accessibilityRole === "progressbar"),
     undefined,
   );
+});
+
+test("goal page puts status, progress and tasks before clamped Markdown brief and objective", () => {
+  const h = harness(),
+    g = entry("layout");
+  g.text = `Ship the calm goal page. ${"Cover every detail of the long objective. ".repeat(4)}`;
+  g.brief = "Rules:\n- use `nix`\n- **never** merge";
+  g.tasks = [
+    {
+      id: "t0",
+      text: "Write the **renderer** with `code` and [a link](https://example.com)",
+      status: "pending",
+    },
+  ];
+  const props = {
+    registry: { version: 1, revision: 1, entries: [g] },
+    colors,
+    identity: "detail-layout",
+    locked: false,
+    busy: false,
+    executionAvailable: true,
+    model: null,
+    limits: {},
+    post: async () => false,
+  };
+  let nodes = h.draw(props);
+  button(nodes, "Ship the calm goal page").props.onPress();
+  nodes = h.draw(props);
+  const at = (predicate) => nodes.findIndex(predicate);
+  const markdown = (text) => (n) => n.type === "Markdown" && n.props.children === text;
+  const order = [
+    at((n) => n.props.accessibilityRole === "header"),
+    at((n) => n.props.accessibilityRole === "progressbar"),
+    at((n) => n.props.accessibilityLabel === `${g.tasks[0].text}: pending`),
+    at(markdown(g.text)),
+    at(markdown(g.brief)),
+    at((n) => n === section(nodes, "Activity")),
+  ];
+  assert.ok(order.every((index) => index >= 0));
+  assert.deepEqual(
+    order,
+    [...order].sort((a, b) => a - b),
+  );
+  assert.ok(!nodes.some((n) => n.type === "Text" && n.props.children === g.brief));
+  const clamp = (text) =>
+    nodes.find(
+      (n) => n.type === "View" && n.props.children?.props?.children?.props?.children === text,
+    );
+  assert.ok(clamp(g.brief).props.style.maxHeight > 0, "the brief starts clamped");
+  assert.equal(row(nodes, "Show more"), undefined, "short text offers no toggle");
+  clamp(g.brief).props.children.props.onLayout({ nativeEvent: { layout: { height: 400 } } });
+  nodes = h.draw(props);
+  row(nodes, "Show more").props.onPress();
+  nodes = h.draw(props);
+  assert.equal(clamp(g.brief).props.style, undefined, "the expanded brief is unclamped");
+  assert.ok(row(nodes, "Show less"));
+  assert.ok(clamp(g.text).props.style.maxHeight > 0, "the objective keeps its own state");
+
+  const task = () =>
+    nodes.find((n) => n.props.accessibilityLabel === `${g.tasks[0].text}: pending`);
+  const preview = nodes.find((n) => n.type === "Text" && n.props.numberOfLines === 2);
+  assert.equal(preview.props.children, "Write the renderer with code and a link");
+  assert.equal(nodes.some(markdown(g.tasks[0].text)), false);
+  assert.equal(task().props.accessibilityState.expanded, false);
+  task().props.onPress();
+  nodes = h.draw(props);
+  assert.ok(nodes.some(markdown(g.tasks[0].text)), "an opened task renders as Markdown");
+  assert.equal(task(), undefined, "the opened task is read in place, not a button");
+  // The task's own toggle precedes the brief's in reading order.
+  row(nodes, "Show less").props.onPress();
+  nodes = h.draw(props);
+  assert.equal(nodes.some(markdown(g.tasks[0].text)), false);
+  assert.equal(task().props.accessibilityState.expanded, false);
 });
 
 test("goal-bound questionnaire answers preserve exact identity and stale draft protection without permission approval", async () => {

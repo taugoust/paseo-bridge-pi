@@ -11,7 +11,8 @@ import { WorkStatusRing } from "./work-status-ring";
 import { CompletedHeading, WorkEmpty } from "./work-layout";
 import { Platform, Text, View } from "react-native";
 import { TextInput } from "@getpaseo/plugin/client/react-native";
-import { Icon, Modal } from "@getpaseo/plugin/client/ui";
+import { Icon, Markdown, Modal } from "@getpaseo/plugin/client/ui";
+import { ClampedMarkdown, markdownPreview } from "./goal-markdown";
 import { Metadata, NativeRow, type PresentationColors } from "./presentation";
 import { GoalButton as NativeButton, useGoalText } from "./goal-language";
 import { openGoalForm } from "./goal-form";
@@ -903,25 +904,133 @@ export function DelegatedGoals({
         />
       </View>
     ) : null;
+  // Open work first; finished tasks wait behind their own heading.
+  const openTasks = tasks.filter((task) => task.status !== "completed");
+  const doneTasks = tasks.filter((task) => task.status === "completed");
+  const completedKey = `${goal.id}/completed-tasks`;
+  const completedOpen = !!detailsOpen[completedKey];
+  // Each task reads in two lines; a tap shows all of it as Markdown, with links and selection.
+  const taskRow = (task: (typeof tasks)[number]) => {
+    const key = `${goal.id}/task/${task.id ?? task.text}`,
+      open = !!detailsOpen[key],
+      toggle = () => setDetailsOpen({ ...detailsOpen, [key]: !open }),
+      status = t(task.status.replaceAll("_", " "));
+    const style = {
+      flexDirection: "row",
+      gap: 10,
+      alignItems: "flex-start",
+      paddingVertical: 10,
+      borderTopWidth: 1,
+      borderTopColor: colors.border,
+    } as const;
+    const icon = (
+      <View
+        style={{ paddingTop: 3 }}
+        {...(open ? { accessible: true, accessibilityLabel: status } : {})}
+      >
+        <Icon
+          name={
+            task.status === "completed"
+              ? "CircleCheck"
+              : task.status === "blocked"
+                ? "Ban"
+                : task.status === "in_progress"
+                  ? "CircleDot"
+                  : "Circle"
+          }
+          size={14}
+          color={
+            task.status === "completed"
+              ? colors.statusSuccess
+              : task.status === "blocked"
+                ? colors.statusDanger
+                : task.status === "in_progress"
+                  ? goalWorkingColor
+                  : colors.foregroundMuted
+          }
+        />
+      </View>
+    );
+    const blocked =
+      task.status === "blocked" ? (
+        <Text style={{ color: colors.statusDanger, fontSize: 12, lineHeight: 20 }}>
+          {t("Blocked")}
+        </Text>
+      ) : null;
+    if (open)
+      return (
+        <View key={key} style={style}>
+          {icon}
+          <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+            <Markdown>{task.text}</Markdown>
+            <PressableRow
+              colors={colors}
+              accessibilityRole="button"
+              accessibilityState={{ expanded: true }}
+              aria-expanded
+              onPress={toggle}
+              style={{ alignSelf: "flex-start", paddingVertical: 4, borderRadius: 6 }}
+            >
+              <Metadata colors={colors}>{t("Show less")}</Metadata>
+            </PressableRow>
+          </View>
+          {blocked}
+        </View>
+      );
+    return (
+      <PressableRow
+        key={key}
+        colors={colors}
+        accessible
+        accessibilityRole="button"
+        accessibilityState={{ expanded: false }}
+        aria-expanded={false}
+        accessibilityLabel={`${task.text}: ${status}`}
+        onPress={toggle}
+        style={style}
+      >
+        {icon}
+        <Text
+          numberOfLines={2}
+          style={{
+            flex: 1,
+            minWidth: 0,
+            fontSize: 14,
+            lineHeight: 20,
+            color: task.status === "completed" ? colors.foregroundMuted : colors.foreground,
+            textDecorationLine: task.status === "completed" ? "line-through" : "none",
+          }}
+        >
+          {markdownPreview(task.text)}
+        </Text>
+        {blocked}
+      </PressableRow>
+    );
+  };
+  // Long authored text (the full objective, the brief) opens at three lines.
+  const prose = (key: string, title: string, text: string) => {
+    const id = `${goal.id}/${key}`;
+    return (
+      <View style={{ gap: 8 }}>
+        <Text style={{ color: colors.foreground, fontWeight: "500", fontSize: 14 }}>
+          {t(title)}
+        </Text>
+        <ClampedMarkdown
+          colors={colors}
+          text={text}
+          lines={3}
+          open={!!detailsOpen[id]}
+          onToggle={() => setDetailsOpen({ ...detailsOpen, [id]: !detailsOpen[id] })}
+        />
+      </View>
+    );
+  };
   return (
     <View
       onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
       style={{ minWidth: 0, gap: 20 }}
     >
       {back}
-      {!goal.assigned && goal.brief ? (
-        <Text selectable style={{ color: colors.foreground }}>
-          {goal.brief}
-        </Text>
-      ) : null}
-      {!goal.assigned ? (
-        <GoalManagementDetails
-          colors={colors}
-          value={goal.management}
-          choices={registry.entries}
-          queued={goal.startState?.state === "queued"}
-        />
-      ) : null}
       <View style={{ gap: 8 }}>
         <Text
           accessibilityRole="header"
@@ -943,11 +1052,6 @@ export function DelegatedGoals({
           </Metadata>
           {goal.assigned ? null : renderAgent?.(goal)}
         </View>
-        {goal.text.trim() !== goalShortTitle(goal.text) ? (
-          <Text selectable style={{ color: colors.foregroundMuted, fontSize: 13, lineHeight: 19 }}>
-            {goal.text}
-          </Text>
-        ) : null}
         {goal.waiting ? (
           <Text
             accessibilityLiveRegion="polite"
@@ -1172,70 +1276,13 @@ export function DelegatedGoals({
         />
       ) : null}
       <View>
-        {tasks.length ? (
-          (expanded[goal.id] ? tasks : tasks.slice(0, 8)).map((task, index) => (
-            <View
-              key={task.id ?? index}
-              accessible
-              accessibilityLabel={`${task.text}: ${t(task.status.replaceAll("_", " "))}`}
-              style={{
-                flexDirection: "row",
-                gap: 10,
-                alignItems: "flex-start",
-                paddingVertical: 10,
-                borderTopWidth: 1,
-                borderTopColor: colors.border,
-              }}
-            >
-              <View style={{ paddingTop: 3 }}>
-                <Icon
-                  name={
-                    task.status === "completed"
-                      ? "CircleCheck"
-                      : task.status === "blocked"
-                        ? "Ban"
-                        : task.status === "in_progress"
-                          ? "CircleDot"
-                          : "Circle"
-                  }
-                  size={14}
-                  color={
-                    task.status === "completed"
-                      ? colors.statusSuccess
-                      : task.status === "blocked"
-                        ? colors.statusDanger
-                        : task.status === "in_progress"
-                          ? goalWorkingColor
-                          : colors.foregroundMuted
-                  }
-                />
-              </View>
-              <Text
-                selectable
-                style={{
-                  flex: 1,
-                  minWidth: 0,
-                  fontSize: 14,
-                  lineHeight: 20,
-                  color: task.status === "completed" ? colors.foregroundMuted : colors.foreground,
-                  textDecorationLine: task.status === "completed" ? "line-through" : "none",
-                }}
-              >
-                {task.text}
-              </Text>
-              {task.status === "blocked" ? (
-                <Text style={{ color: colors.statusDanger, fontSize: 12, lineHeight: 20 }}>
-                  {t("Blocked")}
-                </Text>
-              ) : null}
-            </View>
-          ))
-        ) : (
+        {tasks.length ? null : (
           <Metadata colors={colors}>
             {t(goal.status === "active" ? "No tasks reported yet" : "No tasks yet")}
           </Metadata>
         )}
-        {goal.tasks.length > 8 ? (
+        {(expanded[goal.id] ? openTasks : openTasks.slice(0, 8)).map(taskRow)}
+        {openTasks.length > 8 ? (
           <PressableRow
             colors={colors}
             onPress={() => setExpanded({ ...expanded, [goal.id]: !expanded[goal.id] })}
@@ -1244,7 +1291,7 @@ export function DelegatedGoals({
             <Metadata colors={colors}>
               {expanded[goal.id]
                 ? t("Show fewer tasks")
-                : t("Show all {{count}} tasks", { count: goal.tasks.length })}
+                : t("Show all {{count}} tasks", { count: openTasks.length })}
             </Metadata>
           </PressableRow>
         ) : null}
@@ -1346,6 +1393,17 @@ export function DelegatedGoals({
             </View>
           </View>
         ) : null}
+        {doneTasks.length ? (
+          <View style={{ paddingVertical: 6, borderTopWidth: 1, borderTopColor: colors.border }}>
+            <CompletedHeading
+              colors={colors}
+              count={doneTasks.length}
+              open={completedOpen}
+              onPress={() => setDetailsOpen({ ...detailsOpen, [completedKey]: !completedOpen })}
+            />
+          </View>
+        ) : null}
+        {completedOpen ? doneTasks.map(taskRow) : null}
       </View>
       <GoalPullRequests goal={goal} colors={colors} />
       {goal.summary && goal.status !== "cleared" ? (
@@ -1358,21 +1416,19 @@ export function DelegatedGoals({
           </Text>
         </View>
       ) : null}
+      {goal.text.trim() !== goalShortTitle(goal.text)
+        ? prose("objective", "Objective", goal.text)
+        : null}
+      {!goal.assigned && goal.brief ? prose("brief", "Brief", goal.brief) : null}
+      {!goal.assigned ? (
+        <GoalManagementDetails
+          colors={colors}
+          value={goal.management}
+          choices={registry.entries}
+          queued={goal.startState?.state === "queued"}
+        />
+      ) : null}
       <View style={{ gap: 12 }}>
-        {section(
-          "activity",
-          "Activity",
-          story.length,
-          <StoryLog
-            key={`${identity}/${goal.id}/story`}
-            identity={`${identity}/${goal.id}/story`}
-            colors={colors}
-            entries={story}
-            truncated={
-              goal.story?.coverage?.timelineTruncated || goal.story?.coverage?.activityTruncated
-            }
-          />,
-        )}
         {section(
           "questions",
           "Questions",
@@ -1413,6 +1469,20 @@ export function DelegatedGoals({
             </>
           ),
           pendingQuestions > 0,
+        )}
+        {section(
+          "activity",
+          "Activity",
+          story.length,
+          <StoryLog
+            key={`${identity}/${goal.id}/story`}
+            identity={`${identity}/${goal.id}/story`}
+            colors={colors}
+            entries={story}
+            truncated={
+              goal.story?.coverage?.timelineTruncated || goal.story?.coverage?.activityTruncated
+            }
+          />,
         )}
         {section(
           "details",
