@@ -888,6 +888,11 @@ function WorkflowsView({
                 executionAvailable={snapshot.capabilities?.delegatedGoalExecution === true}
                 limitsEditable={snapshot.capabilities?.goalLimitEditing === true}
                 planningAvailable={snapshot.capabilities?.goalPlanning === true}
+                briefEditable={snapshot.capabilities?.goalManagementV1 === true}
+                managementAvailable={
+                  snapshot.goalBackend === "taskwarrior" &&
+                  snapshot.capabilities?.goalManagementV1 === true
+                }
                 model={null}
                 limits={snapshot.limits}
                 post={post}

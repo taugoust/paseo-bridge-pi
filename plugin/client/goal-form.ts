@@ -1,6 +1,11 @@
+import type { GoalManagement } from "../shared/goal-management";
+
 /** UI-only draft state. Never starts a goal or infers permission to run a child. */
 export type GoalFormSnapshot = {
   objective: string;
+  brief: string;
+  management: GoalManagement;
+  managementError: string | null;
   budget: string;
   automaticTurns: string;
   noProgressTurns: string;
@@ -15,11 +20,15 @@ export type GoalFormSnapshot = {
 export function openGoalForm(
   seed: {
     objective?: string;
+    brief?: string;
+    management?: GoalManagement;
     tokenBudget?: number | null;
     continuationLimits?: { automaticTurns?: number | null; noProgressTurns?: number | null };
   } = {},
 ) {
   let objective = seed.objective ?? "";
+  let brief = seed.brief ?? "";
+  let management: GoalManagement = structuredClone(seed.management ?? {});
   let budget = seed.tokenBudget == null ? "" : String(seed.tokenBudget);
   let automaticTurns =
     seed.continuationLimits?.automaticTurns == null
@@ -55,8 +64,21 @@ export function openGoalForm(
     )
       ? "Use a positive whole number, or leave empty for the default"
       : null;
+    const managementError = [management.wait, management.scheduled].some(
+      (date) =>
+        date &&
+        (!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/.test(date) ||
+          !Number.isFinite(Date.parse(date))),
+    )
+      ? "Use an ISO 8601 date and time with a timezone"
+      : brief.length > 4000
+        ? "Use at most 4,000 characters for the brief"
+        : null;
     return {
       objective,
+      brief,
+      management,
+      managementError,
       budget,
       automaticTurns,
       noProgressTurns,
@@ -68,7 +90,7 @@ export function openGoalForm(
       objectiveError,
       budgetError,
       tokenBudget: budgetError ? undefined : amount,
-      canSubmit: !!trimmed && !objectiveError && !budgetError && !limitsError,
+      canSubmit: !!trimmed && !objectiveError && !budgetError && !limitsError && !managementError,
     };
   }
   let state = derive();
@@ -88,6 +110,18 @@ export function openGoalForm(
     setObjective(value: string) {
       if (!closed) {
         objective = value;
+        publish();
+      }
+    },
+    setBrief(value: string) {
+      if (!closed) {
+        brief = value;
+        publish();
+      }
+    },
+    setManagement(value: GoalManagement) {
+      if (!closed) {
+        management = { ...management, ...structuredClone(value) };
         publish();
       }
     },

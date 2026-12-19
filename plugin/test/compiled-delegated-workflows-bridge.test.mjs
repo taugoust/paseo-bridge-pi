@@ -57,6 +57,7 @@ test("compiled delegated controls cross the real private bridge with session/run
     delegatedGoals: { version: 1, revision: 0, entries: [] },
   };
   const received = [];
+  let understandsManagement = false;
   const endpoint = createBtwEndpoint(
     join(dir, "bridge"),
     () => ({
@@ -68,7 +69,10 @@ test("compiled delegated controls cross the real private bridge with session/run
           request.serviceEpoch !== identity.serviceEpoch
         )
           throw Error("Stale fixture service identity");
-        if (request.operation === "snapshot") return snapshot;
+        if (request.operation === "snapshot") {
+          if (request.clientCapabilities && !understandsManagement) throw Error("Legacy fields");
+          return snapshot;
+        }
         if (request.operation === "review")
           return {
             sessionId: identity.sessionId,
@@ -84,6 +88,8 @@ test("compiled delegated controls cross the real private bridge with session/run
           id: randomUUID(),
           revision: 1,
           text: request.objective,
+          ...(request.brief === undefined ? {} : { brief: request.brief }),
+          ...(request.management === undefined ? {} : { management: request.management }),
           status: "paused",
           tasks: [],
           child: null,
@@ -93,6 +99,7 @@ test("compiled delegated controls cross the real private bridge with session/run
           noProgressTurns: 0,
           summary: null,
           waiting: null,
+          stopProof: { privateRuntimeEvidence: true },
         });
         snapshot.delegatedGoals.revision++;
         return snapshot;
@@ -164,8 +171,13 @@ test("compiled delegated controls cross the real private bridge with session/run
     assert.equal(result.snapshot.delegatedGoals.entries.length, 1);
     assert.equal(result.snapshot.delegatedGoals.entries[0].status, "paused");
     assert.equal(result.snapshot.delegatedGoals.entries[0].child, null);
+    assert.equal(Object.hasOwn(result.snapshot.delegatedGoals.entries[0], "stopProof"), false);
+    assert.deepEqual(snapshot.delegatedGoals.entries[0].stopProof, {
+      privateRuntimeEvidence: true,
+    });
     assert.equal(result.snapshot.goal, null);
     assert.equal(result.snapshot.idle, false);
+    assert.equal(Object.hasOwn(received.at(-1), "clientCapabilities"), false);
     await assert.rejects(
       invoke("workflows_control", {
         ...input,
@@ -252,6 +264,26 @@ test("compiled delegated controls cross the real private bridge with session/run
     await assert.rejects(
       invoke("workflows_review", { ...reviewInput, serviceEpoch: randomUUID() }),
     );
+    understandsManagement = true;
+    snapshot.capabilities.goalManagementV1 = true;
+    snapshot.goalBackend = "taskwarrior";
+    await invoke("workflows_status", target);
+    const managed = await invoke("workflows_control", {
+      ...input,
+      request: {
+        ...input.request,
+        requestId: randomUUID(),
+        brief: "Detailed scope",
+        management: { repos: ["/repo"], priority: "H", depends: [], scheduled: null },
+      },
+    });
+    assert.deepEqual(managed.snapshot.delegatedGoals.entries.at(-1).management, {
+      repos: ["/repo"],
+      priority: "H",
+      depends: [],
+      scheduled: null,
+    });
+    assert.equal(received.at(-1).clientCapabilities.goalManagementV1, true);
     const count = received.length;
     await assert.rejects(
       invoke("workflows_control", { ...input, expectedRuntimeEpoch: randomUUID() }),

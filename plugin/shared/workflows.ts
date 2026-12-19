@@ -1,5 +1,6 @@
 import { defineRpc } from "@getpaseo/plugin";
 import { z } from "zod";
+import { goalManagementSchema } from "./goal-management";
 import { questionnaireInputSchema, questionnaireAnswerSchema } from "./foreground-tasks";
 const id = z.string().min(1).max(256);
 const continuationLimitsSchema = z
@@ -202,6 +203,14 @@ export const goalCheckSchema = z
 export const delegatedGoalEntrySchema = z
   .object({
     brief: z.string().max(4000).optional(),
+    management: goalManagementSchema.optional(),
+    startState: z
+      .object({
+        state: z.enum(["idle", "queued", "claimed"]),
+        runId: z.string().max(256).nullable(),
+      })
+      .strict()
+      .optional(),
     planning: goalPlanningSchema.optional(),
     prs: z.array(goalPrSchema).max(20).optional(),
     checks: z.array(goalCheckSchema).max(20).optional(),
@@ -349,10 +358,12 @@ export const worktreeRemovalPreviewSchema = z
 export const workflowSnapshotSchema = z
   .object({
     protocol: z.literal(1),
+    goalBackend: z.enum(["native", "taskwarrior"]).optional(),
     capabilities: z
       .object({
         createPausedGoal: z.boolean().optional(),
         delegatedGoals: z.boolean().optional(),
+        goalManagementV1: z.boolean().optional(),
         delegatedGoalExecution: z.boolean().optional(),
         goalLimitEditing: z.boolean().optional(),
         goalReview: z.boolean().optional(),
@@ -607,6 +618,8 @@ export const workflowRequestSchema = z
         expectedRegistryRevision: z.number().int().nonnegative().optional(),
         text: z.string().max(503).optional(),
         objective: z.string().max(4000).optional(),
+        brief: z.string().max(4000).optional(),
+        management: goalManagementSchema.optional(),
         // Mark complete: the user's summary. The extension adds the override itself.
         summary: z.string().min(1).max(2000).optional(),
         tokenBudget: z.number().int().positive().max(1_000_000).nullable().optional(),
@@ -634,6 +647,11 @@ export const workflowRequestSchema = z
   ])
   .superRefine((request, context) => {
     if (request.operation !== "start") return;
+    if (
+      (request.brief !== undefined || request.management !== undefined) &&
+      !["goals.create", "goals.edit"].includes(request.action)
+    )
+      context.addIssue({ code: "custom", message: "Management edits require a saved Goal action" });
     if (
       request.tokenBudget === null &&
       !["goals.edit", "goals.limits", "goal.limits"].includes(request.action)

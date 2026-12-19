@@ -47,6 +47,44 @@ export function retryableWorkspaceImportFailure(code: number | null, output: str
   );
 }
 
+type ImportedAgentPage = {
+  entries: Array<{
+    agent: {
+      id: string;
+      provider: string;
+      archivedAt?: string | null;
+      persistence?: { nativeHandle?: string | null } | null;
+    };
+  }>;
+  pageInfo: { hasMore: boolean; nextCursor: string | null };
+};
+
+/** A failed import may already exist. Resolve it without allocating or guessing by cwd. */
+export async function findImportedPiAgent(
+  sessionFile: string,
+  read: (cursor?: string) => Promise<ImportedAgentPage>,
+): Promise<string | undefined> {
+  const matches = new Set<string>(),
+    cursors = new Set<string>();
+  let cursor: string | undefined;
+  for (;;) {
+    const page = await read(cursor);
+    for (const { agent } of page.entries)
+      if (
+        agent.provider === "pi" &&
+        !agent.archivedAt &&
+        agent.persistence?.nativeHandle === sessionFile
+      )
+        matches.add(agent.id);
+    if (!page.pageInfo.hasMore) break;
+    const next = page.pageInfo.nextCursor;
+    if (!next || cursors.has(next)) throw new Error("Agent inventory is incomplete");
+    cursors.add(next);
+    cursor = next;
+  }
+  return matches.size === 1 ? [...matches][0] : undefined;
+}
+
 export function importRetryDelay(failures: number): number | undefined {
   return failures >= 1 && failures <= 5 ? Math.min(2000 * 2 ** (failures - 1), 30000) : undefined;
 }
