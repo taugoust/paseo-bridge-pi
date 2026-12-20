@@ -24,8 +24,7 @@ import { goalNeeds } from "./goals-overview-model";
 import { Metadata } from "./presentation";
 import { harnessSubagentsListRpc } from "../shared/harness-readonly";
 import { readSubagents } from "./subagent-pages";
-import { goalAgentEvidence } from "../shared/goal-agent";
-import { treeAttemptKey } from "../shared/subagent-tree";
+import { goalWorkerCount } from "../shared/goal-agent";
 
 type WorkerProps = Pick<
   PluginAgentPanelProps,
@@ -203,23 +202,17 @@ export function contributeHostGoals(
         inventory.isError ||
         inventory.data?.state !== "available" ||
         inventory.data.stale ||
-        inventory.data.hierarchyPartial
+        inventory.data.rootPartial
       )
         return;
       for (const goal of view.snapshot?.delegatedGoals?.entries ?? []) {
         if (!goal.child) continue;
-        const coordinator = goalAgentEvidence(
+        const count = goalWorkerCount(
           goal.child,
           { ...owner.source, sessionId: view.data.sessionId, runtimeEpoch: view.data.runtimeEpoch },
-          inventory.data.items,
-          true,
+          inventory.data,
         );
-        if (coordinator)
-          workerCounts[goal.id] = new Set(
-            inventory.data.items
-              .filter((row) => row.parentKey === treeAttemptKey(coordinator))
-              .map((row) => row.childId),
-          ).size;
+        if (count !== undefined) workerCounts[goal.id] = count;
       }
     });
     const colors = props.theme.colors;

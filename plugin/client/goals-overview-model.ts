@@ -1,6 +1,16 @@
 import type { DelegatedGoal } from "./delegated-goals";
 import { goalShortTitle } from "./goal-title.ts";
 
+/** Presentation only: full repository values remain filter identities. */
+export function goalRepoName(repo: string): string {
+  return (
+    repo
+      .replace(/[\\/]+$/, "")
+      .split(/[\\/]/)
+      .at(-1) || repo
+  );
+}
+
 export const goalLanes = ["running", "queued", "paused", "done"] as const;
 export type GoalLane = (typeof goalLanes)[number];
 export const goalDone = (goal: DelegatedGoal) =>

@@ -128,6 +128,8 @@ const taskSource = z.object({
 const task = z.object({
   source: taskSource.optional(),
   parentKey: z.string().max(2048).optional(),
+  /** Bridge-verified descendant coverage for this exact attempt, not its owner. */
+  subtreePartial: z.boolean().optional(),
   ...taskIdentity,
   reaped: z.boolean().optional(),
   status: z.string().max(40),

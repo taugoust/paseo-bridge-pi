@@ -13,6 +13,7 @@ import type { GoalOwner } from "./host-goals-model";
 import { GoalExecutionControl, type DelegatedGoal } from "./delegated-goals";
 import {
   goalLanes,
+  goalRepoName,
   goalLane,
   goalWaits,
   projectGoals,
@@ -106,10 +107,20 @@ export function GoalsOverview({
   const title = (text: string, size = 14) => (
     <Text style={{ color: colors.foreground, fontSize: size, fontWeight: "600" }}>{text}</Text>
   );
-  const chip = (label: string, active: boolean, press: () => void, testID?: string) => (
+  const repoLabel = (repos: string[]) => (
+    <Text accessibilityLabel={repos.join(" · ")}>{repos.map(goalRepoName).join(" · ")}</Text>
+  );
+  const chip = (
+    label: string,
+    active: boolean,
+    press: () => void,
+    testID?: string,
+    accessibilityLabel?: string,
+  ) => (
     <Pressable
       key={testID ?? label}
       testID={testID}
+      accessibilityLabel={accessibilityLabel}
       accessibilityRole="button"
       accessibilityState={{ selected: active }}
       onPress={press}
@@ -314,10 +325,8 @@ export function GoalsOverview({
                 {goal.management.priority}
               </Text>
             ) : null}
-            {!graph && !phone ? (
-              <Metadata colors={colors}>
-                {goal.management?.repos?.join(" · ") || "Repo unknown"}
-              </Metadata>
+            {!graph && !phone && goal.management?.repos?.length ? (
+              <Metadata colors={colors}>{repoLabel(goal.management.repos)}</Metadata>
             ) : null}
           </View>
           <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
@@ -395,7 +404,7 @@ export function GoalsOverview({
               ) : null}
               <Metadata colors={colors}>
                 {goal.child
-                  ? `Coordinator + ${workerCounts[goal.id] === undefined ? "workers unknown" : `${workerCounts[goal.id]} workers`}`
+                  ? `Coordinator + ${workerCounts[goal.id] === undefined ? "workers unknown" : `${workerCounts[goal.id]} ${workerCounts[goal.id] === 1 ? "worker" : "workers"}`}`
                   : "No coordinator"}
               </Metadata>
             </View>
@@ -564,7 +573,15 @@ export function GoalsOverview({
       {!phone ? (
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
           {chip("All repos", !repo, () => setRepo(undefined))}
-          {projection.repos.map((value) => chip(value, repo === value, () => setRepo(value)))}
+          {projection.repos.map((value) =>
+            chip(
+              goalRepoName(value),
+              repo === value,
+              () => setRepo(value),
+              `goal-filter-repo-${value}`,
+              value,
+            ),
+          )}
           {chip("Show done", showDone, () => setShowDone(!showDone))}
           <TextInput
             accessibilityLabel="Search loaded Goal titles"
@@ -625,7 +642,7 @@ export function GoalsOverview({
                       {need.kind === "question"
                         ? "? Question"
                         : need.kind === "merge"
-                          ? "Merge"
+                          ? "PR"
                           : "⊙ Decision"}
                     </Text>
                     <View style={{ flex: 1, gap: 4 }}>
@@ -633,12 +650,14 @@ export function GoalsOverview({
                         need.kind === "question"
                           ? (need.question.request.questions[0]?.prompt ?? "Question")
                           : need.kind === "merge"
-                            ? `${need.pr.ref} · CI green · awaiting merge`
+                            ? `${need.pr.ref} · Open · CI green`
                             : need.goal.waiting || need.goal.status.replaceAll("_", " "),
                       )}
                       <Metadata colors={colors}>
-                        {goalShortTitle(need.goal.text)} ·{" "}
-                        {need.goal.management?.repos?.join(" · ") || "Repo unknown"}
+                        {goalShortTitle(need.goal.text)}
+                        {need.goal.management?.repos?.length ? (
+                          <> · {repoLabel(need.goal.management.repos)}</>
+                        ) : null}
                       </Metadata>
                       {ownerChip(need.goal)}
                     </View>
@@ -670,7 +689,13 @@ export function GoalsOverview({
                   <ScrollView horizontal contentContainerStyle={{ gap: 6 }}>
                     {chip("All repos", !repo, () => setRepo(undefined))}
                     {projection.repos.map((value) =>
-                      chip(value, repo === value, () => setRepo(value)),
+                      chip(
+                        goalRepoName(value),
+                        repo === value,
+                        () => setRepo(value),
+                        `goal-filter-repo-${value}`,
+                        value,
+                      ),
                     )}
                   </ScrollView>
                   <TextInput

@@ -262,7 +262,11 @@ export function createHarnessReadOnlyHandlers(readDescriptor = readHarnessDescri
             : {
                 ...correlated,
                 items: correlated.items.map(
-                  ({ source: _source, parentKey: _parent, ...row }: any) => ({ ...row, source }),
+                  ({ source: _source, parentKey: _parent, ...row }: any) => ({
+                    ...row,
+                    source,
+                    subtreePartial: true,
+                  }),
                 ),
                 hierarchyPartial: true,
                 hierarchyMessage:

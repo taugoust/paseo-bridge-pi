@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   goalLane,
+  goalRepoName,
   goalNeeds,
   goalWaits,
   projectGoals,
@@ -67,6 +68,24 @@ test("projection distinguishes authorized queues, paused readiness, active and t
     }).lanes.paused.length,
     0,
   );
+});
+test("repository display names never change full-path filter identity, including duplicate basenames", () => {
+  const a = "/home/theo/Workspace/project",
+    b = "/other/checkout/project";
+  assert.equal(goalRepoName(a), "project");
+  assert.equal(goalRepoName(b + "/"), "project");
+  assert.equal(goalRepoName("C:\\work\\project"), "project");
+  const entries = [
+    goal("a", { management: { repos: [a] } }),
+    goal("b", { management: { repos: [b] } }),
+    goal("none"),
+  ];
+  assert.deepEqual(projectGoals(entries).repos, [a, b]);
+  assert.deepEqual(
+    projectGoals(entries, { repo: b }).lanes.paused.map((goal) => goal.id),
+    ["b"],
+  );
+  assert.equal(projectGoals(entries, { repo: "project" }).lanes.paused.length, 0);
 });
 test("needs-you includes only pending questions, green open PRs and recorded decision statuses", () => {
   const question = {

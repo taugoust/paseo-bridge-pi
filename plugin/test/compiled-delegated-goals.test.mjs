@@ -2865,6 +2865,61 @@ test("overview selection and graph are read-only; explicit execution reuses revi
   assert.equal(calls.length, 1);
 });
 
+test("overview repo presentation keeps full-path filter/accessibility identity and omits absent metadata", () => {
+  let metadata = 0;
+  const h = harness({
+    component(name) {
+      if (name === "Metadata") metadata++;
+    },
+  });
+  const a = { ...entry("repo-a"), management: { repos: ["/first/project"] } },
+    b = { ...entry("repo-b"), management: { repos: ["/second/project"] } },
+    c = entry("repo-none");
+  const props = {
+    overview: { compact: false },
+    registry: { version: 1, revision: 1, entries: [a, b, c] },
+    colors,
+    identity: "repo-presentation",
+    locked: true,
+    busy: false,
+    executionAvailable: true,
+    model: null,
+    limits: { automaticTurns: null, noProgressTurns: null },
+    post: async () => {
+      throw new Error("filtering must not mutate");
+    },
+  };
+  const draw = () => {
+    metadata = 0;
+    return h.draw(props);
+  };
+  let nodes = draw();
+  const withoutRepo = metadata;
+  for (const full of ["/first/project", "/second/project"]) {
+    const chip = nodes.find((node) => node.props.testID === `goal-filter-repo-${full}`);
+    assert.equal(chip.props.accessibilityLabel, full);
+    assert.equal(chip.props.children.props.children, "project");
+    assert.ok(nodes.some((node) => node.type === "Text" && node.props.accessibilityLabel === full));
+  }
+  c.management = { repos: ["/third/project"] };
+  nodes = draw();
+  assert.equal(metadata, withoutRepo + 1, "only a recorded repo adds card metadata");
+  c.management.repos = [];
+  nodes = draw();
+  assert.equal(metadata, withoutRepo, "empty repos render no placeholder metadata");
+  nodes.find((node) => node.props.testID === "goal-filter-repo-/second/project").props.onPress();
+  nodes = draw();
+  assert.ok(nodes.some((node) => node.props.testID === "goal-card-repo-b"));
+  assert.equal(
+    nodes.some((node) => node.props.testID === "goal-card-repo-a"),
+    false,
+  );
+  assert.equal(
+    nodes.some((node) => node.props.testID === "goal-card-repo-none"),
+    false,
+  );
+});
+
 test("phone starts with attention, then switches to one lane without hiding related Goal navigation", () => {
   const h = harness();
   const a = entry("a", "active"),
@@ -2968,8 +3023,46 @@ test("compiled host view merges owners, filters cards, binds details/actions to 
     controls = new Map(),
     calls = [],
     observers = [];
+  const coordinator = {
+    taskId: `subagent-task-${"a".repeat(24)}`,
+    childId: `subagent-child-${"b".repeat(24)}`,
+    groupId: `subagent-job-${"c".repeat(24)}`,
+    runtimeId: "runtime-coordinator",
+    attempt: 1,
+    stale: false,
+    subtreePartial: false,
+  };
+  const inventory = {
+    state: "available",
+    sessionId: "session-a",
+    stale: false,
+    hierarchyPartial: true,
+    rootPartial: false,
+    items: [
+      ...Array.from({ length: 30 }, (_, i) => ({
+        ...coordinator,
+        taskId: `exited-${i}`,
+        childId: `exited-${i}`,
+        runtimeId: null,
+        subtreePartial: true,
+      })),
+      coordinator,
+      ...Array.from({ length: 2 }, (_, i) => ({
+        ...coordinator,
+        taskId: `worker-${i}`,
+        childId: `worker-${i}`,
+        parentKey: JSON.stringify([
+          coordinator.taskId,
+          coordinator.childId,
+          coordinator.attempt,
+          coordinator.runtimeId,
+        ]),
+      })),
+    ],
+  };
   const a = {
     ...entry("host-goal-a"),
+    child: { ...coordinator, jobId: coordinator.groupId },
     prs: [{ ref: "#1", url: "https://example.test/1", state: "open", ci: "green", checkedAt: 1 }],
   };
   const b = { ...entry("host-goal-b", "blocked"), management: { depends: [a.id] } };
@@ -3013,7 +3106,15 @@ test("compiled host view merges owners, filters cards, binds details/actions to 
     },
     query: (query) => {
       queries.set(JSON.stringify(query.queryKey), query);
-      return { isPending: false, isError: false, data: undefined, refetch: () => query.queryFn() };
+      return {
+        isPending: false,
+        isError: false,
+        data:
+          query.queryKey[0] === "harness-list" && query.queryKey[2] === "owner-a"
+            ? inventory
+            : undefined,
+        refetch: () => query.queryFn(),
+      };
     },
     rpc: async (method, input) => {
       if (method === "workflows_status") return result(input.agentId);
@@ -3086,6 +3187,19 @@ test("compiled host view merges owners, filters cards, binds details/actions to 
     assert.ok(byId("goal-card-host-goal-a"));
     assert.ok(byId("goal-card-host-goal-b"));
     assert.ok(byId("goal-owner-failed-owner-failed"));
+    assert.equal(
+      components.get("GoalsOverview").workerCounts[a.id],
+      2,
+      "unrelated owner-wide gaps cannot suppress this coordinator",
+    );
+    coordinator.subtreePartial = true;
+    nodes = h.drawComponent(Screen, props);
+    assert.equal(
+      components.get("GoalsOverview").workerCounts[a.id],
+      undefined,
+      "its own partial subtree remains unknown",
+    );
+    coordinator.subtreePartial = false;
     byId("goal-filter-owner-owner-b").props.onPress();
     nodes = h.drawComponent(Screen, props);
     assert.equal(byId("goal-card-host-goal-a"), undefined);
