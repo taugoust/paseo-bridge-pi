@@ -876,6 +876,9 @@ function WorkScroll({
     scroll.current?.scrollTo({ y: offset.current, animated: false });
     restoring.current = false;
   };
+  const save = () => {
+    if (!restoring.current) onScrollOffset(scrollKey, offset.current);
+  };
   return (
     <ScrollView
       ref={scroll}
@@ -899,11 +902,12 @@ function WorkScroll({
       onScroll={(event) => {
         // Loading placeholders can clamp the initial offset to zero. Keep
         // the saved position until hydrated content can accommodate it.
-        if (!restoring.current) {
-          offset.current = event.nativeEvent.contentOffset.y;
-          onScrollOffset(scrollKey, offset.current);
-        }
+        if (!restoring.current) offset.current = event.nativeEvent.contentOffset.y;
       }}
+      // Saving tab state re-renders the whole panel, so save once the scroll
+      // settles rather than on every frame (which made scrolling jitter).
+      onScrollEndDrag={save}
+      onMomentumScrollEnd={save}
     >
       {children}
     </ScrollView>

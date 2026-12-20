@@ -872,7 +872,14 @@ test("compiled Work uses one workspace tab, source-scoped persistent UI, and UI-
     );
     workJobs = [];
     workAgents = undefined;
+    const writesBeforeScroll = first.tab.writes.length;
     scroll(tree).props.onScroll({ nativeEvent: { contentOffset: { y: 321 } } });
+    assert.equal(
+      first.tab.writes.length,
+      writesBeforeScroll,
+      "scroll frames do not rewrite tab state",
+    );
+    scroll(tree).props.onMomentumScrollEnd();
     tree = render();
     assert.equal(
       scroll(tree).props.contentOffset.y,
@@ -1915,6 +1922,7 @@ test("compiled Work uses one workspace tab, source-scoped persistent UI, and UI-
     userScroller.onScroll({ nativeEvent: { contentOffset: { y: 0 } } });
     userScroller.onScrollBeginDrag();
     userScroller.onScroll({ nativeEvent: { contentOffset: { y: 57 } } });
+    userScroller.onScrollEndDrag();
     userScroller.onContentSizeChange(800, 2000);
     assert.deepEqual(userRestores, [], "intentional user scrolling cancels pending restoration");
     ui.unmount();
