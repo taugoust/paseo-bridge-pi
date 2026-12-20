@@ -3341,6 +3341,7 @@ test("compiled host view merges owners, filters cards, binds details/actions to 
     prs: [{ ref: "#1", url: "https://example.test/1", state: "open", ci: "green", checkedAt: 1 }],
   };
   const b = { ...entry("host-goal-b", "blocked"), management: { depends: [a.id] } };
+  const c = entry("host-goal-c");
   const make = (sessionId, entries) => ({
     protocol: 1,
     sessionId,
@@ -3363,16 +3364,24 @@ test("compiled host view merges owners, filters cards, binds details/actions to 
     capabilities: { delegatedGoals: true, delegatedGoalExecution: true },
     delegatedGoals: { version: 1, revision: 1, entries },
   });
-  const snapshots = { "owner-a": make("session-a", [a]), "owner-b": make("session-b", [b]) };
+  const snapshots = {
+    "owner-a": make("session-a", [a]),
+    "owner-b": make("session-b", [b]),
+    "owner-failed": make("session-failed", [c]),
+    "owner-empty": make("session-empty", []),
+  };
+  const offlineOwners = new Set();
   const result = (agentId) =>
-    snapshots[agentId]
-      ? {
-          available: true,
-          sessionId: snapshots[agentId].sessionId,
-          runtimeEpoch: `runtime-${agentId}`,
-          snapshot: snapshots[agentId],
-        }
-      : { available: false, sessionId: null, runtimeEpoch: null, snapshot: null };
+    offlineOwners.has(agentId)
+      ? { available: false, sessionId: null, runtimeEpoch: null, snapshot: null }
+      : snapshots[agentId]
+        ? {
+            available: true,
+            sessionId: snapshots[agentId].sessionId,
+            runtimeEpoch: `runtime-${agentId}`,
+            snapshot: snapshots[agentId],
+          }
+        : { available: false, sessionId: null, runtimeEpoch: null, snapshot: null };
   const h = harness({
     effects: true,
     component: (name, props) => {
@@ -3448,6 +3457,23 @@ test("compiled host view merges owners, filters cards, binds details/actions to 
             title: "Failed owner",
           },
         },
+        {
+          agent: {
+            id: "owner-empty",
+            provider: "pi",
+            workspaceId: "workspace-empty",
+            title: "Empty owner",
+          },
+        },
+        {
+          agent: {
+            id: "archived",
+            provider: "pi",
+            workspaceId: "workspace-archived",
+            archivedAt: "now",
+          },
+        },
+        { agent: { id: "no-workspace", provider: "pi", title: "No workspace" } },
       ],
     });
     await tick();
@@ -3461,6 +3487,22 @@ test("compiled host view merges owners, filters cards, binds details/actions to 
     const byId = (id) => nodes.find((node) => node.props.testID === id);
     assert.ok(byId("goal-card-host-goal-a"));
     assert.ok(byId("goal-card-host-goal-b"));
+    assert.ok(byId("goal-card-host-goal-c"));
+    assert.equal(byId("goal-owner-failed-owner-failed"), undefined);
+    assert.equal(byId("goal-owner-failed-owner-empty"), undefined);
+    assert.equal(
+      [...queries.keys()].some(
+        (key) => key.includes('"archived"') || key.includes('"no-workspace"'),
+      ),
+      false,
+      "archived and workspace-less conversations are never read",
+    );
+    offlineOwners.add("owner-failed");
+    const failedQuery = [...queries.values()].find(
+      (query) => query.queryKey[0] === "pi-workflows" && query.queryKey.at(-1) === "owner-failed",
+    );
+    await failedQuery.queryFn();
+    nodes = h.drawComponent(Screen, props);
     assert.ok(byId("goal-owner-failed-owner-failed"));
     assert.equal(
       components.get("GoalsOverview").workerCounts[a.id],

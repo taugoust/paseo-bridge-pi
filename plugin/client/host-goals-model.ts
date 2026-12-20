@@ -18,7 +18,7 @@ export function goalOwnerCandidates(
   }[],
 ): GoalOwner[] {
   return agents
-    .filter((agent) => agent.provider === "pi")
+    .filter((agent) => agent.provider === "pi" && !!agent.workspaceId && !agent.archivedAt)
     .map((agent) => ({
       id: agent.id,
       agentId: agent.id,
@@ -84,6 +84,20 @@ export function routeHostGoal(
   const owner =
     typeof fields.expectedGoalId === "string" ? owners.get(fields.expectedGoalId) : undefined;
   return owner ? (posts.get(owner.id)?.(fields) ?? Promise.resolve(false)) : Promise.resolve(false);
+}
+
+export function hostGoalOwnerFailure(knownGoals: boolean, failed: boolean) {
+  return knownGoals && failed ? "Owner unavailable; any retained Goals are read-only." : undefined;
+}
+
+export function hostGoalRefetchInterval(
+  data: { snapshot?: WorkflowSnapshot | null } | undefined,
+  visible: boolean,
+  knownGoals = false,
+) {
+  const entries = data?.snapshot?.delegatedGoals?.entries ?? [];
+  if (!entries.length && !knownGoals) return 60_000;
+  return visible && entries.some((goal) => goal.status === "active") ? 1_000 : 5_000;
 }
 
 /** Bound the host-wide discovery fanout without changing the existing RPC/query keys. */
