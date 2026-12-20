@@ -42,6 +42,7 @@ test(
     let observationMode = "valid";
     let descendantMode = "valid";
     let childReadCalls = 0;
+    let registryScans = 0;
     const foregroundCalls = [];
     const task = {
       taskId: "task-1",
@@ -121,6 +122,14 @@ test(
       if (name === "@getpaseo/plugin")
         return { defineRpc: (contract) => contract, defineSettings: (contract) => contract };
       if (name === "node:os") return { ...require(name), homedir: () => root };
+      if (name === "node:fs/promises")
+        return {
+          ...require(name),
+          readdir: (...args) => {
+            if (args[0] === join(root, ".pi/paseo-bridge/runtimes")) registryScans++;
+            return require(name).readdir(...args);
+          },
+        };
       return require(name);
     };
     const contribute = (0, eval)(serverBundle)(load).default;
@@ -415,7 +424,13 @@ test(
         const matchingRecord = { ...liveRecord, attempt: 1, runtimeId: "runtime-exact" };
         await putRecord(matchingRecord);
         const treeInput = { ...readTarget, includeDescendants: true };
+        const beforeScans = registryScans;
         const tree = await invoke("harness_subagents_list", treeInput);
+        assert.equal(
+          registryScans - beforeScans,
+          1,
+          "one full registry read per Agents page, including final verification",
+        );
         assert.equal(tree.items.length, 2, "verified readonly child inventory exposes descendants");
         const beforeConcurrent = childReadCalls;
         const concurrent = await Promise.all([

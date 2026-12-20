@@ -58,7 +58,7 @@ export async function readDescendants(
     descriptor: (agentId: string) => Promise<unknown>;
     read: (source: TaskSource, cursor: string | undefined, budget: ReadBudget) => Promise<any>;
     verify: (source: TaskSource, budget: ReadBudget) => Promise<void>;
-    records: (budget: ReadBudget) => Promise<any[]>;
+    records: (budget: ReadBudget, exposed: any[]) => Promise<any[]>;
     token: (pid: number) => string | null;
   },
   budget = new ReadBudget(),
@@ -159,13 +159,14 @@ export async function readDescendants(
     }
   }
   if (!partial) await visit(direct, source, 0);
-  // A separate after-read snapshot revalidates every exposed edge. Scale its
+  // Reopen only records relevant to exposed rows from the shared snapshot,
+  // revalidating every edge and public route hint after traversal. Scale its
   // budget to the number of edges, with a cap; a timeout is uncertainty, not
   // evidence that ownership changed, so preserve the already-built subtree as
   // partial. Actual route/epoch mismatches still invalidate the affected edge.
   const validation = new ReadBudget(Math.min(5000, 300 * (edges.length + 1)), 0);
   try {
-    const records = await validation.run(() => dependencies.records(validation));
+    const records = await validation.run(() => dependencies.records(validation, items));
     const invalidSources = new Set<string>();
     for (const edge of edges) {
       const route = resolveExactChildRuntime(

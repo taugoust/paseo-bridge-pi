@@ -13,6 +13,42 @@ const first = {
   items: [row("direct")],
   nextCursor: "next",
 };
+test("validated first-page rows are published before the next page resolves, then merged", async () => {
+  let finish!: (page: typeof first) => void;
+  const next = new Promise<typeof first>((resolve) => {
+    finish = resolve;
+  });
+  const progress: any[] = [];
+  let started!: () => void;
+  const secondStarted = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  const reading = readSubagents(
+    async (cursor) => {
+      if (!cursor) return first;
+      started();
+      return next;
+    },
+    3500,
+    (page) => progress.push(page),
+  );
+  await secondStarted;
+  assert.deepEqual(progress[0].items, first.items);
+  assert.equal(progress[0].loadingMore, true);
+  assert.equal(
+    progress[0].rootPartial,
+    true,
+    "unfinished root inventories cannot claim exact hierarchy counts",
+  );
+  finish({ ...first, items: [row("later")], nextCursor: undefined! });
+  const result = await reading;
+  assert.deepEqual(
+    result.items.map((row) => row.taskId),
+    ["direct", "later"],
+  );
+  assert.equal(result.loadingMore, false);
+  assert.equal(result.rootPartial, false);
+});
 test("whole inventory deadline preserves loaded rows with visible partial explanation", async () => {
   const started = performance.now();
   const result = await readSubagents(

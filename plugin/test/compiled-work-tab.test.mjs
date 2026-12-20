@@ -243,6 +243,7 @@ test("compiled Work uses one workspace tab, source-scoped persistent UI, and UI-
       };
     if (name === "@tanstack/react-query")
       return {
+        useQueryClient: () => ({ setQueryData() {} }),
         useQuery(options) {
           queries.push(options);
           const key = options.queryKey;

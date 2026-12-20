@@ -21,7 +21,11 @@ import { normalizeConversationStale } from "../shared/conversation-compat";
 import { type TaskSource } from "../shared/subagent-tree";
 import { ReadBudget, readDescendants, hierarchyDisclosure } from "./subagent-descendants";
 import { correlateChildRoutes } from "../shared/existing-child-identity";
-import { readPrivateChildRuntimes, processStartToken } from "./child-runtime-registry";
+import {
+  readPrivateChildRuntimes,
+  recheckPrivateChildRuntimes,
+  processStartToken,
+} from "./child-runtime-registry";
 
 export async function readHarnessDescriptor(agentId: string): Promise<unknown> {
   if (!agentId || agentId.length > 256) return undefined;
@@ -239,7 +243,8 @@ export function createHarnessReadOnlyHandlers(readDescriptor = readHarnessDescri
                 records,
                 {
                   descriptor: readDescriptor,
-                  records: (validation) => readPrivateChildRuntimes(() => validation.check()),
+                  records: (validation, exposed) =>
+                    recheckPrivateChildRuntimes(records, exposed, () => validation.check()),
                   token: processStartToken,
                   read: (child, cursor, childBudget) =>
                     invoke(

@@ -70,6 +70,7 @@ test("compiled Agent copy hides unavailable chat but preserves exact route check
       };
     if (name === "@tanstack/react-query")
       return {
+        useQueryClient: () => ({ setQueryData() {} }),
         useQuery: (value) => {
           options = value;
           return query;

@@ -17,8 +17,31 @@ export function processStartToken(pid: number): string | null {
   }
 }
 
+// File provenance lives only as long as this request's snapshot, never as an
+// authorization cache. Final verification can reopen just the exposed records.
+const snapshotFiles = new WeakMap<any[], Map<any, string>>();
+
 /** Bounded private metadata only; never read child history or snapshot files. */
 export async function readPrivateChildRuntimes(checkBudget: () => void = () => {}) {
+  return readRuntimeFiles(undefined, checkBudget);
+}
+
+export async function recheckPrivateChildRuntimes(
+  snapshot: any[],
+  rows: any[],
+  checkBudget: () => void = () => {},
+) {
+  const files = snapshotFiles.get(snapshot);
+  if (!files) throw new Error("Child runtime snapshot is unavailable.");
+  const runtimes = new Set(rows.map((row) => row.runtimeId).filter(Boolean));
+  const names = snapshot
+    .filter((record) => runtimes.has(record.runtimeId))
+    .map((record) => files.get(record)!);
+  if (!names.length) return [];
+  return readRuntimeFiles(names, checkBudget);
+}
+
+async function readRuntimeFiles(selected: string[] | undefined, checkBudget: () => void) {
   checkBudget();
   const directory = join(homedir(), ".pi", "paseo-bridge", "runtimes");
   const dir = await lstat(directory);
@@ -30,10 +53,14 @@ export async function readPrivateChildRuntimes(checkBudget: () => void = () => {
   )
     throw new Error("Child runtime registry is unavailable.");
   checkBudget();
-  const names = (await readdir(directory)).filter((name) => name.endsWith(".json"));
+  const names = selected ?? (await readdir(directory)).filter((name) => name.endsWith(".json"));
   if (names.length > 4096) throw new Error("Child runtime registry exceeds its read budget.");
-  const records = [];
-  for (const name of names) {
+  const records = new Array<any>(names.length);
+  const files = new Map<any, string>();
+  let next = 0;
+  let failed = false;
+  async function readRecord(index: number) {
+    const name = names[index];
     checkBudget();
     const file = await open(
       join(directory, name),
@@ -59,10 +86,28 @@ export async function readPrivateChildRuntimes(checkBudget: () => void = () => {
       const after = await file.stat();
       if (after.ino !== stat.ino || after.size !== stat.size || after.mtimeMs !== stat.mtimeMs)
         throw new Error("Child runtime record changed while reading.");
-      records.push(value);
+      records[index] = value;
+      files.set(value, name);
     } finally {
       await file.close();
     }
   }
+  // Stop scheduling on failure, but drain every opened handle (including close)
+  // before rejecting. ReadBudget checks remain inside every per-file read.
+  const workers = await Promise.allSettled(
+    Array.from({ length: Math.min(16, names.length) }, async () => {
+      while (!failed && next < names.length) {
+        const index = next++;
+        try {
+          await readRecord(index);
+        } catch (error) {
+          failed = true;
+          throw error;
+        }
+      }
+    }),
+  );
+  for (const worker of workers) if (worker.status === "rejected") throw worker.reason;
+  snapshotFiles.set(records, files);
   return records;
 }

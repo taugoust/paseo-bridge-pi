@@ -89,6 +89,7 @@
             inherit pkgs pi-agent-extensions;
             src = self;
             paseoPackage = paseo.packages.${system}.default;
+            paseoSource = paseo;
           };
           memory = import ./nix/memory-check.nix {
             inherit pkgs pi-agent-extensions;
