@@ -17,58 +17,21 @@ import {
   WorktreePath,
   WorktreeScope,
 } from "./worktree-list";
-import { worktreeGroups, type WorktreeView } from "../shared/worktree-groups";
+import { worktreeGroups } from "../shared/worktree-groups";
 import { recordedAgentName } from "../shared/worktree-agent";
 import { DelegatedGoals } from "./delegated-goals";
-import { goalNeeds } from "./goals-overview-model";
-import { harnessSubagentsListRpc } from "../shared/harness-readonly";
-import { readSubagents } from "./subagent-pages";
-import { goalAgentEvidence } from "../shared/goal-agent";
-import { treeAttemptKey } from "../shared/subagent-tree";
 import { GoalAgent } from "./goal-agent";
 import { GoalReview } from "./goal-review";
 import { GoalQuestionAttachments } from "./goal-question-attachments";
-import { workflowStatusView, type WorkflowLastGood } from "./workflow-state";
+import { workflowOwnerQuery, workflowOwnerView, workflowOwnerPost } from "./workflow-controller";
 import {
   workflowsStatusRpc,
   workflowsControlRpc,
   workflowsReviewRpc,
   worktreeRemovalPreviewSchema,
-  type WorkflowRequest,
   type WorkflowSnapshot,
 } from "../shared/workflows";
 
-type WorkflowStatusResult = {
-  available: boolean;
-  sessionId: string | null;
-  runtimeEpoch: string | null;
-  snapshot: WorkflowSnapshot | null;
-};
-type Memory = {
-  binding?: string;
-  lastGood?: WorkflowLastGood<{
-    sessionId: string;
-    runtimeEpoch: string;
-    snapshot: WorkflowSnapshot;
-  }>;
-  latestStatus?: { sourceKey: string; result: WorkflowStatusResult };
-  unavailable?: boolean;
-  refreshUnavailable?: boolean;
-  answers: Record<string, string>;
-  pending: boolean;
-  error?: string;
-  sequence: number;
-  worktreeView: WorktreeView;
-  refreshed: number;
-  // Query sequence at the last failed action. Controls wait for a newer state.
-  failedAt: number;
-};
-const memories = new Map<string, Memory>();
-const uuid = () =>
-  "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
-    const r = (Math.random() * 16) | 0;
-    return (c === "x" ? r : (r & 3) | 8).toString(16);
-  });
 function describeRemovalLoss(preview: {
   changedFiles: number;
   untrackedFiles: number;
@@ -99,8 +62,12 @@ export function WorkflowsPanel(props: PluginAgentPanelProps) {
 export function WorkflowsSection(props: PluginAgentPanelProps) {
   return <WorkflowsView {...props} section="goal" embedded />;
 }
-export function GoalsScreenBody(props: Omit<WorkflowViewProps, "section">) {
-  return <WorkflowsView {...props} section="goal" embedded overview />;
+export function GoalDetailsBody(props: Omit<WorkflowViewProps, "section">) {
+  return (
+    <View testID={`goal-details-owner-${props.agentId}`}>
+      <WorkflowsView {...props} section="goal" embedded />
+    </View>
+  );
 }
 export function WorktreesPanel(props: PluginAgentPanelProps) {
   return <WorkflowsView {...props} section="worktrees" />;
@@ -118,9 +85,11 @@ type WorkflowViewProps = Pick<
 > & {
   navigation?: PluginAgentPanelProps["navigation"];
   section: "goal" | "worktrees";
-  overview?: boolean;
-  badgeOnly?: boolean;
   renderCoordinatorWorkers?: (target: { agentId: string; workspaceId: string }) => ReactNode;
+  selectedGoalId?: string;
+  onSelectGoal?: (id: string | null) => void;
+  relatedGoals?: ReactNode;
+  ownerLocked?: boolean;
   embedded?: boolean;
   onOpenWorkspace?: (id: string) => void;
 };
@@ -132,9 +101,11 @@ function WorkflowsView({
   layout,
   navigation,
   section,
-  overview = false,
-  badgeOnly = false,
   renderCoordinatorWorkers,
+  selectedGoalId,
+  onSelectGoal,
+  relatedGoals,
+  ownerLocked = false,
   embedded = false,
   onOpenWorkspace,
 }: WorkflowViewProps) {
@@ -143,21 +114,9 @@ function WorkflowsView({
   const [listWidth, setListWidth] = useState(0);
   const status = useRpc(workflowsStatusRpc),
     control = useRpc(workflowsControlRpc),
-    review = useRpc(workflowsReviewRpc),
-    listAgents = useRpc(harnessSubagentsListRpc);
-  const sourceKey = JSON.stringify([host.id, agentId, workspaceId]);
-  let saved = memories.get(sourceKey);
-  if (!saved) {
-    saved = {
-      answers: {},
-      pending: false,
-      sequence: 0,
-      worktreeView: "session",
-      refreshed: 0,
-      failedAt: 0,
-    };
-    memories.set(sourceKey, saved);
-  }
+    review = useRpc(workflowsReviewRpc);
+  const owner = workflowOwnerQuery({ hostId: host.id, agentId, workspaceId }, status);
+  const { sourceKey, saved } = owner;
   const [, update] = useState(0),
     mounted = useRef(true),
     currentSourceKey = useRef(sourceKey);
@@ -171,107 +130,11 @@ function WorkflowsView({
       mounted.current = false;
     };
   }, []);
-  const query = useQuery({
-    queryKey: ["pi-workflows", host.id, workspaceId, agentId],
-    queryFn: async () => {
-      const sequence = ++saved.sequence;
-      try {
-        const result = await status({ agentId, workspaceId });
-        if (sequence !== saved.sequence) return result;
-        saved.latestStatus = { sourceKey, result };
-        if (result.available && result.snapshot && result.sessionId && result.runtimeEpoch) {
-          const next = JSON.stringify([
-            result.sessionId,
-            result.runtimeEpoch,
-            result.snapshot.serviceEpoch,
-          ]);
-          if (saved.binding && saved.binding !== next) {
-            if (JSON.parse(saved.binding)[0] !== result.sessionId) {
-              saved.answers = {};
-              saved.worktreeView = "session";
-            }
-            if (!saved.pending && !result.snapshot.operationId) {
-              saved.binding = next;
-              saved.error = undefined;
-            } else {
-              saved.lastGood = undefined;
-            }
-          }
-          saved.binding ??= next;
-          if (saved.binding === next) {
-            saved.lastGood = {
-              sourceKey,
-              binding: next,
-              value: {
-                sessionId: result.sessionId,
-                runtimeEpoch: result.runtimeEpoch,
-                snapshot: result.snapshot,
-              },
-            };
-            saved.refreshUnavailable = false;
-            saved.unavailable = false;
-            saved.refreshed = Math.max(saved.refreshed, sequence);
-          } else saved.refreshUnavailable = true;
-        } else if (!result.available) {
-          // Keep the source-scoped read-only snapshot while this service is unavailable.
-          // Controls remain locked until a current binding is verified again.
-          saved.unavailable = true;
-          saved.refreshUnavailable = !!saved.lastGood;
-        } else {
-          saved.unavailable = false;
-          saved.refreshUnavailable = !!saved.lastGood;
-        }
-        return result;
-      } catch (error) {
-        if (sequence === saved.sequence) {
-          saved.refreshUnavailable = true;
-          saved.unavailable = !saved.lastGood;
-        }
-        throw error;
-      }
-    },
-    refetchInterval: (q) =>
-      q.state.data?.snapshot?.busy ||
-      q.state.data?.snapshot?.goal?.status === "active" ||
-      q.state.data?.snapshot?.delegatedGoals?.entries.some((entry) => entry.status === "active")
-        ? 1000
-        : 5000,
-    refetchOnReconnect: true,
-    staleTime: 0,
-    // Workflow availability can change while `isError` stays false (for example,
-    // a successful available:false response), and retry failures are observable
-    // before TanStack Query transitions to its terminal error state.
-    notifyOnChangeProps: "all",
-  });
-  const lastGood = saved.lastGood,
-    lastGoodData = workflowStatusView({
-      sourceKey,
-      binding: saved.binding,
-      lastGood,
-      refreshFailed: query.isError || saved.refreshUnavailable === true,
-      pending: saved.pending,
-      actionFailed: saved.failedAt > 0 && saved.refreshed <= saved.failedAt,
-    }),
-    data = lastGoodData.value,
-    snapshot = data?.snapshot,
-    completedGoals = snapshot?.completedGoals ?? [],
-    binding = lastGoodData.value ? lastGood?.binding : undefined,
-    current = !!binding && binding === saved.binding,
-    staleAfterFailure = saved.failedAt > 0 && saved.refreshed <= saved.failedAt,
-    locked = lastGoodData.locked || staleAfterFailure,
-    latestStatus =
-      saved.latestStatus?.sourceKey === sourceKey ? saved.latestStatus.result : undefined,
-    incomingBinding =
-      latestStatus?.available &&
-      latestStatus.snapshot &&
-      latestStatus.sessionId &&
-      latestStatus.runtimeEpoch
-        ? JSON.stringify([
-            latestStatus.sessionId,
-            latestStatus.runtimeEpoch,
-            latestStatus.snapshot.serviceEpoch,
-          ])
-        : undefined,
+  const query = useQuery(owner.options);
+  const view = workflowOwnerView(owner, query);
+  const { lastGoodData, data, snapshot, binding, current, latestStatus, incomingBinding } = view;
+  const locked = view.locked || ownerLocked;
+  const completedGoals = snapshot?.completedGoals ?? [],
     goal = snapshot?.goal,
     dialog = snapshot?.dialog,
     colors = theme.colors,
@@ -279,57 +142,6 @@ function WorkflowsView({
     groups = worktreeGroups(snapshot, saved.worktreeView),
     visibleWorktrees = groups.flatMap((group) => group.trees);
   const delegatedGoals = snapshot?.delegatedGoals;
-  const workers = useQuery({
-    queryKey: [
-      "harness-list",
-      "subagents",
-      agentId,
-      workspaceId,
-      data?.sessionId,
-      data?.runtimeEpoch,
-      host.id,
-    ],
-    enabled: overview && !badgeOnly && !!data && !locked,
-    queryFn: () =>
-      readSubagents((cursor) =>
-        listAgents({
-          agentId,
-          workspaceId,
-          expectedSessionId: data!.sessionId,
-          expectedRuntimeEpoch: data!.runtimeEpoch,
-          includeDescendants: true,
-          limit: 50,
-          ...(cursor ? { cursor } : {}),
-        }),
-      ),
-    refetchInterval: 5000,
-    refetchOnReconnect: true,
-  });
-  const workerCounts: Record<string, number> = {};
-  const inventory =
-    !workers.isError &&
-    !locked &&
-    workers.data?.state === "available" &&
-    !workers.data.stale &&
-    !workers.data.hierarchyPartial
-      ? workers.data
-      : undefined;
-  if (inventory && data)
-    for (const entry of delegatedGoals?.entries ?? []) {
-      if (!entry.child) continue;
-      const coordinator = goalAgentEvidence(
-        entry.child,
-        { agentId, workspaceId, sessionId: data.sessionId, runtimeEpoch: data.runtimeEpoch },
-        inventory.items,
-        true,
-      );
-      if (coordinator)
-        workerCounts[entry.id] = new Set(
-          inventory.items
-            .filter((row) => row.parentKey === treeAttemptKey(coordinator))
-            .map((row) => row.childId),
-        ).size;
-    }
   const parsedRemovalPreview =
     snapshot?.operationAction === "worktree.remove"
       ? worktreeRemovalPreviewSchema.safeParse(snapshot.worktreeRemovalPreview)
@@ -344,80 +156,20 @@ function WorkflowsView({
     dialog?.message && removalPreview?.success
       ? [dialog.message, describeRemovalLoss(removalPreview.data)].filter(Boolean).join("\n\n")
       : dialog?.message;
-  function liveSourceBindingMatches() {
-    const latest = saved.latestStatus;
-    if (
-      !mounted.current ||
-      currentSourceKey.current !== sourceKey ||
-      latest?.sourceKey !== sourceKey ||
-      latest.result.available !== true ||
-      !latest.result.sessionId ||
-      !latest.result.runtimeEpoch ||
-      !latest.result.snapshot
-    )
-      return false;
-    const latestBinding = JSON.stringify([
-      latest.result.sessionId,
-      latest.result.runtimeEpoch,
-      latest.result.snapshot.serviceEpoch,
-    ]);
-    return !!saved.binding && saved.binding === latestBinding && saved.binding === binding;
-  }
-  function mutationStillSafe() {
-    return (
-      liveSourceBindingMatches() &&
-      !locked &&
-      !saved.pending &&
-      !saved.refreshUnavailable &&
-      !(saved.failedAt > 0 && saved.refreshed <= saved.failedAt)
-    );
-  }
-  async function post(
-    fields: Record<string, unknown>,
-  ): Promise<false | { snapshot: WorkflowSnapshot }> {
-    // Event handlers may outlive the render that created them. Recheck mutable
-    // source/binding/availability state immediately before sending the RPC.
-    if (!mutationStillSafe() || !snapshot || !data?.runtimeEpoch || !data.sessionId) return false;
-    saved.pending = true;
-    saved.error = undefined;
-    redraw();
-    try {
-      const result = await control({
-        agentId,
-        workspaceId,
-        expectedRuntimeEpoch: data.runtimeEpoch,
-        request: {
-          sessionId: data.sessionId,
-          serviceEpoch: snapshot.serviceEpoch,
-          requestId: uuid(),
-          ...fields,
-        } as WorkflowRequest,
-      });
-      await query.refetch();
-      if (!liveSourceBindingMatches()) return false;
-      if (result.openedWorkspaceId) {
-        if (navigation?.openWorkspace)
-          navigation.openWorkspace({
-            workspaceId: result.openedWorkspaceId,
-            serverId: host.id,
-          });
-        else onOpenWorkspace?.(result.openedWorkspaceId);
-      }
-      return result;
-    } catch (error) {
-      // Show Pi's reason, then refresh. Controls unlock once the new state is in.
-      saved.failedAt = saved.sequence;
-      saved.error =
-        error instanceof Error && error.message
-          ? error.message
-          : "The action failed. Check the refreshed state before trying again.";
-      void query.refetch();
-      return false;
-    } finally {
-      saved.pending = false;
-      redraw();
-    }
-  }
+  const post = workflowOwnerPost(
+    owner,
+    { ...view, locked },
+    {
+      isCurrent: () => mounted.current && currentSourceKey.current === sourceKey,
+      redraw,
+      refetch: () => query.refetch(),
+      control,
+      openWorkspace: (id) =>
+        navigation?.openWorkspace
+          ? navigation.openWorkspace({ workspaceId: id, serverId: host.id })
+          : onOpenWorkspace?.(id),
+    },
+  );
   const start = (action: string, extra: Record<string, unknown> = {}) =>
     void post({
       operation: "start",
@@ -722,25 +474,13 @@ function WorkflowsView({
     );
   }
 
-  if (badgeOnly) {
-    const count = goalNeeds(delegatedGoals?.entries ?? []).length;
-    return count ? (
-      <Text
-        accessibilityLabel={`${count} Goals need you`}
-        style={{ color: colors.statusWarning, fontSize: 12, paddingHorizontal: 6 }}
-      >
-        {count}
-      </Text>
-    ) : null;
-  }
   const Container = embedded ? View : ScrollView;
   return (
     <Container
       {...(embedded
         ? {
             style: {
-              flex: overview ? 1 : undefined,
-              padding: overview || section === "worktrees" ? 0 : 8,
+              padding: selectedGoalId || section === "worktrees" ? 0 : 8,
               gap: 8,
               minWidth: 0,
             },
@@ -960,7 +700,9 @@ function WorkflowsView({
             <>
               <DelegatedGoals
                 key={binding}
-                overview={overview ? { compact: layout.compact, workerCounts } : undefined}
+                selectedGoalId={selectedGoalId}
+                onSelectGoal={onSelectGoal}
+                relatedGoals={relatedGoals}
                 registry={delegatedGoals ?? { version: 1, revision: 0, entries: [] }}
                 assignedGoal={goal ?? null}
                 completedAssigned={completedGoals}
@@ -1052,7 +794,7 @@ function WorkflowsView({
                       workspaceId={workspaceId}
                       theme={theme}
                       goalTokens={entry.tokensUsed}
-                      renderWorkers={overview ? renderCoordinatorWorkers : undefined}
+                      renderWorkers={selectedGoalId ? renderCoordinatorWorkers : undefined}
                       onOpenAgent={
                         navigation?.openAgent
                           ? (id) => navigation.openAgent({ agentId: id, serverId: host.id })

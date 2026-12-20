@@ -9,6 +9,7 @@ import { useGoalText } from "./goal-language";
 import { goalWaitDate } from "./goal-history";
 import { GoalsGraphEdge } from "./goals-graph-edge";
 import type { GoalGraphNode } from "./goal-dependency-graph";
+import type { GoalOwner } from "./host-goals-model";
 import { GoalExecutionControl, type DelegatedGoal } from "./delegated-goals";
 import {
   goalLanes,
@@ -26,6 +27,9 @@ export type GoalsOverviewProps = {
   colors: PresentationColors;
   compact: boolean;
   workerCounts?: Record<string, number>;
+  owners?: readonly GoalOwner[];
+  ownerOf?: ReadonlyMap<string, GoalOwner>;
+  goalState?: (goal: DelegatedGoal) => { locked: boolean; executionAvailable: boolean };
   locked: boolean;
   executionAvailable: boolean;
   post(fields: Record<string, unknown>): Promise<unknown>;
@@ -44,6 +48,9 @@ export function GoalsOverview({
   colors,
   compact,
   workerCounts = {},
+  owners = [],
+  ownerOf,
+  goalState,
   locked,
   executionAvailable,
   post,
@@ -58,6 +65,7 @@ export function GoalsOverview({
   const graphRefs = useRef(new Map<string, View>());
   const [mode, setMode] = useState<"board" | "graph">("board");
   const [repo, setRepo] = useState<string>();
+  const [owner, setOwner] = useState<string>();
   const [search, setSearch] = useState("");
   const [showDone, setShowDone] = useState(false);
   const [lane, setLane] = useState<GoalLane>("running");
@@ -90,6 +98,8 @@ export function GoalsOverview({
   };
   const projection = projectGoals(entries, {
     repo,
+    owner,
+    ownerOf: (goal) => ownerOf?.get(goal.id)?.id,
     search,
     showDone: showDone || (phone && lane === "done"),
   });
@@ -98,13 +108,14 @@ export function GoalsOverview({
   );
   const chip = (label: string, active: boolean, press: () => void, testID?: string) => (
     <Pressable
-      key={label}
+      key={testID ?? label}
       testID={testID}
       accessibilityRole="button"
       accessibilityState={{ selected: active }}
       onPress={press}
       style={{
         minHeight: 36,
+        maxWidth: "100%",
         paddingHorizontal: 12,
         justifyContent: "center",
         borderWidth: 1,
@@ -113,11 +124,53 @@ export function GoalsOverview({
         borderRadius: 18,
       }}
     >
-      <Text style={{ color: active ? colors.foreground : colors.foregroundMuted, fontSize: 13 }}>
+      <Text
+        numberOfLines={1}
+        style={{ color: active ? colors.foreground : colors.foregroundMuted, fontSize: 13 }}
+      >
         {label}
       </Text>
     </Pressable>
   );
+  const ownerChip = (goal: DelegatedGoal) => {
+    const source = ownerOf?.get(goal.id);
+    return source ? (
+      <Pressable
+        testID={`goal-owner-${goal.id}`}
+        accessibilityRole="button"
+        accessibilityLabel={`Filter owner ${source.title}`}
+        onPress={() => setOwner(source.id)}
+        style={{
+          alignSelf: "flex-start",
+          maxWidth: "100%",
+          paddingHorizontal: 8,
+          paddingVertical: 5,
+          borderRadius: 6,
+          backgroundColor: colors.surface2,
+        }}
+      >
+        <Text numberOfLines={1} style={{ color: colors.foregroundMuted, fontSize: 12 }}>
+          {source.title}
+        </Text>
+      </Pressable>
+    ) : null;
+  };
+  const ownerFilters = owners.length ? (
+    <ScrollView
+      style={{ maxHeight: 96, flexGrow: 0 }}
+      contentContainerStyle={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}
+    >
+      {chip("All owners", !owner, () => setOwner(undefined), "goal-filter-all-owners")}
+      {owners.map((source) =>
+        chip(
+          source.title,
+          owner === source.id,
+          () => setOwner(source.id),
+          `goal-filter-owner-${source.id}`,
+        ),
+      )}
+    </ScrollView>
+  ) : null;
   const related = (goal: Pick<DelegatedGoal, "id" | "management">) => {
     const blocks = entries.filter((other) => other.management?.depends?.includes(goal.id));
     const after = goal.management?.depends ?? [];
@@ -159,6 +212,7 @@ export function GoalsOverview({
   const card = (goal: DelegatedGoal, graph = false) => {
     const bucket = goalLane(goal),
       wait = goalWaits(goal, entries, Date.now());
+    const controls = goalState?.(goal) ?? { locked, executionAvailable };
     const activity = [
       ...(bucket === "done"
         ? (goal.story?.timeline ?? []).filter(
@@ -347,6 +401,7 @@ export function GoalsOverview({
             </View>
           ) : null}
         </Pressable>
+        {ownerChip(goal)}
         {graph ? (
           <Text numberOfLines={1} style={{ color: tint, fontSize: 11 }}>
             {bucket === "paused" || goal.status === "cleared"
@@ -365,16 +420,18 @@ export function GoalsOverview({
           <GoalExecutionControl
             goal={goal}
             colors={colors}
-            disabled={locked}
-            executionAvailable={executionAvailable}
-            onAction={(action) =>
+            disabled={controls.locked}
+            executionAvailable={controls.executionAvailable}
+            onAction={(action) => {
+              select(goal.id);
+              setGraphDetail(true);
               void post({
                 operation: "start",
                 action: `goals.${action}`,
                 expectedGoalId: goal.id,
                 expectedEntryRevision: goal.revision,
-              })
-            }
+              });
+            }}
           />
         ) : null}
         {phone ? related(goal) : null}
@@ -433,7 +490,10 @@ export function GoalsOverview({
     >
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ gap: 16 }}>
         {selectedGoal ? (
-          <>{renderDetail(selected!, () => select(undefined), related(selectedGoal))}</>
+          <>
+            {ownerChip(selectedGoal)}
+            {renderDetail(selected!, () => select(undefined), related(selectedGoal))}
+          </>
         ) : (
           <>
             <NativeButton colors={colors} label="Back to Goals" onPress={() => select(undefined)} />
@@ -524,6 +584,7 @@ export function GoalsOverview({
           />
         </View>
       ) : null}
+      {!phone || focusedLane || mode === "graph" ? ownerFilters : null}
       <ScrollView
         ref={overviewScroll}
         style={{ flex: 1, minWidth: 0 }}
@@ -579,6 +640,7 @@ export function GoalsOverview({
                         {goalShortTitle(need.goal.text)} ·{" "}
                         {need.goal.management?.repos?.join(" · ") || "Repo unknown"}
                       </Metadata>
+                      {ownerChip(need.goal)}
                     </View>
                     {need.kind === "merge" ? (
                       <ExternalLink href={need.pr.url}>
@@ -603,6 +665,7 @@ export function GoalsOverview({
               {!focusedLane && mode === "board" ? (
                 <>
                   {counts}
+                  {ownerFilters}
                   {chip("Dependency graph", false, () => changeMode("graph"), "goal-view-graph")}
                   <ScrollView horizontal contentContainerStyle={{ gap: 6 }}>
                     {chip("All repos", !repo, () => setRepo(undefined))}

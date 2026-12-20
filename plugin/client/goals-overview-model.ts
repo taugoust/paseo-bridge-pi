@@ -53,10 +53,13 @@ export function projectGoals(
     search?: string;
     showDone?: boolean;
     doneLimit?: number;
+    owner?: string;
+    ownerOf?: (goal: DelegatedGoal) => string | undefined;
   } = {},
 ) {
   const filtered = entries.filter(
     (goal) =>
+      (!options.owner || options.ownerOf?.(goal) === options.owner) &&
       (!options.repo || goal.management?.repos?.includes(options.repo)) &&
       (!options.search ||
         goalShortTitle(goal.text).toLocaleLowerCase().includes(options.search.toLocaleLowerCase())),

@@ -1,0 +1,324 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  goalOwnerCandidates,
+  mergeHostGoals,
+  routeHostGoal,
+  limitOwnerReads,
+  type GoalOwner,
+} from "../client/host-goals-model.ts";
+import { projectGoals, layoutGoalGraph } from "../client/goals-overview-model.ts";
+import {
+  workflowOwnerQuery,
+  workflowOwnerView,
+  workflowOwnerPost,
+} from "../client/workflow-controller.ts";
+import type { WorkflowSnapshot } from "../shared/workflows.ts";
+import type { DelegatedGoal } from "../client/delegated-goals.tsx";
+const owner = (id: string): GoalOwner => ({
+  id,
+  agentId: `agent-${id}`,
+  workspaceId: `workspace-${id}`,
+  title: `Owner ${id}`,
+});
+const goal = (id: string, extra: Partial<DelegatedGoal> = {}): DelegatedGoal => ({
+  id,
+  revision: 9,
+  text: id,
+  status: "paused",
+  tasks: [],
+  child: null,
+  tokenBudget: null,
+  tokensUsed: 0,
+  automaticTurns: 0,
+  noProgressTurns: 0,
+  summary: null,
+  waiting: null,
+  ...extra,
+});
+const snapshot = (sessionId: string, entries: DelegatedGoal[]): WorkflowSnapshot => ({
+  protocol: 1,
+  sessionId,
+  serviceEpoch: `service-${sessionId}`,
+  cwd: "/fixture",
+  model: null,
+  busy: false,
+  idle: true,
+  notice: null,
+  operationId: null,
+  operationAction: null,
+  protectedPaths: [],
+  dialog: null,
+  worktrees: [],
+  worktreeError: null,
+  worktreeLoading: false,
+  goal: null,
+  lastCompletion: null,
+  limits: { automaticTurns: null, noProgressTurns: null },
+  capabilities: { delegatedGoals: true, delegatedGoalExecution: true },
+  delegatedGoals: { version: 1, revision: 1, entries },
+});
+
+test("host discovery includes Pi owners across workspaces, background/dormant/archived states and missing workspace metadata", () => {
+  const agents = [
+    { id: "a", provider: "pi", workspaceId: "one", title: "A" },
+    {
+      id: "b",
+      provider: "pi",
+      workspaceId: "two",
+      title: "B",
+      background: true,
+      labels: { "paseo.independent.state": "dormant" },
+    },
+    { id: "c", provider: "pi", workspaceId: "three", title: "C", archivedAt: "yesterday" },
+    { id: "missing", provider: "pi", title: "Missing workspace" },
+    { id: "other", provider: "claude", workspaceId: "one", title: "Not Pi" },
+  ];
+  const owners = goalOwnerCandidates(agents);
+  assert.deepEqual(
+    owners.map((owner) => owner.id),
+    ["a", "b", "c", "missing"],
+  );
+  assert.equal(owners.at(-1)?.workspaceId, null);
+});
+test("multi-owner projection merges saved Goals, filters owners and resolves cross-owner dependency IDs", () => {
+  const a = owner("a"),
+    b = owner("b");
+  const rows = [
+    {
+      owner: a,
+      snapshot: snapshot("sa", [
+        goal("ga", { status: "complete", management: { repos: ["repo-a"] } }),
+      ]),
+      loading: false,
+    },
+    {
+      owner: b,
+      snapshot: snapshot("sb", [
+        goal("gb", { management: { repos: ["repo-b"], depends: ["ga", "missing"] } }),
+      ]),
+      loading: false,
+    },
+  ];
+  const merged = mergeHostGoals(rows);
+  assert.deepEqual(
+    merged.entries.map((entry) => entry.id),
+    ["ga", "gb"],
+  );
+  assert.equal(merged.byGoal.get("gb"), b);
+  const filtered = projectGoals(merged.entries, {
+    owner: b.id,
+    ownerOf: (goal) => merged.byGoal.get(goal.id)?.id,
+  });
+  assert.deepEqual(
+    filtered.lanes.paused.map((entry) => entry.id),
+    ["gb"],
+  );
+  const graph = layoutGoalGraph(merged.entries, filtered.lanes.paused);
+  assert.deepEqual(
+    new Set(graph.edges.map((edge) => `${edge.from}/${edge.to}`)),
+    new Set(["ga/gb", "missing/gb"]),
+  );
+  assert.equal(graph.nodes.find((node) => node.id === "ga")?.goal?.id, "ga");
+  assert.equal(graph.nodes.find((node) => node.id === "missing")?.goal, undefined);
+});
+test("failed owners are named, retained data remains visible, and ambiguous IDs never acquire an arbitrary owner", async () => {
+  const a = owner("a"),
+    b = owner("b"),
+    failed = owner("failed");
+  const merged = mergeHostGoals([
+    { owner: a, snapshot: snapshot("sa", [goal("ga")]), loading: false },
+    { owner: b, snapshot: snapshot("sb", [goal("gb")]), loading: false, error: "offline" },
+    { owner: failed, loading: false, error: "unavailable" },
+  ]);
+  assert.deepEqual(
+    merged.entries.map((goal) => goal.id),
+    ["ga", "gb"],
+  );
+  assert.deepEqual(
+    merged.failures.map((failure) => failure.owner),
+    [b, failed],
+  );
+  assert.ok(merged.owners.includes(failed));
+  const duplicate = mergeHostGoals([
+    { owner: a, snapshot: snapshot("sa", [goal("same")]), loading: false },
+    { owner: b, snapshot: snapshot("sb", [goal("same")]), loading: false },
+  ]);
+  assert.equal(duplicate.byGoal.has("same"), false);
+  assert.equal(duplicate.entries.length, 0);
+  assert.deepEqual(
+    duplicate.failures.map((failure) => failure.owner.id),
+    ["a", "b"],
+  );
+  assert.equal(await routeHostGoal({ expectedGoalId: "same" }, duplicate.byGoal, new Map()), false);
+});
+test("Start/Pause/question payloads route to their owning conversation with that owner's exact workflow guards", async () => {
+  const a = owner("route-a"),
+    b = owner("route-b");
+  const sa = snapshot("session-a", [goal("action-a")]),
+    sb = snapshot("session-b", [goal("action-b")]);
+  const qa = workflowOwnerQuery(
+    { hostId: "routing-host", agentId: a.agentId, workspaceId: a.workspaceId! },
+    async () => ({
+      available: true,
+      sessionId: sa.sessionId,
+      runtimeEpoch: "runtime-a",
+      snapshot: sa,
+    }),
+  );
+  const qb = workflowOwnerQuery(
+    { hostId: "routing-host", agentId: b.agentId, workspaceId: b.workspaceId! },
+    async () => ({
+      available: true,
+      sessionId: sb.sessionId,
+      runtimeEpoch: "runtime-b",
+      snapshot: sb,
+    }),
+  );
+  await qa.options.queryFn();
+  await qb.options.queryFn();
+  const calls: any[] = [];
+  const posts = new Map(
+    [qa, qb].map((query, i) => [
+      [a, b][i].id,
+      workflowOwnerPost(query, workflowOwnerView(query, { isError: false }), {
+        isCurrent: () => true,
+        redraw() {},
+        refetch: () => query.options.queryFn(),
+        control: async (input) => {
+          calls.push(input);
+          return { snapshot: [sa, sb][i], openedWorkspaceId: null };
+        },
+      }),
+    ]),
+  );
+  const merged = mergeHostGoals([
+    { owner: a, snapshot: sa, loading: false },
+    { owner: b, snapshot: sb, loading: false },
+  ]);
+  for (const action of ["goals.start", "goals.pause", "goals.answer"]) {
+    const fields = {
+      operation: "start",
+      action,
+      expectedGoalId: "action-b",
+      expectedEntryRevision: 9,
+      ...(action === "goals.answer"
+        ? {
+            questionId: "q-b",
+            questionRevision: 4,
+            workerEpoch: "worker-b",
+            answer: { kind: "questionnaire", cancelled: false, answers: [] },
+          }
+        : {}),
+    };
+    await routeHostGoal(fields, merged.byGoal, posts);
+    const call = calls.at(-1);
+    assert.equal(call.agentId, b.agentId);
+    assert.equal(call.workspaceId, b.workspaceId);
+    assert.equal(call.expectedRuntimeEpoch, "runtime-b");
+    assert.equal(call.request.sessionId, "session-b");
+    assert.equal(call.request.serviceEpoch, sb.serviceEpoch);
+    for (const [key, value] of Object.entries(fields)) assert.deepEqual(call.request[key], value);
+  }
+  assert.equal(calls.length, 3);
+  assert.equal(await routeHostGoal({ expectedGoalId: "unknown" }, merged.byGoal, posts), false);
+});
+test("owner refresh failure, removal and binding replacement invalidate already-rendered action callbacks", async () => {
+  const original = snapshot("guard-session", [goal("guard-goal")]);
+  let fails = false,
+    epoch = "runtime-1",
+    current = true,
+    writes = 0;
+  const query = workflowOwnerQuery(
+    { hostId: "guard-host", agentId: "guard-owner", workspaceId: "guard-workspace" },
+    async () => {
+      if (fails) throw Error("offline");
+      return {
+        available: true,
+        sessionId: original.sessionId,
+        runtimeEpoch: epoch,
+        snapshot: original,
+      };
+    },
+  );
+  await query.options.queryFn();
+  const post = workflowOwnerPost(query, workflowOwnerView(query, { isError: false }), {
+    isCurrent: () => current,
+    redraw() {},
+    refetch: () => query.options.queryFn(),
+    control: async () => {
+      writes++;
+      return { snapshot: original, openedWorkspaceId: null };
+    },
+  });
+  const fields = {
+    operation: "start",
+    action: "goals.start",
+    expectedGoalId: "guard-goal",
+    expectedEntryRevision: 9,
+  };
+  fails = true;
+  await assert.rejects(query.options.queryFn());
+  assert.equal(await post(fields), false);
+  assert.equal(workflowOwnerView(query, { isError: true }).snapshot, original);
+  fails = false;
+  epoch = "runtime-2";
+  await query.options.queryFn();
+  assert.equal(await post(fields), false);
+  epoch = "runtime-1";
+  await query.options.queryFn();
+  current = false;
+  assert.equal(await post(fields), false);
+  assert.equal(writes, 0);
+});
+test("workflow caches and query keys remain host-scoped, never a cross-host portfolio", async () => {
+  const one = workflowOwnerQuery(
+    { hostId: "one", agentId: "same-owner", workspaceId: "same-workspace" },
+    async () => ({
+      available: true,
+      sessionId: "one",
+      runtimeEpoch: "r1",
+      snapshot: snapshot("one", [goal("one-goal")]),
+    }),
+  );
+  const two = workflowOwnerQuery(
+    { hostId: "two", agentId: "same-owner", workspaceId: "same-workspace" },
+    async () => ({
+      available: true,
+      sessionId: "two",
+      runtimeEpoch: "r2",
+      snapshot: snapshot("two", [goal("two-goal")]),
+    }),
+  );
+  await one.options.queryFn();
+  await two.options.queryFn();
+  assert.notDeepEqual(one.options.queryKey, two.options.queryKey);
+  assert.notEqual(one.saved, two.saved);
+  assert.equal(workflowOwnerView(one, { isError: false }).snapshot?.sessionId, "one");
+  assert.equal(workflowOwnerView(two, { isError: false }).snapshot?.sessionId, "two");
+});
+test("host discovery limits concurrent owner reads and releases queued work", async () => {
+  const limit = limitOwnerReads(2),
+    releases: (() => void)[] = [],
+    started: number[] = [];
+  let active = 0,
+    maximum = 0;
+  const pending = [0, 1, 2, 3].map((id) =>
+    limit(async () => {
+      started.push(id);
+      maximum = Math.max(maximum, ++active);
+      await new Promise<void>((resolve) => releases.push(resolve));
+      active--;
+      return id;
+    }),
+  );
+  assert.deepEqual(started, [0, 1]);
+  releases.shift()!();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(started, [0, 1, 2]);
+  releases.shift()!();
+  await new Promise((resolve) => setImmediate(resolve));
+  releases.splice(0).forEach((release) => release());
+  assert.deepEqual(await Promise.all(pending), [0, 1, 2, 3]);
+  assert.equal(maximum, 2);
+});

@@ -418,7 +418,11 @@ test("compiled Work uses one workspace tab, source-scoped persistent UI, and UI-
   assert.ok(goalsCommand);
   goalsCommand.onSelect({ openScreen: (input) => first.screens.push(input) });
   assert.equal(first.screens.at(-1).screenId, "goals");
-  assert.equal(first.screens.at(-1).params.workspaceId, "w");
+  assert.equal(
+    first.screens.at(-1).params,
+    undefined,
+    "Goals is host-wide, not Work-source scoped",
+  );
   first.screens.length = 0;
   const click = (host, id) => {
     host.layout = { focusedTabId: "not-an-agent", tabs: [] };

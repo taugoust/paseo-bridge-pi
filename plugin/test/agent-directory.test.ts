@@ -70,6 +70,7 @@ test("one background catalogue, replay to later consumers, balanced idempotent l
   await flush();
   assert.equal(f.requests.length, 1);
   assert.equal(f.requests[0].includeBackground, true);
+  assert.equal(f.requests[0].filter.includeArchived, true);
   f.observers[0].snapshot(snapshot(["main", "background-child"]));
   assert.equal(other.size, 2);
   stop1();

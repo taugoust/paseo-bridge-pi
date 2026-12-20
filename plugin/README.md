@@ -55,8 +55,18 @@ This compiles the production plugin with the host compiler and exercises native 
 
 **Goals** in the sidebar (badged with the number of Needs-you items), **Open Goals** in
 Command Center, and **Work → Goals → Open Goals screen** open the same full-width screen.
-It reads one boss Pi session's existing workflow snapshot, using Work's source selection;
-the scope picker switches owners, never aggregates hosts or starts work.
+It merges saved Goals from all registered Pi conversations on the current host, independently
+of Work's selected conversation. Saved registries remain per-owner-session: discovery uses
+the background-inclusive Pi catalogue, then each owner's existing workflow query. Cards and
+details show conversation-title owner chips; owner and repo filters only change presentation.
+Questions, Start/Pause, coordinator links and detail sections use that owner's guarded
+agent/workspace/session/runtime/service and entry revisions. Work itself stays owner-scoped.
+
+Unavailable, archived or failed owners are named rather than silently treated as empty.
+Last-good Goals remain visible read-only; partial sidebar totals have a `+` (or `?` when no
+count is known). No conversation is automatically resumed to discover its Goals. The view
+never combines hosts. A screen host switcher is deferred pending a host-targeted plugin
+screen/RPC API in Paseo.
 
 Needs you separates recorded Goal questions, open green-CI PRs awaiting merge, and
 blocked/limit-reached decisions. Board groups Running, explicitly authorized Queued,
@@ -73,7 +83,9 @@ Graph shows **only inter-Goal `management.depends`**: A → B means A must finis
 can run. It retains done prerequisites, draws individual cubic SVG edges with separate
 ports (including direct layer-skipping curves, detouring only around cards), centres
 measured-height layers in parent-barycentre order, highlights the selected path and
-explicitly shows unknown dependency IDs. On narrow screens the graph is a topological
+explicitly shows unknown dependency IDs. IDs resolve across loaded owners on this host,
+not across hosts; editing still uses the owning conversation's existing guarded form.
+On narrow screens the graph is a topological
 list with tappable After/Blocks links that focus and scroll to the related Goal, not a
 horizontal canvas. Wait dates use a short locale date, with time only today/tomorrow.
 It does not turn workers or checklist dependencies into Goals. There is no drag-to-start,
