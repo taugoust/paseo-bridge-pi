@@ -1520,6 +1520,7 @@ function DelegatedGoalsDocument({
                 key={`${identity}/${goal.id}`}
                 colors={colors}
                 questions={goal.story?.questions ?? []}
+                history={goal.story?.questionHistory}
                 identity={`${identity}/${goal.id}`}
                 revision={goal.revision}
                 renderAttachments={(question) => renderQuestionAttachments?.(goal, question)}
@@ -1542,6 +1543,9 @@ function DelegatedGoalsDocument({
               />
               {goal.story?.coverage?.questionsTruncated ? (
                 <Metadata colors={colors}>{t("Earlier questions omitted")}</Metadata>
+              ) : null}
+              {goal.story?.coverage?.questionHistoryTruncated ? (
+                <Metadata colors={colors}>{t("Earlier question events omitted")}</Metadata>
               ) : null}
             </>
           ),
