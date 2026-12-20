@@ -148,7 +148,12 @@ export function contributeHostGoals(
   client: PluginClientContext,
   renderWorkers: (props: WorkerProps) => ReactNode,
 ) {
+  // Paseo's HostFilter selects the installation and preserves params. Keep the
+  // whole scope keyed by props.host, so no owner/filter/detail state crosses hosts.
   function HostGoalsScreen(props: PluginScreenProps) {
+    return <HostGoalsContent key={props.host.id} {...props} />;
+  }
+  function HostGoalsContent(props: PluginScreenProps) {
     const state = useHostGoalOwners(
       client,
       props.host.id,
@@ -313,6 +318,9 @@ export function contributeHostGoals(
     );
   }
   function HostGoalsSidebar(props: PluginSidebarItemProps) {
+    return <HostGoalsSidebarContent key={props.host.id} {...props} />;
+  }
+  function HostGoalsSidebarContent(props: PluginSidebarItemProps) {
     const state = useHostGoalOwners(client, props.host.id);
     const count = goalNeeds(state.merged.entries).length;
     const incomplete =

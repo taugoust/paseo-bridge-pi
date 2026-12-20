@@ -3138,6 +3138,188 @@ test("compiled host view merges owners, filters cards, binds details/actions to 
   }
 });
 
+test("native per-host installation remount re-queries, resets UI, preserves params and rejects the departed host's callbacks", async () => {
+  const params = Object.freeze({ hostId: "opaque-not-a-transport", review: "keep / ? & =" });
+  async function mount(host, extra) {
+    const queries = new Map(),
+      components = new Map(),
+      controls = new Map(),
+      calls = [];
+    const records = [
+      { ...entry("reused-goal-id"), text: `${host} goal` },
+      ...(extra ? [entry("only-on-second-host")] : []),
+    ];
+    const snapshot = {
+      protocol: 1,
+      sessionId: `session-${host}`,
+      serviceEpoch: `service-${host}`,
+      cwd: "/fixture",
+      model: null,
+      busy: false,
+      idle: true,
+      notice: null,
+      operationId: null,
+      operationAction: null,
+      protectedPaths: [],
+      dialog: null,
+      worktrees: [],
+      worktreeError: null,
+      worktreeLoading: false,
+      goal: null,
+      lastCompletion: null,
+      limits: { automaticTurns: null, noProgressTurns: null },
+      capabilities: { delegatedGoals: true, delegatedGoalExecution: true },
+      delegatedGoals: { version: 1, revision: 1, entries: records },
+    };
+    const agents = [
+      {
+        agent: {
+          id: "shared-owner-id",
+          provider: "pi",
+          workspaceId: "shared-workspace-id",
+          title: `${host} owner`,
+        },
+      },
+      ...(extra
+        ? [
+            {
+              agent: {
+                id: "second-owner",
+                provider: "pi",
+                workspaceId: "second-workspace",
+                title: "Second owner",
+              },
+            },
+          ]
+        : []),
+    ];
+    const h = harness({
+      effects: true,
+      component: (name, props) => {
+        components.set(name, props);
+        if (name === "GoalExecutionControl") controls.set(props.goal.id, props);
+      },
+      query: (query) => {
+        queries.set(JSON.stringify(query.queryKey), query);
+        return {
+          isPending: false,
+          isError: false,
+          data: undefined,
+          refetch: () => query.queryFn(),
+        };
+      },
+      rpc: async (method, input) => {
+        calls.push({ method, input });
+        if (method === "workflows_status") {
+          const owned =
+            input.agentId === "second-owner"
+              ? {
+                  ...snapshot,
+                  sessionId: `second-session-${host}`,
+                  serviceEpoch: `second-service-${host}`,
+                  delegatedGoals: { ...snapshot.delegatedGoals, entries: [records[1]] },
+                }
+              : {
+                  ...snapshot,
+                  delegatedGoals: { ...snapshot.delegatedGoals, entries: [records[0]] },
+                };
+          return {
+            available: true,
+            sessionId: owned.sessionId,
+            runtimeEpoch: `runtime-${host}-${input.agentId}`,
+            snapshot: owned,
+          };
+        }
+        throw Error("No departed-host action may dispatch");
+      },
+    });
+    let Screen;
+    const stop = h.contributeHostGoals(
+      {
+        paseo: {
+          agents: {
+            list: async () => ({
+              subscription: {
+                subscribe: (observer) => {
+                  queueMicrotask(() => observer.snapshot({ entries: agents }));
+                  return () => {};
+                },
+              },
+            }),
+          },
+        },
+        addScreen: (item) => {
+          Screen = item.Component;
+          return () => {};
+        },
+        addSidebarHeaderItem: () => () => {},
+        addCommandCenterItem: () => () => {},
+      },
+      () => null,
+    );
+    const props = {
+      host: { id: host, label: host },
+      params,
+      layout: { compact: false, platform: "web" },
+      theme: { colors },
+    };
+    h.drawComponent(Screen, props);
+    await tick();
+    h.drawComponent(Screen, props);
+    await Promise.all(
+      [...queries.values()]
+        .filter((query) => query.queryKey[0] === "pi-workflows")
+        .map((query) => query.queryFn()),
+    );
+    const draw = () => h.drawComponent(Screen, props);
+    return { h, stop, queries, components, controls, calls, draw };
+  }
+  const first = await mount("host-a", false);
+  let second;
+  try {
+    let nodes = first.draw();
+    const stale = first.controls.get("reused-goal-id").onAction;
+    nodes.find((node) => node.props.testID === "goal-filter-owner-shared-owner-id").props.onPress();
+    nodes = first.draw();
+    nodes.find((node) => node.props.testID === "goal-view-graph").props.onPress();
+    first.draw();
+    first.h.dispose();
+    first.stop();
+    second = await mount("host-b", true);
+    nodes = second.draw();
+    assert.ok(nodes.some((node) => node.props.testID === "goal-card-reused-goal-id"));
+    assert.ok(
+      nodes.some((node) => node.props.testID === "goal-card-only-on-second-host"),
+      "owner filter from A must not hide B's other owner",
+    );
+    assert.equal(
+      nodes.find((node) => node.props.testID === "goal-view-board").props.accessibilityState
+        .selected,
+      true,
+    );
+    assert.equal(second.components.get("GoalDetailsBody"), undefined);
+    assert.deepEqual(second.components.get("HostGoalsContent").params, params);
+    assert.equal(second.components.get("HostGoalsContent").host.id, "host-b");
+    assert.ok(
+      [...second.queries.values()]
+        .filter((query) => query.queryKey[0] === "pi-workflows")
+        .every((query) => query.queryKey[1] === "host-b"),
+    );
+    assert.deepEqual(
+      second.components.get("GoalsOverview").entries.map((goal) => goal.text),
+      ["host-b goal", "Goal only-on-second-host"],
+    );
+    const before = first.calls.length;
+    stale("start");
+    await tick();
+    assert.equal(first.calls.length, before);
+  } finally {
+    first.h.dispose();
+    second?.h.dispose();
+    second?.stop();
+  }
+});
+
 test("cleared cards retain completed task evidence without implying success or live execution", () => {
   const h = harness();
   const cleared = {

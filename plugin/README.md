@@ -65,8 +65,11 @@ agent/workspace/session/runtime/service and entry revisions. Work itself stays o
 Unavailable, archived or failed owners are named rather than silently treated as empty.
 Last-good Goals remain visible read-only; partial sidebar totals have a `+` (or `?` when no
 count is known). No conversation is automatically resumed to discover its Goals. The view
-never combines hosts. A screen host switcher is deferred pending a host-targeted plugin
-screen/RPC API in Paseo.
+never combines hosts. When two or more hosts have the contribution, Paseo's own header
+host picker switches between each host's installed Goals screen. Queries/catalogues use
+that installation and `props.host`; changing hosts resets owner/filter/detail state while
+Paseo preserves the screen params. An in-screen host switcher is out of scope. No Paseo
+plugin API change is needed.
 
 Needs you separates recorded Goal questions, open green-CI PRs awaiting merge, and
 blocked/limit-reached decisions. Board groups Running, explicitly authorized Queued,
