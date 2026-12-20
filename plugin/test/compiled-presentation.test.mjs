@@ -426,8 +426,7 @@ test("compiled unsupported Goals shows read-only legacy state and history with r
   };
   let trees = drawTrees();
   findButton(trees, "Connect current session")?.props.onPress();
-  reply.snapshot.worktreeError =
-    "Worktree inventory timed out; open a repository directly for a narrower view.";
+  reply.snapshot.worktreeError = "Worktree inventory timed out; cached or partial data is shown.";
   trees = drawTrees();
   assert.equal(
     trees.some((n) => n.type === "Text" && n.props.children === reply.snapshot.worktreeError),
