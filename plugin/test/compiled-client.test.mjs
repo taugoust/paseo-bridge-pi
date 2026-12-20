@@ -60,6 +60,7 @@ test(
         },
         rpc: (contract, input) =>
           new Promise((resolve) => calls.push({ contract, input, resolve })),
+        addSidebarHeaderItem: () => () => {},
         addScreen: () => () => {},
         openScreen() {},
         addWorkspacePanel: () => () => {},

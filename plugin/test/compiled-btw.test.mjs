@@ -318,6 +318,7 @@ test(
             }),
           },
         },
+        addSidebarHeaderItem: () => () => {},
         addScreen: () => () => {},
         addCommandCenterItem: () => () => {},
         openScreen() {},

@@ -21,6 +21,7 @@ test("whole inventory deadline preserves loaded rows with visible partial explan
   );
   assert.ok(performance.now() - started < 250);
   assert.deepEqual(result.items, first.items);
+  assert.equal(result.rootPartial, true);
   assert.equal(result.hierarchyPartial, true);
   assert.match(result.hierarchyMessage!, /Additional agent pages.*partial/);
 });
@@ -37,12 +38,14 @@ test("healthy pages preserve later partial metadata and exact attempt identities
       : first,
   );
   assert.equal(result.items.length, 2);
+  assert.equal(result.rootPartial, false, "descendant gaps do not imply missing root pages");
   assert.equal(result.hierarchyPartial, true);
   assert.equal(result.hierarchyMessage, "Stale child omitted");
 });
 test("cycle limits are partial, changed ownership is not accepted as a partial snapshot", async () => {
   const result = await readSubagents(async () => first);
   assert.equal(result.items.length, 1);
+  assert.equal(result.rootPartial, true);
   assert.equal(result.hierarchyPartial, true);
   await assert.rejects(
     readSubagents(async (cursor) => (cursor ? { ...first, sessionId: "changed" } : first)),

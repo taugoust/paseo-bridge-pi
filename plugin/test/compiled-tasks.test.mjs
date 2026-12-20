@@ -208,6 +208,7 @@ test(
           }),
         },
       },
+      addSidebarHeaderItem: () => () => {},
       addScreen: () => () => {},
       openScreen() {},
       addWorkspacePanel: (panel) => {

@@ -51,6 +51,7 @@ test(
         calls.push({ name: contract.name, input });
         return { available: false };
       },
+      addSidebarHeaderItem: () => () => {},
       addScreen: () => () => {},
       addWorkspacePanel: (panel) => {
         panels.push(panel);

@@ -12,6 +12,7 @@ type Observer = {
   snapshot(agents: DirectoryAgent[]): void;
   upsert(agent: DirectoryAgent): void;
   remove(id: string): void;
+  unavailable?(message: string): void;
 };
 
 // Installation-local, never keyed by workspace/parent or shared between hosts.
@@ -57,6 +58,7 @@ export function observeAgentDirectory(client: PluginClientContext, observer: Obs
   const listener = { ...observer };
   directory.observers.add(listener);
   if (directory.ready()) listener.snapshot(directory.snapshot());
+  if (directory.error()) listener.unavailable?.(directory.error()!);
   let released = false;
   return () => {
     if (released) return;
@@ -80,6 +82,7 @@ function createDirectory(client: PluginClientContext) {
   let unsubscribe: (() => void) | undefined;
   let changes = new Map<string, DirectoryAgent | null>();
   let loading = false;
+  let lastError: string | undefined;
   const notify = (run: (observer: Observer) => void) => {
     for (const observer of observers) {
       try {
@@ -99,6 +102,8 @@ function createDirectory(client: PluginClientContext) {
     generation++;
     close();
     console.error("Pi control catalogue unavailable; retrying", error);
+    lastError = "Pi conversation catalogue unavailable. Retrying.";
+    notify((observer) => observer.unavailable?.(lastError!));
     // Keep the last known controls during a transport outage. Their RPCs still
     // enforce session/runtime identity; an incomplete page is not a removal.
     retry = setTimeout(connect, 5000);
@@ -111,6 +116,7 @@ function createDirectory(client: PluginClientContext) {
     const current = () => !stopped && controller === lifetime && !lifetime.signal.aborted;
     const options = {
       includeBackground: true,
+      filter: { includeArchived: true },
       signal: lifetime.signal,
       sort: [{ key: "updated_at" as const, direction: "desc" as const }],
     };
@@ -155,6 +161,7 @@ function createDirectory(client: PluginClientContext) {
               loading = false;
               agents = next;
               ready = true;
+              lastError = undefined;
               notify((observer) => observer.snapshot([...agents.values()]));
             })().catch((error) => {
               if (valid()) failed(error);
@@ -188,6 +195,7 @@ function createDirectory(client: PluginClientContext) {
   return {
     observers,
     ready: () => ready,
+    error: () => lastError,
     snapshot: () => [...agents.values()],
     stop() {
       stopped = true;

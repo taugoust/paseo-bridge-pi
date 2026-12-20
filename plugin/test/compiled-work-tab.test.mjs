@@ -318,7 +318,9 @@ test("compiled Work uses one workspace tab, source-scoped persistent UI, and UI-
       panels = [],
       commands = [],
       opened = [],
-      screens = [];
+      screens = [],
+      screenContributions = [],
+      sidebarItems = [];
     const layout = { focusedTabId: null, tabs: [] };
     const cleanup = contribute({
       paseo: {
@@ -340,7 +342,14 @@ test("compiled Work uses one workspace tab, source-scoped persistent UI, and UI-
         commands.push(command);
         return () => {};
       },
-      addScreen: () => () => {},
+      addSidebarHeaderItem: (item) => {
+        sidebarItems.push(item);
+        return () => {};
+      },
+      addScreen: (screen) => {
+        screenContributions.push(screen);
+        return () => {};
+      },
       openScreen: (value) => screens.push(value),
       addWorkspacePanel: (panel) => {
         panels.push(panel);
@@ -371,6 +380,8 @@ test("compiled Work uses one workspace tab, source-scoped persistent UI, and UI-
       pills,
       panels,
       commands,
+      screenContributions,
+      sidebarItems,
       opened,
       layout,
       screens,
@@ -401,6 +412,18 @@ test("compiled Work uses one workspace tab, source-scoped persistent UI, and UI-
     );
   snapshot(first);
   snapshot(second);
+  assert.equal(first.screenContributions.filter((screen) => screen.id === "goals").length, 1);
+  assert.equal(first.sidebarItems.filter((item) => item.id === "goals").length, 1);
+  const goalsCommand = first.commands.find((command) => command.id === "open-goals");
+  assert.ok(goalsCommand);
+  goalsCommand.onSelect({ openScreen: (input) => first.screens.push(input) });
+  assert.equal(first.screens.at(-1).screenId, "goals");
+  assert.equal(
+    first.screens.at(-1).params,
+    undefined,
+    "Goals is host-wide, not Work-source scoped",
+  );
+  first.screens.length = 0;
   const click = (host, id) => {
     host.layout = { focusedTabId: "not-an-agent", tabs: [] };
     const tree = render(host);

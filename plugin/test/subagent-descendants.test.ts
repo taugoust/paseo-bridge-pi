@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { performance } from "node:perf_hooks";
 import { readPrivateChildRuntimes } from "../server/child-runtime-registry.ts";
 import { ReadBudget, readDescendants } from "../server/subagent-descendants.ts";
+import { goalAgentEvidence, goalWorkerCount } from "../shared/goal-agent.ts";
 const epoch = "00000000-0000-4000-8000-000000000001";
 const source = {
   agentId: "root",
@@ -87,6 +88,91 @@ test("healthy tree keeps verified descendants and reuses initial plus one after-
     "healthy complete trees do not show an unavailable warning",
   );
 });
+test("long-lived owners keep exact live coordinator counts despite many exited unrelated agents", async () => {
+  const { deps } = setup();
+  const old = Array.from({ length: 35 }, (_, i) => ({
+    ...task(`old-${i}`),
+    status: "completed",
+    runtimeId: null,
+    subtreePartial: false,
+  }));
+  const workerRows = Array.from({ length: 3 }, (_, i) => task(`worker-${i}`));
+  const records = [
+    initial[0],
+    ...workerRows.map((row, i) => record(row, "a-session", `worker-${i}`)),
+  ];
+  deps.read = async (owner) => ({
+    state: "available",
+    sessionId: owner.sessionId,
+    stale: false,
+    items: owner.agentId === "a" ? workerRows : [],
+  });
+  deps.records = async () => records;
+  const result = await readDescendants({ ...page, items: [...old, parent] }, source, records, deps);
+  assert.equal(result.hierarchyPartial, true);
+  assert.equal(result.items.find((row) => row.childId === parent.childId).subtreePartial, false);
+  assert.ok(
+    result.items
+      .filter((row) => row.runtimeId === null)
+      .every((row) => row.subtreePartial === true),
+    "producer coverage claims are discarded",
+  );
+  const ref = { ...parent, jobId: parent.groupId };
+  assert.equal(goalWorkerCount(ref, source, result), 3);
+  assert.equal(goalWorkerCount(ref, source, { ...result, rootPartial: true }), undefined);
+  assert.equal(goalWorkerCount(ref, source, { ...result, stale: true }), undefined);
+  assert.equal(goalWorkerCount({ ...ref, attempt: 9 }, source, result), undefined);
+  assert.equal(
+    goalWorkerCount(ref, source, {
+      ...result,
+      items: result.items.map((row) => ({ ...row, subtreePartial: undefined })),
+    }),
+    undefined,
+    "older or untraversed inventories cannot claim zero",
+  );
+  // The detail pane uses a separate root-only list. An exact native reference
+  // still resolves among historical siblings without needing descendant reads.
+  const rootOnly = result.items.filter((row) => !row.parentKey);
+  assert.equal(goalAgentEvidence(ref, source, rootOnly, true)?.childId, parent.childId);
+  assert.equal(goalAgentEvidence({ ...ref, jobId: "wrong-job" }, source, rootOnly, true), null);
+  assert.equal(goalAgentEvidence(ref, source, rootOnly, false), null);
+});
+test("only a coordinator's own failed subtree makes its count unknown", async () => {
+  const { deps } = setup();
+  // The coordinator is verified, but one of its own worker inventories cannot be read.
+  const result = await readDescendants(page, source, [initial[0]], {
+    ...deps,
+    records: async () => [initial[0]],
+  });
+  assert.equal(result.items[0].subtreePartial, true);
+  assert.equal(goalWorkerCount({ ...parent, jobId: parent.groupId }, source, result), undefined);
+  const zero = await readDescendants(page, source, [initial[0]], {
+    ...deps,
+    read: async (owner) => ({
+      state: "available",
+      sessionId: owner.sessionId,
+      stale: false,
+      items: [],
+    }),
+    records: async () => [initial[0]],
+  });
+  assert.equal(goalWorkerCount({ ...parent, jobId: parent.groupId }, source, zero), 0);
+});
+test("after-read ownership failure marks ancestors but not a verified sibling coordinator partial", async () => {
+  const { deps } = setup();
+  const sibling = task("sibling"),
+    records = [...initial, record(sibling, source.sessionId, "sibling")];
+  deps.records = async () => records.filter((row) => row.agentId !== "b");
+  const result = await readDescendants(
+    { ...page, items: [parent, sibling] },
+    source,
+    records,
+    deps,
+  );
+  assert.equal(result.items.find((row) => row.childId === parent.childId).subtreePartial, true);
+  assert.equal(result.items.find((row) => row.childId === sibling.childId).subtreePartial, false);
+  assert.equal(goalWorkerCount({ ...sibling, jobId: sibling.groupId }, source, result), 0);
+});
 test("slow endpoint deadline returns bounded direct inventory and honest partial explanation", async () => {
   const { deps } = setup();
   deps.read = async () => new Promise(() => {});
@@ -113,6 +199,7 @@ test("slow after-read verification is bounded and strips unchecked route hints",
   assert.ok(performance.now() - started < 700);
   assert.equal(result.items.length, 1);
   assert.equal(result.items[0].paseoAgentId, undefined);
+  assert.equal(result.items[0].subtreePartial, true);
   assert.equal(result.hierarchyPartial, true);
   assert.match(result.hierarchyMessage, /verification exceeded its read budget/);
 });

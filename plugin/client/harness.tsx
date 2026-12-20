@@ -19,6 +19,7 @@ import {
   type PluginWorkspacePanelProps,
 } from "@getpaseo/plugin/client";
 import * as pluginClient from "@getpaseo/plugin/client";
+import { contributeHostGoals } from "./host-goals";
 import { z } from "zod";
 
 type TerminalRef = { readonly id: string; readonly hostId: string };
@@ -383,6 +384,7 @@ function registerHarness(client: PluginClientContext) {
           context="agent"
           agentId={agentId}
           tab={props.tab}
+          openGoals={() => client.openScreen({ screenId: "goals" })}
           opened={work.opened(workspaceId, agentId)}
           sourceVersion={work.version(workspaceId, agentId)}
           sourceTitle={entry?.title || "Conversation work"}
@@ -401,6 +403,7 @@ function registerHarness(client: PluginClientContext) {
     );
   }
   const panels = [
+    contributeHostGoals(client, (props) => <CoordinatorWorkers {...props} />),
     client.addWorkspacePanel({
       id: "work",
       title: "Work",
@@ -580,6 +583,25 @@ function JobsPanel(props: PluginAgentPanelProps) {
 function SubagentsPanel(props: PluginAgentPanelProps) {
   return <HarnessPanel {...props} kind="subagents" />;
 }
+/** The same owner-bound worker tree used by Work, scoped to a resolved coordinator. */
+export function CoordinatorWorkers(
+  props: Pick<
+    PluginAgentPanelProps,
+    "agentId" | "workspaceId" | "host" | "theme" | "layout" | "navigation"
+  >,
+) {
+  return (
+    <HarnessPanel
+      {...props}
+      context="agent"
+      params={{ agentId: props.agentId }}
+      revision={0}
+      tab={{ state: undefined, setState() {}, setModified() {} }}
+      kind="subagents"
+      embedded
+    />
+  );
+}
 type JobScope = { agentId: string; workspaceId: string; host: { id: string } };
 function useWorkSummary(
   { agentId, workspaceId, host }: JobScope,
@@ -702,6 +724,7 @@ function sameWorkViewState(left: WorkViewState, right: WorkViewState): boolean {
 function WorkOverview(
   props: PluginAgentPanelProps & {
     opened: number;
+    openGoals(): void;
     sourceVersion: number;
     sourceTitle: string;
     resolveChildTitle: ChildTitleResolver;
@@ -815,7 +838,10 @@ function WorkOverview(
           ) : section === "worktrees" ? (
             <WorktreesSection {...props} onOpenWorkspace={props.openWorkspace} />
           ) : (
-            <WorkflowsSectionEmbed {...props} />
+            <View style={{ gap: 12 }}>
+              <NativeButton colors={colors} label="Open Goals screen" onPress={props.openGoals} />
+              <WorkflowsSectionEmbed {...props} />
+            </View>
           )}
         </WorkColumn>
       </WorkScroll>

@@ -135,6 +135,7 @@ test("compiled Worktrees: explicit scope, branch identity, independent path link
       return () => {};
     },
     addCommandCenterItem: () => () => {},
+    addSidebarHeaderItem: () => () => {},
     addScreen: () => () => {},
     addCommandCenterItem: () => () => {},
     addComposerPill: () => ({ update() {}, remove() {} }),

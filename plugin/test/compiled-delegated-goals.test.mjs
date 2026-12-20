@@ -20,7 +20,7 @@ for (const directory of ["client", "shared"])
   );
 await writeFile(
   resolve(fixture, "index.client.tsx"),
-  'export { DelegatedGoals, savedPresentation } from "./client/delegated-goals"; export { assignedTickets } from "./client/assigned-goals"; export { goalAgentRoute } from "./shared/goal-agent"; export { GoalReview } from "./client/goal-review"; export { GoalQuestionAttachments } from "./client/goal-question-attachments"; export { GoalManagementFields } from "./client/goal-management";',
+  'export { DelegatedGoals, savedPresentation } from "./client/delegated-goals"; export { assignedTickets } from "./client/assigned-goals"; export { goalAgentRoute } from "./shared/goal-agent"; export { GoalReview } from "./client/goal-review"; export { GoalQuestionAttachments } from "./client/goal-question-attachments"; export { GoalManagementFields } from "./client/goal-management"; export { contributeHostGoals } from "./client/host-goals";',
 );
 await writeFile(
   resolve(fixture, "index.server.ts"),
@@ -73,6 +73,12 @@ function harness(options = {}) {
   };
   const jsx = (type, props) => ({ type, props: props ?? {} });
   const load = (name) => {
+    if (name === "@getpaseo/plugin") return { defineRpc: (contract) => contract };
+    if (name === "@tanstack/react-query")
+      return {
+        useQuery: (query) => options.query?.(query) ?? {},
+        useQueries: ({ queries }) => queries.map((query) => options.query?.(query) ?? {}),
+      };
     if (name === "react")
       return {
         useState(initial) {
@@ -96,7 +102,17 @@ function harness(options = {}) {
           if (!(i in local.slots)) local.slots[i] = { current: initial };
           return local.slots[i];
         },
-        useEffect() {},
+        useMemo: (factory) => factory(),
+        useEffect(setup, deps) {
+          if (!options.effects) return;
+          const local = context,
+            i = local.cursor++,
+            previous = local.slots[i];
+          if (!previous || !deps || deps.some((value, index) => value !== previous.deps[index])) {
+            previous?.cleanup?.();
+            local.slots[i] = { effect: true, deps, cleanup: setup() };
+          }
+        },
         useLayoutEffect() {},
       };
     if (name === "react/jsx-runtime") return { jsx, jsxs: jsx };
@@ -124,6 +140,7 @@ function harness(options = {}) {
     if (name === "@getpaseo/plugin/client")
       return {
         ...translationApi,
+        useRpc: (contract) => (input) => options.rpc?.(contract.name, input),
         openExternalUrl: async (url) => {
           openedUrls.push(url);
         },
@@ -140,6 +157,8 @@ function harness(options = {}) {
     if (name === "@getpaseo/plugin/client/ui")
       return {
         Icon: "Icon",
+        SidebarRow: "SidebarRow",
+        ExternalLink: "ExternalLink",
         SettingsSection: "SettingsSection",
         SettingsCard: "SettingsCard",
         SettingsAction: "SettingsAction",
@@ -158,11 +177,13 @@ function harness(options = {}) {
     GoalReview,
     GoalQuestionAttachments,
     GoalManagementFields,
+    contributeHostGoals,
   } = (0, eval)(clientBundle)(load);
   function walk(node, path = "root") {
     if (Array.isArray(node)) return node.flatMap((item, index) => walk(item, `${path}/${index}`));
     if (!node || typeof node !== "object") return [];
     if (typeof node.type === "function") {
+      options.component?.(node.type.name, node.props);
       const key = `${path}:${node.type.name}:${node.props.key ?? ""}`;
       const slots = states.get(key) ?? [];
       states.set(key, slots);
@@ -173,6 +194,13 @@ function harness(options = {}) {
   }
   return {
     draw: (props) => walk({ type: DelegatedGoals, props }),
+    drawComponent: (type, props) => walk({ type, props }),
+    contributeHostGoals,
+    dispose: () => {
+      for (const slots of states.values())
+        for (const value of slots) if (value?.effect) value.cleanup?.();
+      states.clear();
+    },
     drawReview: (props) => walk({ type: GoalReview, props }),
     drawAttachments: (props) => walk({ type: GoalQuestionAttachments, props }),
     drawManagement: (props) => walk({ type: GoalManagementFields, props }),
@@ -2786,4 +2814,666 @@ test("calendar editing navigates months, selects local date and time, and clears
     clear[key === "wait" ? 0 : 1].props.onPress();
     assert.equal(props.value[key], null);
   }
+});
+
+test("overview selection and graph are read-only; explicit execution reuses revision-bound controls and stale locks", async () => {
+  const h = harness();
+  const calls = [];
+  const a = entry("a"),
+    b = { ...entry("b"), management: { depends: ["a", "unknown"] } };
+  const props = {
+    overview: { compact: false },
+    registry: { version: 1, revision: 1, entries: [a, b] },
+    colors,
+    identity: "overview",
+    locked: false,
+    busy: false,
+    executionAvailable: true,
+    model: null,
+    limits: { automaticTurns: null, noProgressTurns: null },
+    post: async (fields) => {
+      calls.push(fields);
+      return false;
+    },
+  };
+  let nodes = h.draw(props);
+  const byId = (id) => nodes.find((node) => node.props.testID === id);
+  assert.ok(byId("goal-card-a"));
+  assert.equal(calls.length, 0);
+  byId("goal-view-graph").props.onPress();
+  nodes = h.draw(props);
+  assert.ok(byId("goal-edge-a-b"));
+  assert.ok(byId("goal-edge-unknown-b"));
+  byId("goal-select-a").props.onPress();
+  nodes = h.draw(props);
+  assert.equal(calls.length, 0, "selecting does not authorize execution");
+  const start = nodes.find(
+    (node) =>
+      node.type === "Pressable" && node.props.onPress && node.props.accessibilityLabel === "Start",
+  );
+  assert.ok(start);
+  start.props.onPress();
+  await tick();
+  assert.deepEqual(calls, [
+    { operation: "start", action: "goals.start", expectedGoalId: "a", expectedEntryRevision: 2 },
+  ]);
+  props.locked = true;
+  nodes = h.draw(props);
+  assert.equal(button(nodes, "Start").props.disabled, true);
+  button(nodes, "Start").props.onPress();
+  await tick();
+  assert.equal(calls.length, 1);
+});
+
+test("overview repo presentation keeps full-path filter/accessibility identity and omits absent metadata", () => {
+  let metadata = 0;
+  const h = harness({
+    component(name) {
+      if (name === "Metadata") metadata++;
+    },
+  });
+  const a = { ...entry("repo-a"), management: { repos: ["/first/project"] } },
+    b = { ...entry("repo-b"), management: { repos: ["/second/project"] } },
+    c = entry("repo-none");
+  const props = {
+    overview: { compact: false },
+    registry: { version: 1, revision: 1, entries: [a, b, c] },
+    colors,
+    identity: "repo-presentation",
+    locked: true,
+    busy: false,
+    executionAvailable: true,
+    model: null,
+    limits: { automaticTurns: null, noProgressTurns: null },
+    post: async () => {
+      throw new Error("filtering must not mutate");
+    },
+  };
+  const draw = () => {
+    metadata = 0;
+    return h.draw(props);
+  };
+  let nodes = draw();
+  const withoutRepo = metadata;
+  for (const full of ["/first/project", "/second/project"]) {
+    const chip = nodes.find((node) => node.props.testID === `goal-filter-repo-${full}`);
+    assert.equal(chip.props.accessibilityLabel, full);
+    assert.equal(chip.props.children.props.children, "project");
+    assert.ok(nodes.some((node) => node.type === "Text" && node.props.accessibilityLabel === full));
+  }
+  c.management = { repos: ["/third/project"] };
+  nodes = draw();
+  assert.equal(metadata, withoutRepo + 1, "only a recorded repo adds card metadata");
+  c.management.repos = [];
+  nodes = draw();
+  assert.equal(metadata, withoutRepo, "empty repos render no placeholder metadata");
+  nodes.find((node) => node.props.testID === "goal-filter-repo-/second/project").props.onPress();
+  nodes = draw();
+  assert.ok(nodes.some((node) => node.props.testID === "goal-card-repo-b"));
+  assert.equal(
+    nodes.some((node) => node.props.testID === "goal-card-repo-a"),
+    false,
+  );
+  assert.equal(
+    nodes.some((node) => node.props.testID === "goal-card-repo-none"),
+    false,
+  );
+});
+
+test("phone starts with attention, then switches to one lane without hiding related Goal navigation", () => {
+  const h = harness();
+  const a = entry("a", "active"),
+    b = {
+      ...entry("b"),
+      management: { depends: ["a"] },
+      startState: { state: "queued", runId: null },
+    },
+    c = entry("c", "blocked");
+  const props = {
+    overview: { compact: true },
+    registry: { version: 1, revision: 1, entries: [a, b, c] },
+    colors,
+    identity: "phone-overview",
+    locked: true,
+    busy: false,
+    executionAvailable: true,
+    model: null,
+    limits: { automaticTurns: null, noProgressTurns: null },
+    post: async () => {
+      throw new Error("navigation must not mutate");
+    },
+  };
+  let nodes = h.draw(props);
+  const byId = (id) => nodes.find((node) => node.props.testID === id);
+  assert.ok(byId("goals-needs-you"));
+  byId("goal-lane-queued").props.onPress();
+  nodes = h.draw(props);
+  assert.equal(byId("goals-needs-you"), undefined);
+  assert.ok(byId("goal-card-b"));
+  assert.equal(byId("goal-card-a"), undefined);
+  assert.ok(byId("goal-related-a"));
+  byId("goal-related-a").props.onPress();
+  nodes = h.draw(props);
+  assert.ok(byId("goal-related-b"), "selected prerequisite exposes its dependent");
+});
+
+test("narrow graph is a topological linked list with in-place related-Goal scrolling, not a horizontal canvas", () => {
+  const h = harness();
+  const entries = [
+    { ...entry("b"), management: { depends: ["a"] } },
+    entry("a"),
+    entry("independent"),
+  ];
+  const props = {
+    overview: { compact: true },
+    registry: { version: 1, revision: 1, entries },
+    colors,
+    identity: "narrow-graph",
+    locked: true,
+    busy: false,
+    executionAvailable: true,
+    model: null,
+    limits: { automaticTurns: null, noProgressTurns: null },
+    post: async () => {
+      throw new Error("graph navigation must not mutate");
+    },
+  };
+  let nodes = h.draw(props);
+  const byId = (id) => nodes.find((node) => node.props.testID === id);
+  byId("goal-view-graph").props.onPress();
+  nodes = h.draw(props);
+  assert.ok(byId("goal-graph-list"));
+  assert.equal(byId("goal-graph-canvas"), undefined);
+  assert.equal(
+    nodes.some((node) => node.type === "ScrollView" && node.props.horizontal),
+    false,
+  );
+  assert.deepEqual(
+    nodes
+      .filter((node) => node.props.testID?.startsWith("goal-graph-node-"))
+      .map((node) => node.props.testID),
+    ["goal-graph-node-a", "goal-graph-node-independent", "goal-graph-node-b"],
+  );
+  assert.equal(byId("goal-card-a").props.style.height, undefined);
+  const scrolls = [];
+  nodes.find((node) => node.type === "ScrollView" && node.props.ref).props.ref.current = {
+    scrollTo: (options) => scrolls.push(options),
+  };
+  const content = {};
+  byId("goal-overview-content").props.ref.current = content;
+  byId("goal-graph-node-a").props.ref({
+    measureLayout: (relativeTo, positioned) => {
+      assert.equal(relativeTo, content);
+      positioned(0, 64);
+    },
+  });
+  byId("goal-related-a").props.onPress();
+  nodes = h.draw(props);
+  assert.ok(
+    byId("goal-graph-list"),
+    "related links focus the list rather than replace it with a detail screen",
+  );
+  assert.deepEqual(scrolls, [{ y: 64, animated: false }]);
+  assert.notEqual(byId("goal-card-a").props.style.borderColor, colors.border);
+});
+
+test("compiled host view merges owners, filters cards, binds details/actions to the owner and reports failures", async () => {
+  const queries = new Map(),
+    components = new Map(),
+    controls = new Map(),
+    calls = [],
+    observers = [];
+  const coordinator = {
+    taskId: `subagent-task-${"a".repeat(24)}`,
+    childId: `subagent-child-${"b".repeat(24)}`,
+    groupId: `subagent-job-${"c".repeat(24)}`,
+    runtimeId: "runtime-coordinator",
+    attempt: 1,
+    stale: false,
+    subtreePartial: false,
+  };
+  const inventory = {
+    state: "available",
+    sessionId: "session-a",
+    stale: false,
+    hierarchyPartial: true,
+    rootPartial: false,
+    items: [
+      ...Array.from({ length: 30 }, (_, i) => ({
+        ...coordinator,
+        taskId: `exited-${i}`,
+        childId: `exited-${i}`,
+        runtimeId: null,
+        subtreePartial: true,
+      })),
+      coordinator,
+      ...Array.from({ length: 2 }, (_, i) => ({
+        ...coordinator,
+        taskId: `worker-${i}`,
+        childId: `worker-${i}`,
+        parentKey: JSON.stringify([
+          coordinator.taskId,
+          coordinator.childId,
+          coordinator.attempt,
+          coordinator.runtimeId,
+        ]),
+      })),
+    ],
+  };
+  const a = {
+    ...entry("host-goal-a"),
+    child: { ...coordinator, jobId: coordinator.groupId },
+    prs: [{ ref: "#1", url: "https://example.test/1", state: "open", ci: "green", checkedAt: 1 }],
+  };
+  const b = { ...entry("host-goal-b", "blocked"), management: { depends: [a.id] } };
+  const make = (sessionId, entries) => ({
+    protocol: 1,
+    sessionId,
+    serviceEpoch: `service-${sessionId}`,
+    cwd: "/fixture",
+    model: null,
+    busy: false,
+    idle: true,
+    notice: null,
+    operationId: null,
+    operationAction: null,
+    protectedPaths: [],
+    dialog: null,
+    worktrees: [],
+    worktreeError: null,
+    worktreeLoading: false,
+    goal: null,
+    lastCompletion: null,
+    limits: { automaticTurns: null, noProgressTurns: null },
+    capabilities: { delegatedGoals: true, delegatedGoalExecution: true },
+    delegatedGoals: { version: 1, revision: 1, entries },
+  });
+  const snapshots = { "owner-a": make("session-a", [a]), "owner-b": make("session-b", [b]) };
+  const result = (agentId) =>
+    snapshots[agentId]
+      ? {
+          available: true,
+          sessionId: snapshots[agentId].sessionId,
+          runtimeEpoch: `runtime-${agentId}`,
+          snapshot: snapshots[agentId],
+        }
+      : { available: false, sessionId: null, runtimeEpoch: null, snapshot: null };
+  const h = harness({
+    effects: true,
+    component: (name, props) => {
+      components.set(name, props);
+      if (name === "GoalExecutionControl") controls.set(props.goal.id, props);
+    },
+    query: (query) => {
+      queries.set(JSON.stringify(query.queryKey), query);
+      return {
+        isPending: false,
+        isError: false,
+        data:
+          query.queryKey[0] === "harness-list" && query.queryKey[2] === "owner-a"
+            ? inventory
+            : undefined,
+        refetch: () => query.queryFn(),
+      };
+    },
+    rpc: async (method, input) => {
+      if (method === "workflows_status") return result(input.agentId);
+      if (method === "workflows_control") {
+        calls.push(input);
+        return { snapshot: snapshots[input.agentId], openedWorkspaceId: null };
+      }
+      throw Error(method);
+    },
+  });
+  let Screen, Sidebar;
+  const stop = h.contributeHostGoals(
+    {
+      paseo: {
+        agents: {
+          list: async () => ({
+            subscription: {
+              subscribe: (observer) => {
+                observers.push(observer);
+                return () => {};
+              },
+            },
+          }),
+        },
+      },
+      addScreen: (item) => {
+        Screen = item.Component;
+        return () => {};
+      },
+      addSidebarHeaderItem: (item) => {
+        Sidebar = item.Component;
+        return () => {};
+      },
+      addCommandCenterItem: () => () => {},
+    },
+    () => null,
+  );
+  try {
+    const props = {
+      host: { id: "host-aggregate", label: "Private host" },
+      params: { workspaceId: "ignored-work-selection" },
+      layout: { compact: false, platform: "web" },
+      theme: { colors },
+    };
+    h.drawComponent(Screen, props);
+    await tick();
+    observers[0].snapshot({
+      entries: [
+        { agent: { id: "owner-a", provider: "pi", workspaceId: "workspace-a", title: "Owner A" } },
+        { agent: { id: "owner-b", provider: "pi", workspaceId: "workspace-b", title: "Owner B" } },
+        {
+          agent: {
+            id: "owner-failed",
+            provider: "pi",
+            workspaceId: "workspace-failed",
+            title: "Failed owner",
+          },
+        },
+      ],
+    });
+    await tick();
+    h.drawComponent(Screen, props);
+    await Promise.all(
+      [...queries.values()]
+        .filter((query) => query.queryKey[0] === "pi-workflows")
+        .map((query) => query.queryFn()),
+    );
+    let nodes = h.drawComponent(Screen, props);
+    const byId = (id) => nodes.find((node) => node.props.testID === id);
+    assert.ok(byId("goal-card-host-goal-a"));
+    assert.ok(byId("goal-card-host-goal-b"));
+    assert.ok(byId("goal-owner-failed-owner-failed"));
+    assert.equal(
+      components.get("GoalsOverview").workerCounts[a.id],
+      2,
+      "unrelated owner-wide gaps cannot suppress this coordinator",
+    );
+    coordinator.subtreePartial = true;
+    nodes = h.drawComponent(Screen, props);
+    assert.equal(
+      components.get("GoalsOverview").workerCounts[a.id],
+      undefined,
+      "its own partial subtree remains unknown",
+    );
+    coordinator.subtreePartial = false;
+    byId("goal-filter-owner-owner-b").props.onPress();
+    nodes = h.drawComponent(Screen, props);
+    assert.equal(byId("goal-card-host-goal-a"), undefined);
+    assert.ok(byId("goal-card-host-goal-b"));
+    byId("goal-view-graph").props.onPress();
+    nodes = h.drawComponent(Screen, props);
+    assert.ok(byId("goal-edge-host-goal-a-host-goal-b"));
+    byId("goal-select-host-goal-b").props.onPress();
+    nodes = h.drawComponent(Screen, props);
+    const details = components.get("GoalDetailsBody");
+    assert.equal(details.agentId, "owner-b");
+    assert.equal(details.workspaceId, "workspace-b");
+    assert.equal(details.selectedGoalId, b.id);
+    assert.deepEqual(
+      components.get("DelegatedGoals").registry.entries.map((entry) => entry.id),
+      [b.id],
+    );
+    assert.equal(calls.length, 0);
+    details.onSelectGoal(null);
+    nodes = h.drawComponent(Screen, props);
+    byId("goal-view-board").props.onPress();
+    nodes = h.drawComponent(Screen, props);
+    controls.get(b.id).onAction("start");
+    await tick();
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].agentId, "owner-b");
+    assert.equal(calls[0].workspaceId, "workspace-b");
+    assert.equal(calls[0].request.expectedGoalId, b.id);
+    assert.equal(calls[0].request.expectedEntryRevision, b.revision);
+    assert.equal(calls[0].request.sessionId, "session-b");
+    assert.equal(calls[0].expectedRuntimeEpoch, "runtime-owner-b");
+    const sideProps = {
+      host: props.host,
+      layout: props.layout,
+      theme: props.theme,
+      currentScreen: { screenId: "goals", params: {} },
+      openScreen() {},
+    };
+    h.drawComponent(Sidebar, sideProps);
+    nodes = h.drawComponent(Sidebar, sideProps);
+    const trailing = nodes.find((node) => node.type === "SidebarRow").props.trailing;
+    assert.equal(
+      Number.parseInt(trailing.props.children),
+      2,
+      "badge counts both owners, not the selected owner filter",
+    );
+  } finally {
+    h.dispose();
+    stop();
+  }
+});
+
+test("native per-host installation remount re-queries, resets UI, preserves params and rejects the departed host's callbacks", async () => {
+  const params = Object.freeze({ hostId: "opaque-not-a-transport", review: "keep / ? & =" });
+  async function mount(host, extra) {
+    const queries = new Map(),
+      components = new Map(),
+      controls = new Map(),
+      calls = [];
+    const records = [
+      { ...entry("reused-goal-id"), text: `${host} goal` },
+      ...(extra ? [entry("only-on-second-host")] : []),
+    ];
+    const snapshot = {
+      protocol: 1,
+      sessionId: `session-${host}`,
+      serviceEpoch: `service-${host}`,
+      cwd: "/fixture",
+      model: null,
+      busy: false,
+      idle: true,
+      notice: null,
+      operationId: null,
+      operationAction: null,
+      protectedPaths: [],
+      dialog: null,
+      worktrees: [],
+      worktreeError: null,
+      worktreeLoading: false,
+      goal: null,
+      lastCompletion: null,
+      limits: { automaticTurns: null, noProgressTurns: null },
+      capabilities: { delegatedGoals: true, delegatedGoalExecution: true },
+      delegatedGoals: { version: 1, revision: 1, entries: records },
+    };
+    const agents = [
+      {
+        agent: {
+          id: "shared-owner-id",
+          provider: "pi",
+          workspaceId: "shared-workspace-id",
+          title: `${host} owner`,
+        },
+      },
+      ...(extra
+        ? [
+            {
+              agent: {
+                id: "second-owner",
+                provider: "pi",
+                workspaceId: "second-workspace",
+                title: "Second owner",
+              },
+            },
+          ]
+        : []),
+    ];
+    const h = harness({
+      effects: true,
+      component: (name, props) => {
+        components.set(name, props);
+        if (name === "GoalExecutionControl") controls.set(props.goal.id, props);
+      },
+      query: (query) => {
+        queries.set(JSON.stringify(query.queryKey), query);
+        return {
+          isPending: false,
+          isError: false,
+          data: undefined,
+          refetch: () => query.queryFn(),
+        };
+      },
+      rpc: async (method, input) => {
+        calls.push({ method, input });
+        if (method === "workflows_status") {
+          const owned =
+            input.agentId === "second-owner"
+              ? {
+                  ...snapshot,
+                  sessionId: `second-session-${host}`,
+                  serviceEpoch: `second-service-${host}`,
+                  delegatedGoals: { ...snapshot.delegatedGoals, entries: [records[1]] },
+                }
+              : {
+                  ...snapshot,
+                  delegatedGoals: { ...snapshot.delegatedGoals, entries: [records[0]] },
+                };
+          return {
+            available: true,
+            sessionId: owned.sessionId,
+            runtimeEpoch: `runtime-${host}-${input.agentId}`,
+            snapshot: owned,
+          };
+        }
+        throw Error("No departed-host action may dispatch");
+      },
+    });
+    let Screen;
+    const stop = h.contributeHostGoals(
+      {
+        paseo: {
+          agents: {
+            list: async () => ({
+              subscription: {
+                subscribe: (observer) => {
+                  queueMicrotask(() => observer.snapshot({ entries: agents }));
+                  return () => {};
+                },
+              },
+            }),
+          },
+        },
+        addScreen: (item) => {
+          Screen = item.Component;
+          return () => {};
+        },
+        addSidebarHeaderItem: () => () => {},
+        addCommandCenterItem: () => () => {},
+      },
+      () => null,
+    );
+    const props = {
+      host: { id: host, label: host },
+      params,
+      layout: { compact: false, platform: "web" },
+      theme: { colors },
+    };
+    h.drawComponent(Screen, props);
+    await tick();
+    h.drawComponent(Screen, props);
+    await Promise.all(
+      [...queries.values()]
+        .filter((query) => query.queryKey[0] === "pi-workflows")
+        .map((query) => query.queryFn()),
+    );
+    const draw = () => h.drawComponent(Screen, props);
+    return { h, stop, queries, components, controls, calls, draw };
+  }
+  const first = await mount("host-a", false);
+  let second;
+  try {
+    let nodes = first.draw();
+    const stale = first.controls.get("reused-goal-id").onAction;
+    nodes.find((node) => node.props.testID === "goal-filter-owner-shared-owner-id").props.onPress();
+    nodes = first.draw();
+    nodes.find((node) => node.props.testID === "goal-view-graph").props.onPress();
+    first.draw();
+    first.h.dispose();
+    first.stop();
+    second = await mount("host-b", true);
+    nodes = second.draw();
+    assert.ok(nodes.some((node) => node.props.testID === "goal-card-reused-goal-id"));
+    assert.ok(
+      nodes.some((node) => node.props.testID === "goal-card-only-on-second-host"),
+      "owner filter from A must not hide B's other owner",
+    );
+    assert.equal(
+      nodes.find((node) => node.props.testID === "goal-view-board").props.accessibilityState
+        .selected,
+      true,
+    );
+    assert.equal(second.components.get("GoalDetailsBody"), undefined);
+    assert.deepEqual(second.components.get("HostGoalsContent").params, params);
+    assert.equal(second.components.get("HostGoalsContent").host.id, "host-b");
+    assert.ok(
+      [...second.queries.values()]
+        .filter((query) => query.queryKey[0] === "pi-workflows")
+        .every((query) => query.queryKey[1] === "host-b"),
+    );
+    assert.deepEqual(
+      second.components.get("GoalsOverview").entries.map((goal) => goal.text),
+      ["host-b goal", "Goal only-on-second-host"],
+    );
+    const before = first.calls.length;
+    stale("start");
+    await tick();
+    assert.equal(first.calls.length, before);
+  } finally {
+    first.h.dispose();
+    second?.h.dispose();
+    second?.stop();
+  }
+});
+
+test("cleared cards retain completed task evidence without implying success or live execution", () => {
+  const h = harness();
+  const cleared = {
+    ...entry("cleared", "cleared"),
+    tasks: [
+      { id: "done", text: "Finished work", status: "completed" },
+      { id: "was-running", text: "Stopped work", status: "in_progress" },
+      { id: "was-blocked", text: "Unfinished work", status: "blocked" },
+    ],
+  };
+  const props = {
+    overview: { compact: true },
+    registry: { version: 1, revision: 1, entries: [cleared] },
+    colors,
+    identity: "cleared-overview",
+    locked: true,
+    busy: false,
+    executionAvailable: true,
+    model: null,
+    limits: { automaticTurns: null, noProgressTurns: null },
+    post: async () => {
+      throw new Error("terminal cards must not execute");
+    },
+  };
+  let nodes = h.draw(props);
+  nodes.find((node) => node.props.testID === "goal-lane-done").props.onPress();
+  nodes = h.draw(props);
+  assert.ok(nodes.some((node) => node.type === "Icon" && node.props.name === "X"));
+  assert.equal(
+    nodes.some((node) => node.type === "Icon" && node.props.name === "Check"),
+    false,
+  );
+  const strip = nodes.find((node) => node.props.testID === "goal-task-strip-cleared");
+  assert.deepEqual(
+    strip.props.children.map((dot) => dot.props.style.backgroundColor),
+    [colors.statusSuccess, colors.border, colors.border],
+  );
+  assert.equal(
+    cleared.tasks[1].status,
+    "in_progress",
+    "presentation must not rewrite producer records",
+  );
 });

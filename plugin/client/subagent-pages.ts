@@ -12,7 +12,7 @@ class InventoryDeadline extends Error {}
 export async function readSubagents<T extends Page>(
   load: (cursor?: string) => Promise<T>,
   timeoutMs = 3500,
-): Promise<T> {
+): Promise<T & { rootPartial: boolean }> {
   const deadline = performance.now() + timeoutMs;
   async function boundedLoad(cursor?: string): Promise<T> {
     const remaining = deadline - performance.now();
@@ -35,7 +35,9 @@ export async function readSubagents<T extends Page>(
     hierarchyPartial = first.hierarchyPartial,
     hierarchyMessage = first.hierarchyMessage;
   const seen = new Set<string>();
+  let rootPartial = false;
   const incomplete = () => {
+    rootPartial = true;
     hierarchyPartial = true;
     hierarchyMessage =
       "Additional agent pages are unavailable within the inventory read budget. This tree is partial. Descendants of exited or unverifiable agents are unavailable. Historical ancestry is not inferred.";
@@ -74,5 +76,6 @@ export async function readSubagents<T extends Page>(
     nextCursor: undefined,
     hierarchyPartial,
     hierarchyMessage,
+    rootPartial,
   };
 }

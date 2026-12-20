@@ -51,6 +51,49 @@ PASEO_PLUGIN_COMPILER=/path/to/paseo/lib/paseo/packages/server/dist/server/serve
 
 This compiles the production plugin with the host compiler and exercises native panel registration, source changes, view-state restoration, delayed scroll hydration, stale navigation and UI-only unmounts. Missing compiler dependencies fail rather than silently skip. The test does not replace a visual client review.
 
+## Goals overview screen
+
+**Goals** in the sidebar (badged with the number of Needs-you items), **Open Goals** in
+Command Center, and **Work → Goals → Open Goals screen** open the same full-width screen.
+It merges saved Goals from all registered Pi conversations on the current host, independently
+of Work's selected conversation. Saved registries remain per-owner-session: discovery uses
+the background-inclusive Pi catalogue, then each owner's existing workflow query. Cards and
+details show conversation-title owner chips; owner and repo filters only change presentation.
+Questions, Start/Pause, coordinator links and detail sections use that owner's guarded
+agent/workspace/session/runtime/service and entry revisions. Work itself stays owner-scoped.
+
+Unavailable, archived or failed owners are named rather than silently treated as empty.
+Last-good Goals remain visible read-only; partial sidebar totals have a `+` (or `?` when no
+count is known). No conversation is automatically resumed to discover its Goals. The view
+never combines hosts. When two or more hosts have the contribution, Paseo's own header
+host picker switches between each host's installed Goals screen. Queries/catalogues use
+that installation and `props.host`; changing hosts resets owner/filter/detail state while
+Paseo preserves the screen params. An in-screen host switcher is out of scope. No Paseo
+plugin API change is needed.
+
+Needs you separates recorded Goal questions, open green-CI PRs awaiting merge, and
+blocked/limit-reached decisions. Board groups Running, explicitly authorized Queued,
+Paused and bounded recent Done Goals. Repo chips and search filter loaded titles only.
+On phones, Needs you comes first; tapping a lane focuses its cards, with a way back to
+the inbox and filters. Details reuse the existing Goal document, questions, guarded
+Start/Pause/Resume controls, review sections and verified coordinator/worker tree.
+Available stamp/cache observations show the last completed coordinator turn and last
+prompt token count, bound to that coordinator's own session/runtime. Missing metrics
+and worker counts stay unknown; no context percentage is invented, and Goal token
+totals are labeled separately.
+
+Graph shows **only inter-Goal `management.depends`**: A → B means A must finish before B
+can run. It retains done prerequisites, draws individual cubic SVG edges with separate
+ports (including direct layer-skipping curves, detouring only around cards), centres
+measured-height layers in parent-barycentre order, highlights the selected path and
+explicitly shows unknown dependency IDs. IDs resolve across loaded owners on this host,
+not across hosts; editing still uses the owning conversation's existing guarded form.
+On narrow screens the graph is a topological
+list with tappable After/Blocks links that focus and scroll to the related Goal, not a
+horizontal canvas. Wait dates use a short locale date, with time only today/tomorrow.
+It does not turn workers or checklist dependencies into Goals. There is no drag-to-start,
+auto-start, permission approval, new execution authority or new Goal store.
+
 ## Worktree and Goal
 
 **Work → Goals** manages independent goals in a responsive list/detail workspace. **Create** saves paused metadata, even while the parent chat is running; it does not launch a child, send a prompt, or interrupt the parent. **Start** (or **Resume**) requires explicit confirmation and delegates execution to a dedicated child. Each entry has its own objective, checklist, status, limits and child linkage. The parent does not run these goals through its own automatic-continuation engine. Paused entries can be edited or given explicit tasks; changing an objective or clearing an active child still requires pausing. **Edit limits** changes token and response limits for running or paused goals without resetting counters, enforcing exceeded limits at the next safe boundary. Clear retains history and is not successful completion. Completed and cleared goals remain distinct in **History**. The existing per-child Goal engine and `update_progress` remain the execution sources of truth. Dedicated children can inspect `goal_manage` status, but contract-management mutations belong to authenticated parent controls; normal/root Goal tooling is unchanged. Task descriptions must be distinct after trimming, and an exhausted explicit token budget must be raised or removed before Resume. Unassigned goals appear under **Unassigned**; child-linked goals appear under **Delegated**, independently of execution status. An existing singular parent goal is shown separately as **Assigned** and is never migrated, overwritten or copied into a child automatically. All three groups use the same redesigned ticket view. Older runtimes cannot use unsupported mutation controls; existing Pi sessions need reload after a coordinated upgrade.

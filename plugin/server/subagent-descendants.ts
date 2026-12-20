@@ -57,9 +57,12 @@ export async function readDescendants(
   },
   budget = new ReadBudget(),
 ) {
+  // Completeness is bridge evidence, never a producer-supplied claim. Every
+  // attempt starts unknown until its own descendants and final ownership verify.
   const direct = page.items.map(({ source: _source, parentKey: _parent, ...row }: any) => ({
     ...row,
     source,
+    subtreePartial: true,
   }));
   const items = [...direct],
     visited = new Set([source.agentId]);
@@ -134,10 +137,12 @@ export async function readDescendants(
           paseoWorkspaceId: undefined,
           source: child,
           parentKey: treeAttemptKey(row),
+          subtreePartial: true,
         }));
         edges.push({ row, owner, child });
         items.push(...projected);
         await visit(projected, child, depth + 1);
+        row.subtreePartial = projected.some((childRow) => childRow.subtreePartial);
       } catch {
         unavailable();
         if (!budget.remaining()) {
@@ -171,6 +176,7 @@ export async function readDescendants(
         await validation.run(() => dependencies.verify(edge.child, validation));
       } catch {
         invalidSources.add(edge.child.agentId);
+        edge.row.subtreePartial = true;
         unavailable();
       }
     }
@@ -179,6 +185,14 @@ export async function readDescendants(
       const keys = new Set(retained.map(treeAttemptKey));
       retained = retained.filter((item) => !item.parentKey || keys.has(item.parentKey));
     }
+    // A failed after-read check invalidates that edge and its ancestors, not
+    // unrelated sibling coordinators. Preorder storage permits bottom-up flow.
+    const byKey = new Map(retained.map((row) => [treeAttemptKey(row), row]));
+    for (const row of [...retained].reverse())
+      if (row.subtreePartial && row.parentKey) {
+        const parent = byKey.get(row.parentKey);
+        if (parent) parent.subtreePartial = true;
+      }
     // Public route hints also come from the final trusted snapshot.
     const result: any[] = [];
     for (let i = 0; i < retained.length; i += 50)
@@ -204,9 +218,10 @@ export async function readDescendants(
   } catch {
     return {
       ...page,
-      items: direct.map(
-        ({ paseoAgentId: _agent, paseoWorkspaceId: _workspace, ...row }: any) => row,
-      ),
+      items: direct.map(({ paseoAgentId: _agent, paseoWorkspaceId: _workspace, ...row }: any) => ({
+        ...row,
+        subtreePartial: true,
+      })),
       hierarchyPartial: true,
       hierarchyMessage:
         "Descendant verification exceeded its read budget. Showing direct agents only. " +

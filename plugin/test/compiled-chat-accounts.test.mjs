@@ -352,6 +352,7 @@ test("Work and BTW register current and newly observed background Pi children wi
       },
     },
     rpc: async () => ({}),
+    addSidebarHeaderItem: () => () => {},
     addScreen: () => () => {},
     addCommandCenterItem: () => () => {},
     addWorkspacePanel: () => () => {},
@@ -447,6 +448,7 @@ test("shared controls keep exactly one registration through overlapping contribu
         },
       },
       rpc: async () => ({}),
+      addSidebarHeaderItem: () => () => {},
       addScreen: () => () => {},
       addCommandCenterItem: () => () => {},
       addWorkspacePanel: (input) => {
@@ -697,6 +699,7 @@ test("full plugin contribution leaves the account pill to paseo-accounts and lea
       },
     },
     rpc: async () => ({}),
+    addSidebarHeaderItem: () => () => {},
     addScreen: () => () => {},
     addWorkspacePanel: (input) => {
       const panel = { ...input, removed: false };

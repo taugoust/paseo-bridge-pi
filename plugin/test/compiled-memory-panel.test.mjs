@@ -282,6 +282,7 @@ function fixture(clientBundle) {
       config: { get: async () => ({ config: { plugins: {} } }) },
       agents: { list: async () => ({ subscription: { subscribe() {} } }) },
     },
+    addSidebarHeaderItem: () => () => {},
     addScreen: () => () => {},
     openScreen() {},
     addWorkspacePanel: (panel) => {

@@ -98,6 +98,7 @@ test(
       rpc: async () => ({ available: false, enabled: null }),
       addWorkspacePanel: () => () => {},
       addCommandCenterItem: () => () => {},
+      addSidebarHeaderItem: () => () => {},
       addScreen: () => () => {},
       addComposerPill: (value) => {
         contribution = value;

@@ -1,6 +1,6 @@
 // AgentRow layout adapted from Progress client/ticket-dialog.tsx (MIT).
 // Copyright (c) 2026 Steve Castaneda. See ../licenses/progress-MIT.txt.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Text, View } from "react-native";
 import { useAgent, useRpc, type PluginAgentPanelProps } from "@getpaseo/plugin/client";
@@ -15,15 +15,26 @@ import { PressableRow, goalWorkingColor } from "./goal-ticket-ui";
 import { Icon } from "@getpaseo/plugin/client/react-native";
 import type { DelegatedGoal } from "./delegated-goals";
 import { useGoalText } from "./goal-language";
+import { GoalCoordinatorStats, GoalStats } from "./goal-coordinator-stats";
 
 type Props = Pick<PluginAgentPanelProps, "host" | "agentId" | "workspaceId" | "theme"> & {
   child: NonNullable<DelegatedGoal["child"]>;
   sessionId: string;
   runtimeEpoch: string;
   onOpenAgent?: (id: string) => void;
+  renderWorkers?: (target: { agentId: string; workspaceId: string }) => ReactNode;
+  goalTokens?: number;
 };
 const names = new Map<string, string>();
-export function GoalAgent({ child, sessionId, runtimeEpoch, onOpenAgent, ...props }: Props) {
+export function GoalAgent({
+  child,
+  sessionId,
+  runtimeEpoch,
+  onOpenAgent,
+  renderWorkers,
+  goalTokens,
+  ...props
+}: Props) {
   const { t } = useGoalText();
   const status = useRpc(harnessStatusRpc),
     list = useRpc(harnessSubagentsListRpc),
@@ -148,38 +159,58 @@ export function GoalAgent({ child, sessionId, runtimeEpoch, onOpenAgent, ...prop
       : "Status unknown",
   );
   if (!request || !onOpenAgent)
-    return error ? (
+    return renderWorkers ? (
+      <View style={{ gap: 12 }}>
+        <GoalStats colors={colors} tokens={goalTokens} />
+        <Text style={{ color: colors.foregroundMuted, fontSize: 12 }}>
+          Coordinator and workers unavailable
+        </Text>
+      </View>
+    ) : error ? (
       <Text accessibilityRole="alert" style={{ color: colors.statusDanger, fontSize: 12 }}>
         {t(error)}
       </Text>
     ) : null;
   return (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-      <PressableRow
-        colors={colors}
-        disabled={pending}
-        accessibilityRole="button"
-        accessibilityLabel={t("Open coordinator chat")}
-        onPress={() => void open()}
-        style={{
-          flexDirection: "row",
-          alignItems: "center",
-          gap: 4,
-          paddingVertical: 2,
-          paddingHorizontal: 6,
-          borderRadius: 4,
-        }}
-      >
-        <Text style={{ color: goalWorkingColor, fontSize: 12, lineHeight: 18 }}>
-          {t(pending ? "Opening…" : "Open chat")}
-        </Text>
-        <Icon name="ArrowUpRight" size={12} color={goalWorkingColor} />
-      </PressableRow>
-      {error ? (
-        <Text accessibilityRole="alert" style={{ color: colors.statusDanger, fontSize: 12 }}>
-          {t(error)}
-        </Text>
+    <View style={{ gap: 12 }}>
+      {renderWorkers && observed?.paseoAgentId && observed.paseoWorkspaceId ? (
+        <GoalCoordinatorStats
+          colors={colors}
+          tokens={goalTokens}
+          hostId={props.host.id}
+          target={{ agentId: observed.paseoAgentId, workspaceId: observed.paseoWorkspaceId }}
+        />
       ) : null}
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+        <PressableRow
+          colors={colors}
+          disabled={pending}
+          accessibilityRole="button"
+          accessibilityLabel={t("Open coordinator chat")}
+          onPress={() => void open()}
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 4,
+            paddingVertical: 2,
+            paddingHorizontal: 6,
+            borderRadius: 4,
+          }}
+        >
+          <Text style={{ color: goalWorkingColor, fontSize: 12, lineHeight: 18 }}>
+            {t(pending ? "Opening…" : "Open chat")}
+          </Text>
+          <Icon name="ArrowUpRight" size={12} color={goalWorkingColor} />
+        </PressableRow>
+        {error ? (
+          <Text accessibilityRole="alert" style={{ color: colors.statusDanger, fontSize: 12 }}>
+            {t(error)}
+          </Text>
+        ) : null}
+      </View>
+      {renderWorkers && observed?.paseoAgentId && observed.paseoWorkspaceId
+        ? renderWorkers({ agentId: observed.paseoAgentId, workspaceId: observed.paseoWorkspaceId })
+        : null}
     </View>
   );
 }
