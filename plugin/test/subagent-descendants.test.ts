@@ -158,6 +158,29 @@ test("only a coordinator's own failed subtree makes its count unknown", async ()
   });
   assert.equal(goalWorkerCount({ ...parent, jobId: parent.groupId }, source, zero), 0);
 });
+test("slow valid edge verification across many coordinators keeps the nested tree", async () => {
+  const { deps } = setup();
+  const rows = Array.from({ length: 5 }, (_, i) => task(`coordinator-${i}`));
+  const records = [
+    initial[0],
+    ...rows.map((row, i) => record(row, "a-session", `coordinator-${i}`)),
+  ];
+  deps.read = async (owner) => ({
+    state: "available",
+    sessionId: owner.sessionId,
+    stale: false,
+    items: owner.agentId === "a" ? rows : [],
+  });
+  deps.records = async () => records;
+  deps.verify = async () => new Promise((resolve) => setTimeout(resolve, 100));
+  const result = await readDescendants(page, source, records, deps);
+  assert.deepEqual(
+    result.items.map((row: any) => row.taskId),
+    [parent.taskId, ...rows.map((row) => row.taskId)],
+  );
+  assert.ok(result.items.slice(1).every((row: any) => row.parentKey));
+  assert.equal(result.hierarchyPartial, false);
+});
 test("after-read ownership failure marks ancestors but not a verified sibling coordinator partial", async () => {
   const { deps } = setup();
   const sibling = task("sibling"),
@@ -186,6 +209,19 @@ test("slow endpoint deadline returns bounded direct inventory and honest partial
   assert.equal(result.hierarchyPartial, true);
   assert.match(result.hierarchyMessage, /unavailable|budget/);
 });
+test("a failed final records read reports partial and returns only direct rows", async () => {
+  const { deps } = setup();
+  deps.records = async () => {
+    throw new Error("registry unavailable");
+  };
+  const result = await readDescendants(page, source, initial, deps);
+  assert.deepEqual(
+    result.items.map((row: any) => row.taskId),
+    [parent.taskId],
+  );
+  assert.equal(result.hierarchyPartial, true);
+  assert.equal(result.items[0].subtreePartial, true);
+});
 test("slow after-read verification is bounded and strips unchecked route hints", async () => {
   const { deps } = setup();
   deps.records = async () => new Promise(() => {});
@@ -196,7 +232,7 @@ test("slow after-read verification is bounded and strips unchecked route hints",
     initial,
     deps,
   );
-  assert.ok(performance.now() - started < 700);
+  assert.ok(performance.now() - started < 1500);
   assert.equal(result.items.length, 1);
   assert.equal(result.items[0].paseoAgentId, undefined);
   assert.equal(result.items[0].subtreePartial, true);

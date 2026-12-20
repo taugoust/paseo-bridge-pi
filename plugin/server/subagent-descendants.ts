@@ -6,6 +6,12 @@ import {
 import { taskGroupKey, treeAttemptKey, type TaskSource } from "../shared/subagent-tree.ts";
 import { validateHarnessReadOnlyDescriptor } from "./harness-readonly-transport.ts";
 
+export class ReadBudgetExceededError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ReadBudgetExceededError";
+  }
+}
 export class ReadBudget {
   private readonly deadline: number;
   private requests = 0;
@@ -20,19 +26,19 @@ export class ReadBudget {
       : Math.max(0, Math.floor(this.deadline - performance.now()));
   }
   check() {
-    if (!this.remaining()) throw new Error("Hierarchy read budget exhausted");
+    if (!this.remaining()) throw new ReadBudgetExceededError("Hierarchy read budget exhausted");
   }
   async run<T>(operation: () => Promise<T>, request = false): Promise<T> {
     const remaining = this.remaining();
     if (!remaining || (request && ++this.requests > this.maxRequests))
-      throw new Error("Hierarchy read budget exhausted");
+      throw new ReadBudgetExceededError("Hierarchy read budget exhausted");
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       return await Promise.race([
         operation(),
         new Promise<never>((_, reject) => {
           timer = setTimeout(
-            () => reject(new Error("Hierarchy read deadline exceeded")),
+            () => reject(new ReadBudgetExceededError("Hierarchy read deadline exceeded")),
             remaining,
           );
         }),
@@ -153,9 +159,11 @@ export async function readDescendants(
     }
   }
   if (!partial) await visit(direct, source, 0);
-  // A separate, bounded after-read snapshot revalidates every exposed edge. If
-  // validation cannot finish, keep only direct rows, never unchecked descendants.
-  const validation = new ReadBudget(300, 0);
+  // A separate after-read snapshot revalidates every exposed edge. Scale its
+  // budget to the number of edges, with a cap; a timeout is uncertainty, not
+  // evidence that ownership changed, so preserve the already-built subtree as
+  // partial. Actual route/epoch mismatches still invalidate the affected edge.
+  const validation = new ReadBudget(Math.min(5000, 300 * (edges.length + 1)), 0);
   try {
     const records = await validation.run(() => dependencies.records(validation));
     const invalidSources = new Set<string>();
@@ -174,10 +182,10 @@ export async function readDescendants(
         )
           throw new Error("Stale ownership");
         await validation.run(() => dependencies.verify(edge.child, validation));
-      } catch {
-        invalidSources.add(edge.child.agentId);
+      } catch (error) {
         edge.row.subtreePartial = true;
         unavailable();
+        if (!(error instanceof ReadBudgetExceededError)) invalidSources.add(edge.child.agentId);
       }
     }
     let retained = items.filter((item) => !invalidSources.has(item.source.agentId));
