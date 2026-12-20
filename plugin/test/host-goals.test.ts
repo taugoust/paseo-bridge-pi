@@ -5,6 +5,8 @@ import {
   mergeHostGoals,
   routeHostGoal,
   limitOwnerReads,
+  hostGoalRefetchInterval,
+  hostGoalOwnerFailure,
   type GoalOwner,
 } from "../client/host-goals-model.ts";
 import { projectGoals, layoutGoalGraph } from "../client/goals-overview-model.ts";
@@ -59,7 +61,7 @@ const snapshot = (sessionId: string, entries: DelegatedGoal[]): WorkflowSnapshot
   delegatedGoals: { version: 1, revision: 1, entries },
 });
 
-test("host discovery includes Pi owners across workspaces, background/dormant/archived states and missing workspace metadata", () => {
+test("host discovery includes eligible Pi owners but never archived or workspace-less conversations", () => {
   const agents = [
     { id: "a", provider: "pi", workspaceId: "one", title: "A" },
     {
@@ -77,9 +79,25 @@ test("host discovery includes Pi owners across workspaces, background/dormant/ar
   const owners = goalOwnerCandidates(agents);
   assert.deepEqual(
     owners.map((owner) => owner.id),
-    ["a", "b", "c", "missing"],
+    ["a", "b"],
   );
-  assert.equal(owners.at(-1)?.workspaceId, null);
+  assert.ok(owners.every((owner) => owner.workspaceId && !owner.archivedAt));
+});
+test("host owners without Goals stay quiet, known owners report failures, and polling scales by snapshot", () => {
+  assert.equal(hostGoalOwnerFailure(false, true), undefined);
+  assert.equal(
+    hostGoalOwnerFailure(true, true),
+    "Owner unavailable; any retained Goals are read-only.",
+  );
+  assert.equal(hostGoalOwnerFailure(true, false), undefined);
+  const noGoals = snapshot("no-goals", []);
+  const withGoals = snapshot("with-goals", [goal("poll-goal")]);
+  assert.equal(hostGoalRefetchInterval({ snapshot: noGoals }, true), 60_000);
+  assert.equal(hostGoalRefetchInterval({ snapshot: noGoals }, true, true), 5_000);
+  assert.equal(hostGoalRefetchInterval({ snapshot: withGoals }, true), 5_000);
+  const active = snapshot("active", [goal("active-goal", { status: "active" })]);
+  assert.equal(hostGoalRefetchInterval({ snapshot: active }, true), 1_000);
+  assert.equal(hostGoalRefetchInterval({ snapshot: active }, false), 5_000);
 });
 test("multi-owner projection merges saved Goals, filters owners and resolves cross-owner dependency IDs", () => {
   const a = owner("a"),
@@ -242,6 +260,7 @@ test("owner refresh failure, removal and binding replacement invalidate already-
     },
   );
   await query.options.queryFn();
+  assert.equal(workflowOwnerView(query, { isError: false }).knownGoals, true);
   const post = workflowOwnerPost(query, workflowOwnerView(query, { isError: false }), {
     isCurrent: () => current,
     redraw() {},

@@ -17,6 +17,8 @@ import {
   mergeHostGoals,
   routeHostGoal,
   limitOwnerReads,
+  hostGoalRefetchInterval,
+  hostGoalOwnerFailure,
 } from "./host-goals-model";
 import { GoalsOverview } from "./goals-overview";
 import { GoalDetailsBody } from "./workflows";
@@ -34,6 +36,7 @@ function useHostGoalOwners(
   client: PluginClientContext,
   hostId: string,
   openWorkspace?: (id: string) => void,
+  visible = true,
 ) {
   const [catalogue, setCatalogue] = useState<{
     agents: DirectoryAgent[];
@@ -91,7 +94,13 @@ function useHostGoalOwners(
     ),
   );
   const queries = useQueries({
-    queries: controllers.map((owner) => ({ ...owner.options, retry: false })),
+    queries: controllers.map((owner) => ({
+      ...owner.options,
+      retry: false,
+      refetchInterval: (query: {
+        state: { data?: { snapshot?: import("../shared/workflows").WorkflowSnapshot | null } };
+      }) => hostGoalRefetchInterval(query.state.data, visible, owner.saved.hasSavedGoals === true),
+    })),
   });
   const views = controllers.map((owner, i) => {
     const view = workflowOwnerView(owner, queries[i]);
@@ -119,19 +128,10 @@ function useHostGoalOwners(
   const rows = owners.map((owner, i) => {
     const view = views[i],
       query = queries[i];
-    const error = owner.archivedAt
-      ? "Archived conversation; saved Goals unavailable."
-      : !owner.workspaceId
-        ? "Conversation has no workspace; saved Goals unavailable."
-        : query.isError
-          ? "Workflow query failed; any retained Goals are read-only."
-          : controllers[i].saved.refreshUnavailable
-            ? "Owner unavailable; any retained Goals are read-only."
-            : !query.isPending &&
-                (!view.snapshot?.delegatedGoals ||
-                  view.snapshot.capabilities?.delegatedGoals !== true)
-              ? "Saved Goals service unavailable for this conversation."
-              : undefined;
+    const error = hostGoalOwnerFailure(
+      view.knownGoals,
+      query.isError || controllers[i].saved.refreshUnavailable,
+    );
     return {
       owner,
       snapshot: view.snapshot,
@@ -159,6 +159,7 @@ export function contributeHostGoals(
       props.navigation?.openWorkspace
         ? (id) => props.navigation!.openWorkspace({ workspaceId: id, serverId: props.host.id })
         : undefined,
+      true,
     );
     const { merged } = state;
     const listAgents = useRpc(harnessSubagentsListRpc);
@@ -176,7 +177,9 @@ export function contributeHostGoals(
         enabled:
           !state.views[i].locked &&
           !!state.views[i].data &&
-          !!state.views[i].snapshot?.delegatedGoals?.entries.some((entry) => entry.child),
+          !!state.views[i].snapshot?.delegatedGoals?.entries.some(
+            (entry) => entry.status === "active" && entry.child,
+          ),
         queryFn: () =>
           readSubagents((cursor) =>
             listAgents({
@@ -252,10 +255,7 @@ export function contributeHostGoals(
             </View>
           ) : null}
           {state.catalogue.ready && !merged.loading.length && !merged.entries.length ? (
-            <Metadata colors={colors}>
-              No saved Goals available on this host. Conversations without the bridge/Goals service
-              are listed as unavailable.
-            </Metadata>
+            <Metadata colors={colors}>No saved Goals available on this host.</Metadata>
           ) : null}
         </View>
         <GoalsOverview
@@ -314,7 +314,7 @@ export function contributeHostGoals(
     return <HostGoalsSidebarContent key={props.host.id} {...props} />;
   }
   function HostGoalsSidebarContent(props: PluginSidebarItemProps) {
-    const state = useHostGoalOwners(client, props.host.id);
+    const state = useHostGoalOwners(client, props.host.id, undefined, false);
     const count = goalNeeds(state.merged.entries).length;
     const incomplete =
       !state.catalogue.ready ||

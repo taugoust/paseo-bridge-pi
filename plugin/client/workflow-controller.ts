@@ -19,6 +19,7 @@ type Memory = {
   latestStatus?: { sourceKey: string; result: WorkflowStatusResult };
   unavailable?: boolean;
   refreshUnavailable?: boolean;
+  hasSavedGoals?: boolean;
   answers: Record<string, string>;
   pending: boolean;
   error?: string;
@@ -73,6 +74,7 @@ export function workflowOwnerQuery(
             ]);
             if (memory.binding && memory.binding !== next) {
               if (JSON.parse(memory.binding)[0] !== result.sessionId) {
+                memory.hasSavedGoals = false;
                 memory.answers = {};
                 memory.worktreeView = "session";
               }
@@ -83,6 +85,7 @@ export function workflowOwnerQuery(
             }
             memory.binding ??= next;
             if (memory.binding === next) {
+              if (result.snapshot.delegatedGoals?.entries.length) memory.hasSavedGoals = true;
               memory.lastGood = {
                 sourceKey,
                 binding: next,
@@ -112,12 +115,6 @@ export function workflowOwnerQuery(
           throw error;
         }
       },
-      refetchInterval: (q: { state: { data?: WorkflowStatusResult } }) =>
-        q.state.data?.snapshot?.busy ||
-        q.state.data?.snapshot?.goal?.status === "active" ||
-        q.state.data?.snapshot?.delegatedGoals?.entries.some((entry) => entry.status === "active")
-          ? 1000
-          : 5000,
       refetchOnReconnect: true,
       staleTime: 0,
       notifyOnChangeProps: "all" as const,
@@ -158,6 +155,7 @@ export function workflowOwnerView(owner: WorkflowOwner, query: { isError: boolea
     snapshot,
     binding,
     latestStatus,
+    knownGoals: saved.hasSavedGoals === true,
     incomingBinding,
     current: !!binding && binding === saved.binding,
     locked: lastGoodData.locked || (saved.failedAt > 0 && saved.refreshed <= saved.failedAt),
