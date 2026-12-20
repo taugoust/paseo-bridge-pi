@@ -5,7 +5,7 @@ import { Icon, ScrollView, TextInput } from "@getpaseo/plugin/client/react-nativ
 import { SettingsSelect, Modal } from "@getpaseo/plugin/client/ui";
 import { useRpc, type PluginAgentPanelProps } from "@getpaseo/plugin/client";
 import { QuietWarning, WorkEmpty } from "./work-layout";
-import { worktreeWarningSummary } from "./worktree-warnings";
+import { worktreeWarningDetail, worktreeWarningSummary } from "./worktree-warnings";
 import { goalWorkingColor } from "./goal-ticket-ui";
 import { Metadata, NativeButton, NativeRow } from "./presentation";
 import { WorktreeOwner } from "./worktree-owner";
@@ -230,7 +230,7 @@ function WorkflowsView({
           <QuietWarning
             colors={colors}
             summary={worktreeWarningSummary(current.worktreeError)}
-            detail={current.worktreeError}
+            detail={worktreeWarningDetail(current.worktreeError)}
           />
         ) : null}
         {!current.worktreeLoading && !current.worktreeError && !count ? (

@@ -434,6 +434,11 @@ test("compiled unsupported Goals shows read-only legacy state and history with r
     "requested timeout copy is hidden",
   );
   assert.equal(
+    trees.some((n) => n.type === "Text" && n.props.children === "Show"),
+    false,
+    "a warning with nothing more to say has no Show toggle",
+  );
+  assert.equal(
     trees.some(
       (n) =>
         n.type === "Text" && /No .*worktrees|No Git repositories/.test(String(n.props.children)),
@@ -443,6 +448,10 @@ test("compiled unsupported Goals shows read-only legacy state and history with r
   );
   reply.snapshot.worktreeError = "Permission denied reading repository";
   trees = drawTrees();
+  assert.ok(
+    trees.some((n) => n.type === "Text" && n.props.children === "Show"),
+    "unknown warnings keep their details",
+  );
   assert.ok(
     trees.some(
       (n) => n.type === "Text" && n.props.children === "Some worktrees couldn't be listed.",
