@@ -263,6 +263,11 @@ test("compiled Worktrees: explicit scope, branch identity, independent path link
       nodes.some((n) => n.type === "Text" && textOf(n) === "3 worktrees"),
       "a quiet count leads the header",
     );
+    snapshot.worktreeError = "Still loading some worktrees. Showing what was found so far.";
+    nodes = await render();
+    assert.ok(nodes.some((n) => n.type === "Text" && textOf(n) === "At least 3 worktrees"));
+    snapshot.worktreeError = null;
+    nodes = await render();
     assert.deepEqual(
       headers(nodes),
       ["/second", "/repo"],

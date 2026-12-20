@@ -195,6 +195,10 @@ function WorkflowsView({
 
   function renderWorktrees(current: WorkflowSnapshot) {
     const count = visibleWorktrees.length;
+    const partial =
+      /^Still loading some worktrees|^Worktree (?:discovery|inventory) timed out/.test(
+        current.worktreeError ?? "",
+      );
     const noRepositories = current.worktreeContainer && !current.worktreeRepositoryCount;
     return (
       <View
@@ -206,7 +210,7 @@ function WorkflowsView({
             {current.worktreeLoading
               ? "Loading worktrees…"
               : count
-                ? `${count} ${count === 1 ? "worktree" : "worktrees"}`
+                ? `${partial ? "At least " : ""}${count} ${count === 1 ? "worktree" : "worktrees"}`
                 : ""}
           </Metadata>
           {!current.worktreeLoading ? (
