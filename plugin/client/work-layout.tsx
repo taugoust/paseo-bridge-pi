@@ -120,7 +120,7 @@ export function QuietWarning({
 }: {
   colors: PresentationColors;
   summary: string;
-  detail: string;
+  detail?: string;
 }) {
   const [open, setOpen] = useState(false);
   return (
@@ -130,17 +130,19 @@ export function QuietWarning({
         <Metadata colors={colors} style={{ flex: 1 }}>
           {summary}
         </Metadata>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityState={{ expanded: open }}
-          onPress={() => setOpen(!open)}
-        >
-          <Metadata colors={colors} style={{ color: colors.foreground }}>
-            {open ? "Hide" : "Show"}
-          </Metadata>
-        </Pressable>
+        {detail ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ expanded: open }}
+            onPress={() => setOpen(!open)}
+          >
+            <Metadata colors={colors} style={{ color: colors.foreground }}>
+              {open ? "Hide" : "Show"}
+            </Metadata>
+          </Pressable>
+        ) : null}
       </View>
-      {open ? (
+      {open && detail ? (
         <Metadata colors={colors} selectable style={{ paddingLeft: 22 }}>
           {detail}
         </Metadata>

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { worktreeWarningSummary } from "../client/worktree-warnings.ts";
+import { worktreeWarningDetail, worktreeWarningSummary } from "../client/worktree-warnings.ts";
 
 test("each worktree warning gets its own summary", () => {
   for (const timeout of [
@@ -29,5 +29,20 @@ test("each worktree warning gets its own summary", () => {
       "Showing the first 100 worktrees; open a repository directly to inspect more.\nSomething new",
     ),
     "Showing the first 100 worktrees. Some worktrees couldn't be listed.",
+  );
+});
+
+test("details only carry what the summary leaves out", () => {
+  assert.equal(
+    worktreeWarningDetail(
+      "Still loading some worktrees. Showing what was found so far. Open a repository directly for a narrower view.",
+    ),
+    "",
+  );
+  assert.equal(
+    worktreeWarningDetail(
+      "Still loading some worktrees. Showing what was found so far.\nCannot list worktrees for /a\nSomething new",
+    ),
+    "Cannot list worktrees for /a\nSomething new",
   );
 });

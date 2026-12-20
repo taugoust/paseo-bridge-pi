@@ -27,3 +27,16 @@ export function worktreeWarningSummary(error: string): string {
   }
   return found.join(" ") || "Some worktrees couldn't be listed.";
 }
+
+// Only lines the summary doesn't already say (paths, unknown warnings) are
+// worth a "Show" toggle. Empty means the summary is the whole story.
+const covered = summaries
+  .map(([pattern]) => pattern)
+  .filter((pattern) => !pattern.test("Cannot list worktrees for "));
+export function worktreeWarningDetail(error: string): string {
+  return error
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line && !covered.some((pattern) => pattern.test(line)))
+    .join("\n");
+}
