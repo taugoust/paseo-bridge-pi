@@ -12,7 +12,8 @@ class InventoryDeadline extends Error {}
 export async function readSubagents<T extends Page>(
   load: (cursor?: string) => Promise<T>,
   timeoutMs = 3500,
-): Promise<T & { rootPartial: boolean }> {
+  onProgress?: (page: T & { rootPartial: boolean; loadingMore: boolean }) => void,
+): Promise<T & { rootPartial: boolean; loadingMore: boolean }> {
   const deadline = performance.now() + timeoutMs;
   async function boundedLoad(cursor?: string): Promise<T> {
     const remaining = deadline - performance.now();
@@ -42,6 +43,16 @@ export async function readSubagents<T extends Page>(
     hierarchyMessage =
       "Additional agent pages are unavailable within the inventory read budget. This tree is partial. Descendants of exited or unverifiable agents are unavailable. Historical ancestry is not inferred.";
   };
+  const snapshot = (loadingMore: boolean) => ({
+    ...first,
+    items: [...new Map(items.map((item) => [treeAttemptKey(item), item])).values()],
+    nextCursor: undefined,
+    hierarchyPartial,
+    hierarchyMessage,
+    rootPartial: rootPartial || loadingMore,
+    loadingMore,
+  });
+  if (cursor && first.state === "available") onProgress?.(snapshot(true));
   while (cursor) {
     if (seen.has(cursor) || seen.size >= 10 || items.length >= 2000) {
       incomplete();
@@ -68,14 +79,7 @@ export async function readSubagents<T extends Page>(
     }
     items.push(...page.items);
     cursor = page.nextCursor;
+    if (cursor) onProgress?.(snapshot(true));
   }
-  const unique = new Map(items.map((item) => [treeAttemptKey(item), item]));
-  return {
-    ...first,
-    items: [...unique.values()],
-    nextCursor: undefined,
-    hierarchyPartial,
-    hierarchyMessage,
-    rootPartial,
-  };
+  return snapshot(false);
 }

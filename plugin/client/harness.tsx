@@ -1,8 +1,7 @@
 import { observeAgentDirectory, retainContribution } from "./agent-directory";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
-import { readJobs } from "./jobs-pages";
-import { readSubagents } from "./subagent-pages";
+import { prewarmWork, workStatusQuery, workJobsQuery, workAgentsQuery } from "./work-queries";
 import { orderTaskTree, taskGroupKey, treeAttemptKey } from "../shared/subagent-tree";
 import { treeConnectors, type TreeAnchor } from "../shared/tree-connectors";
 import { groupSubagentAttempts, attemptIdentity } from "./subagent-attempts";
@@ -17,6 +16,7 @@ import {
   type PluginAgentPanelProps,
   type PluginClientContext,
   type PluginWorkspacePanelProps,
+  type PluginComposerPillItemProps,
 } from "@getpaseo/plugin/client";
 import * as pluginClient from "@getpaseo/plugin/client";
 import { contributeHostGoals } from "./host-goals";
@@ -403,6 +403,9 @@ function registerHarness(client: PluginClientContext) {
     );
   }
   const panels = [
+    // Invisible, chat-scoped mount works on desktop and compact composers alike.
+    client.addComposerPillItem?.({ id: "work-prewarm", title: "Work", Component: WorkPrewarm }) ??
+      (() => {}),
     contributeHostGoals(client, (props) => <CoordinatorWorkers {...props} />),
     client.addWorkspacePanel({
       id: "work",
@@ -603,6 +606,28 @@ export function CoordinatorWorkers(
   );
 }
 type JobScope = { agentId: string; workspaceId: string; host: { id: string } };
+function WorkPrewarm(props: PluginComposerPillItemProps) {
+  const agent = useAgent(props.agentId);
+  const cache = useQueryClient();
+  const calls = {
+    status: useRpc(harnessStatusRpc),
+    jobs: useRpc(harnessJobsListRpc),
+    agents: useRpc(harnessSubagentsListRpc),
+  };
+  const latest = useRef(calls);
+  latest.current = calls;
+  const focused =
+    pluginClientApi.useWorkspaceLayout?.(props.workspaceId, (state) => {
+      const tab = state.tabs.find((tab) => tab.id === state.focusedTabId);
+      return tab?.panelId === "paseo/agent" && tab.params.agentId === props.agentId;
+    }) ?? true;
+  const eligible =
+    agent?.provider === "pi" && !agent.archivedAt && !isDormantIndependentAgent(agent);
+  useEffect(() => {
+    if (focused && eligible) void prewarmWork(props, cache, latest.current).catch(() => {});
+  }, [props.agentId, props.workspaceId, props.host.id, focused, eligible, cache]);
+  return null;
+}
 function useWorkSummary(
   { agentId, workspaceId, host }: JobScope,
   options: { includeAgents?: boolean } = {},
@@ -612,40 +637,25 @@ function useWorkSummary(
     agentsCall = useRpc(harnessSubagentsListRpc),
     foregroundCall = useRpc(foregroundTasksStatusRpc);
   const target = { agentId, workspaceId };
+  const scope = { ...target, host };
+  const cache = useQueryClient();
   const identity = useQuery({
-    queryKey: ["harness-status", agentId, workspaceId, host.id],
-    queryFn: () => statusCall(target),
+    ...workStatusQuery(scope, statusCall),
     refetchInterval: 5000,
     refetchOnReconnect: true,
   });
   const session = identity.data?.sessionId,
     epoch = identity.data?.runtimeEpoch;
   const ready = identity.data?.available === true && !!session && !!epoch && !identity.isError;
-  const bound = {
-    ...target,
-    expectedSessionId: session!,
-    expectedRuntimeEpoch: epoch!,
-  };
   const jobs = useQuery({
-    queryKey: ["harness-list", "jobs", agentId, workspaceId, session, epoch, host.id],
+    ...workJobsQuery(scope, session!, epoch!, jobsCall),
     enabled: ready,
-    queryFn: () =>
-      readJobs((cursor) => jobsCall({ ...bound, limit: 50, ...(cursor ? { cursor } : {}) })),
     refetchInterval: 5000,
     refetchOnReconnect: true,
   });
   const agents = useQuery({
-    queryKey: ["harness-list", "subagents", agentId, workspaceId, session, epoch, host.id],
+    ...workAgentsQuery(scope, session!, epoch!, agentsCall, cache),
     enabled: ready && options.includeAgents !== false,
-    queryFn: () =>
-      readSubagents((cursor) =>
-        agentsCall({
-          ...bound,
-          includeDescendants: true,
-          limit: 50,
-          ...(cursor ? { cursor } : {}),
-        }),
-      ),
     refetchInterval: 5000,
     refetchOnReconnect: true,
   });
@@ -688,6 +698,7 @@ function useWorkSummary(
     foreground: count(foregroundRows),
     foregroundIds,
     hierarchyMessage: agents.data?.hierarchyMessage,
+    loadingMoreAgents: agents.data?.loadingMore,
     agents: count(
       ready && !agents.isError && agents.data?.state === "available"
         ? [...groupSubagentAttempts(agents.data.items).values()]
@@ -983,6 +994,9 @@ function AgentsOverview(
   const done = summary.agents.total - active;
   return (
     <View style={{ width: "100%", gap: 16 }}>
+      {summary.loadingMoreAgents ? (
+        <Metadata colors={props.theme.colors}>Loading more agents…</Metadata>
+      ) : null}
       {active > 0 ? (
         <HarnessPanel
           key="active"
@@ -1112,9 +1126,10 @@ function HarnessPanel({
     };
   }, []);
   const target = { agentId, workspaceId };
+  const scope = { ...target, host };
+  const cache = useQueryClient();
   const identity = useQuery({
-    queryKey: ["harness-status", agentId, workspaceId, host.id],
-    queryFn: () => statusCall(target),
+    ...workStatusQuery(scope, statusCall),
     refetchInterval: 5000,
     refetchOnReconnect: true,
   });
@@ -1127,20 +1142,10 @@ function HarnessPanel({
     expectedRuntimeEpoch: epoch!,
   };
   const list = useQuery({
-    queryKey: ["harness-list", kind, agentId, workspaceId, session, epoch, host.id],
+    ...(kind === "jobs"
+      ? workJobsQuery(scope, session!, epoch!, jobsCall)
+      : workAgentsQuery(scope, session!, epoch!, tasksCall, cache)),
     enabled: ready,
-    queryFn: () =>
-      kind === "jobs"
-        ? readJobs((cursor) => jobsCall({ ...bound, limit: 50, ...(cursor ? { cursor } : {}) }))
-        : readSubagents((cursor) =>
-            tasksCall({
-              ...bound,
-              includeDescendants: true,
-              limit: 50,
-              ...(cursor ? { cursor } : {}),
-            }),
-          ),
-
     refetchInterval: 5000,
     refetchOnReconnect: true,
   });
@@ -1505,6 +1510,9 @@ function HarnessPanel({
         </Text>
       ) : null}
       {ready && list.isPending ? <Text style={{ color: muted }}>Loading…</Text> : null}
+      {!embedded && ready && list.data && "loadingMore" in list.data && list.data.loadingMore ? (
+        <Text style={{ color: muted }}>Loading more agents…</Text>
+      ) : null}
       {ready && list.isError ? (
         <Text style={{ color: danger }}>This view is unavailable. Retrying automatically.</Text>
       ) : null}

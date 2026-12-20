@@ -117,6 +117,7 @@ test(
           useMutation() {
             throw new Error("Read-only panels must not mutate");
           },
+          useQueryClient: () => ({ setQueryData() {} }),
           useQuery: (options) => {
             queries.push(options);
             const result =

@@ -73,6 +73,7 @@ test("Goals coordinator chat link shows only for an exactly verified child and r
       };
     if (name === "@tanstack/react-query")
       return {
+        useQueryClient: () => ({ setQueryData() {} }),
         useQuery: (value) => {
           options = value;
           return query;

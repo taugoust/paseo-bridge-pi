@@ -76,6 +76,7 @@ function harness(options = {}) {
     if (name === "@getpaseo/plugin") return { defineRpc: (contract) => contract };
     if (name === "@tanstack/react-query")
       return {
+        useQueryClient: () => ({ setQueryData() {} }),
         useQuery: (query) => options.query?.(query) ?? {},
         useQueries: ({ queries }) => queries.map((query) => options.query?.(query) ?? {}),
       };

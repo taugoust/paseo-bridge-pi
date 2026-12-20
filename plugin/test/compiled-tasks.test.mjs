@@ -155,6 +155,7 @@ test(
         };
       if (name === "@tanstack/react-query")
         return {
+          useQueryClient: () => ({ setQueryData() {} }),
           useQuery: (options) => {
             queries.push(options);
             const key = options.queryKey[0];

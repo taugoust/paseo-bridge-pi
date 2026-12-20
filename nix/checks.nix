@@ -77,7 +77,7 @@ pkgs.runCommand "paseo-bridge-pi-pure-helpers"
       test/session-file-ready.test.ts test/subagent-task-projection.test.ts \
       test/subagent-native-projection.test.ts test/typecheck-config.test.mjs \
       plugin/test/jobs-pages.test.ts plugin/test/agent-directory.test.ts \
-      plugin/test/subagent-pages.test.ts plugin/test/subagent-descendants.test.ts \
+      plugin/test/subagent-pages.test.ts plugin/test/subagent-descendants.test.ts plugin/test/child-runtime-registry.test.ts \
       plugin/test/work-tab.test.ts plugin/test/workflow-state.test.ts plugin/test/goals-overview.test.ts plugin/test/host-goals.test.ts \
       plugin/test/native-code-model.test.ts plugin/test/native-tool-details.test.ts plugin/test/native-truncated-result.test.ts \
       plugin/test/private-account-json.test.ts plugin/test/goal-title.test.ts \
