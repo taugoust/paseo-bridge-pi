@@ -1411,6 +1411,281 @@ test("story schema and answer RPC reject permission requests and incomplete rout
   );
 });
 
+test("persisted question paths display attribution, routes, text and timestamps without reply authority", () => {
+  const h = harness(),
+    calls = [],
+    g = entry("history-log", "active");
+  g.child = { taskId: "task", childId: "child", jobId: "job", attempt: 1 };
+  const events = [
+    {
+      id: "q-ask",
+      questionId: "q",
+      path: "questionnaire",
+      kind: "asked",
+      at: 1700000000000,
+      actor: {
+        kind: "agent",
+        sessionId: "coordinator-session",
+        childId: "coordinator",
+        workerEpoch: "epoch",
+      },
+      route: "user",
+      text: "Which release?",
+    },
+    {
+      id: "q-answer",
+      questionId: "q",
+      path: "questionnaire",
+      kind: "answered",
+      at: 1700000001000,
+      actor: { kind: "user" },
+      route: "user",
+      text: "Stable release",
+    },
+    {
+      id: "g-ask",
+      questionId: "guidance",
+      path: "guidance",
+      kind: "asked",
+      at: 1700000002000,
+      actor: { kind: "agent", sessionId: "worker-session", childId: "worker" },
+      route: "parent",
+      text: "Which branch?",
+    },
+    {
+      id: "g-route",
+      questionId: "guidance",
+      relatedQuestionId: "parent-guidance",
+      path: "guidance",
+      kind: "routed",
+      at: 1700000003000,
+      actor: { kind: "agent", sessionId: "parent-session" },
+      route: "escalated",
+      text: "Forwarded to owner",
+    },
+    {
+      id: "g-answer",
+      questionId: "guidance",
+      path: "guidance",
+      kind: "answered",
+      at: 1700000004000,
+      actor: { kind: "agent", sessionId: "parent-session" },
+      route: "parent",
+      text: "Use main",
+    },
+    {
+      id: "l-ask",
+      questionId: "legacy",
+      path: "legacy",
+      kind: "asked",
+      at: 1700000005000,
+      actor: { kind: "agent", childId: "legacy-worker" },
+      route: "parent",
+      text: "Need direction",
+    },
+    {
+      id: "l-answer",
+      path: "legacy",
+      kind: "answered",
+      at: 1700000006000,
+      actor: { kind: "unattributed" },
+      route: "unattributed",
+      text: "Unlinked steer retained",
+    },
+  ];
+  g.story = {
+    version: 1,
+    timeline: [],
+    activity: [],
+    questionHistory: events,
+    coverage: { questionHistoryTruncated: true },
+  };
+  const props = {
+    registry: { version: 1, revision: 1, entries: [g] },
+    colors,
+    identity: "history-log",
+    locked: false,
+    busy: false,
+    executionAvailable: true,
+    model: null,
+    limits: {},
+    post: async (fields) => {
+      calls.push(fields);
+      return true;
+    },
+  };
+  let nodes = h.draw(props);
+  assert.deepEqual(group(nodes, "Running"), [g.id], "history is not a pending inbox");
+  button(nodes, g.text).props.onPress();
+  nodes = openSection(h, props, "Questions");
+  const visible = nodes.map(joined).join("\n");
+  for (const text of [
+    "coordinator-session",
+    "coordinator",
+    "epoch",
+    "worker-session",
+    "worker",
+    "parent-session",
+    "parent-guidance",
+    ...events.map((event) => event.text),
+  ])
+    assert.ok(visible.includes(text), text);
+  for (const event of events) {
+    assert.ok(
+      nodes.some(
+        (n) =>
+          n.type === "Text" &&
+          n.props.accessibilityLabel === new Date(event.at).toLocaleString("en") &&
+          n.props.children === new Date(event.at).toLocaleString("en"),
+      ),
+      event.id,
+    );
+  }
+  assert.equal(button(nodes, "Submit answers"), undefined);
+  assert.equal(button(nodes, "Cancel questions"), undefined);
+  assert.equal(
+    nodes.some((n) => n.props.accessibilityRole === "radio"),
+    false,
+  );
+  assert.equal(
+    nodes.some((n) => n.type === "TextInput"),
+    false,
+  );
+  assert.deepEqual(calls, []);
+  h.setLocale("zh-CN");
+  nodes = h.draw(props);
+  for (const event of events) {
+    assert.ok(nodes.some((n) => n.props.children === new Date(event.at).toLocaleString("zh-CN")));
+    assert.ok(
+      nodes.some((n) => n.props.children === event.text),
+      "authored text is not translated",
+    );
+  }
+});
+
+test("question history disclosure reaches all persisted events and leaves path-1 inline", async () => {
+  const h = harness(),
+    calls = [],
+    g = entry("history-and-inline", "active");
+  g.child = { taskId: "task", childId: "child", jobId: "job", attempt: 1 };
+  g.story = {
+    version: 1,
+    timeline: [],
+    activity: [],
+    questionHistory: Array.from({ length: 41 }, (_, i) => ({
+      id: `e${i}`,
+      questionId: `q${i}`,
+      kind: "asked",
+      path: "guidance",
+      at: i,
+      actor: { kind: "agent" },
+      route: "parent",
+      text: `History ${i}`,
+    })),
+    questions: [
+      {
+        id: "inline",
+        revision: 7,
+        workerEpoch: "inline-epoch",
+        at: 1,
+        status: "pending",
+        request: {
+          kind: "questionnaire",
+          questions: [
+            {
+              id: "choice",
+              prompt: "Inline choice",
+              options: [{ value: "yes", label: "Inline yes" }],
+              allowOther: false,
+            },
+          ],
+        },
+      },
+    ],
+  };
+  const props = {
+    registry: { version: 1, revision: 1, entries: [g] },
+    colors,
+    identity: "history-and-inline",
+    locked: false,
+    busy: false,
+    executionAvailable: true,
+    model: null,
+    limits: {},
+    post: async (fields) => {
+      calls.push(fields);
+      return true;
+    },
+  };
+  let nodes = h.draw(props);
+  button(nodes, g.text).props.onPress();
+  nodes = h.draw(props);
+  assert.ok(nodes.some((n) => n.props.children === "Inline choice"));
+  assert.equal(
+    nodes.some((n) => n.props.children === "History 0"),
+    false,
+  );
+  button(nodes, "Show older question events").props.onPress();
+  nodes = h.draw(props);
+  button(nodes, "Show older question events").props.onPress();
+  nodes = h.draw(props);
+  for (let i = 0; i < 41; i++) assert.ok(nodes.some((n) => n.props.children === `History ${i}`));
+  assert.equal(button(nodes, "Show older question events"), undefined);
+  assert.deepEqual(calls, []);
+  nodes
+    .find(
+      (n) => n.props.accessibilityRole === "radio" && n.props.accessibilityLabel === "Inline yes",
+    )
+    .props.onPress();
+  nodes = h.draw(props);
+  button(nodes, "Submit answers").props.onPress();
+  await tick();
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].action, "goals.answer");
+  assert.equal(calls[0].questionId, "inline");
+  assert.equal(calls[0].questionRevision, 7);
+  assert.equal(calls[0].workerEpoch, "inline-epoch");
+});
+
+test("question history schema is additive and round-trips the read-only producer DTO", () => {
+  const { goalStorySchema } = schemas;
+  const legacy = { version: 1, timeline: [], activity: [] };
+  assert.deepEqual(goalStorySchema.parse(legacy), legacy);
+  const event = {
+    id: "event",
+    questionId: "question",
+    relatedQuestionId: "related",
+    path: "guidance",
+    kind: "routed",
+    at: 1700000000000,
+    actor: { kind: "agent", sessionId: "session", childId: "worker", workerEpoch: "epoch" },
+    route: "escalated",
+    text: "Forwarded question",
+  };
+  const story = {
+    ...legacy,
+    questionHistory: [event],
+    coverage: { questionHistoryTruncated: true },
+  };
+  assert.deepEqual(goalStorySchema.parse(story), story);
+  for (const patch of [
+    { path: "permission" },
+    { kind: "approved" },
+    { route: "automatic" },
+    { actor: { kind: "system" } },
+    { answer: { kind: "permission" } },
+  ])
+    assert.equal(
+      goalStorySchema.safeParse({ ...story, questionHistory: [{ ...event, ...patch }] }).success,
+      false,
+    );
+  assert.equal(
+    goalStorySchema.safeParse({ ...story, questionHistory: Array(301).fill(event) }).success,
+    true,
+    "producer may retain more than its target capacity to protect open questions",
+  );
+});
+
 test("assigned agent route requires complete inventory and exact dedicated child, job and attempt", () => {
   const { goalAgentRoute } = harness();
   const root = {

@@ -43,6 +43,16 @@ selection, draft persistence and lifecycle protections remain bridge-owned.
 - Optional `questions`, at most 100. Each record has durable ID, revision,
   worker epoch, timestamp, status, the existing **questionnaire-only** request
   DTO, and optional recorded answer/answer time.
+- Optional `questionHistory` is the producer's append-only retrospective event log for
+  questionnaire, structured guidance and legacy notification paths. Each event records
+  asked/routed/answered, actor kind and supplied session/worker identities, destination,
+  text and timestamp; question IDs and related-question IDs retain escalation links.
+  The Questions section displays these records read-only, newest first with disclosure
+  for older events. Unknown attribution remains explicitly unattributed. It adds no
+  inbox attention, reply action, routing or approval authority. Existing path-1
+  questionnaires remain inline with their original authenticated answer controls.
+- Optional `coverage.questionHistoryTruncated` reports producer history eviction.
+  Older snapshots without the new fields retain the existing questionnaire UI.
 - Optional `coverage` marks actual timeline/activity/question eviction. Missing
   coverage is unknown, not proof of a complete archive. Timeline and settled
   history use bounded disclosure; pending questionnaires remain reachable.

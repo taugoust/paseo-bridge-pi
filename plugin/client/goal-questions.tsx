@@ -6,7 +6,8 @@ import { useState, type ReactNode } from "react";
 import { Text, View } from "react-native";
 import { TextInput } from "@getpaseo/plugin/client/react-native";
 import type { z } from "zod";
-import type { goalQuestionSchema } from "../shared/workflows";
+import type { goalQuestionSchema, goalQuestionHistoryEventSchema } from "../shared/workflows";
+import { GoalQuestionHistory } from "./goal-question-history";
 import type { questionnaireAnswerSchema } from "../shared/foreground-tasks";
 import { Metadata, type PresentationColors } from "./presentation";
 import { GoalButton as NativeButton, useGoalText } from "./goal-language";
@@ -18,6 +19,7 @@ const drafts = new Map<string, Draft>();
 export function GoalQuestions({
   colors,
   questions,
+  history = [],
   identity,
   revision,
   disabled,
@@ -26,6 +28,7 @@ export function GoalQuestions({
 }: {
   colors: PresentationColors;
   questions: GoalQuestion[];
+  history?: z.infer<typeof goalQuestionHistoryEventSchema>[];
   identity: string;
   revision: number;
   disabled: boolean;
@@ -34,7 +37,8 @@ export function GoalQuestions({
 }) {
   const { t } = useGoalText();
   const [historyLimit, setHistoryLimit] = useState(10);
-  if (!questions.length) return <Metadata colors={colors}>{t("No recorded questions")}</Metadata>;
+  if (!questions.length && !history.length)
+    return <Metadata colors={colors}>{t("No recorded questions")}</Metadata>;
   const pending = questions.filter((question) => question.status === "pending");
   const settled = questions.filter((question) => question.status !== "pending");
   return (
@@ -66,6 +70,7 @@ export function GoalQuestions({
           onPress={() => setHistoryLimit(historyLimit + 10)}
         />
       ) : null}
+      <GoalQuestionHistory colors={colors} events={history} />
     </View>
   );
 }

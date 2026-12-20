@@ -26,6 +26,27 @@ export const goalQuestionSchema = z
     answeredAt: z.number().int().nonnegative().max(8640000000000000).optional(),
   })
   .strict();
+// Retrospective events have no answer-routing authority.
+export const goalQuestionHistoryEventSchema = z
+  .object({
+    id: z.string(),
+    questionId: z.string().optional(),
+    path: z.enum(["questionnaire", "guidance", "legacy"]),
+    kind: z.enum(["asked", "routed", "answered"]),
+    at: z.number().int().nonnegative().max(8640000000000000),
+    actor: z
+      .object({
+        kind: z.enum(["agent", "user", "unattributed"]),
+        sessionId: z.string().optional(),
+        childId: z.string().optional(),
+        workerEpoch: z.string().optional(),
+      })
+      .strict(),
+    route: z.enum(["parent", "escalated", "user", "unattributed"]),
+    text: z.string(),
+    relatedQuestionId: z.string().optional(),
+  })
+  .strict();
 // Optional for legacy runtimes; only durable producer records belong here.
 export const goalStorySchema = z
   .object({
@@ -35,6 +56,7 @@ export const goalStorySchema = z
         timelineTruncated: z.boolean().optional(),
         activityTruncated: z.boolean().optional(),
         questionsTruncated: z.boolean().optional(),
+        questionHistoryTruncated: z.boolean().optional(),
       })
       .strict()
       .optional(),
@@ -74,6 +96,7 @@ export const goalStorySchema = z
       )
       .max(200),
     questions: z.array(goalQuestionSchema).max(100).optional(),
+    questionHistory: z.array(goalQuestionHistoryEventSchema).optional(),
   })
   .strict();
 export const goalReviewReferenceSchema = z
