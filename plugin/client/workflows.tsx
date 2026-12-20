@@ -210,9 +210,7 @@ function WorkflowsView({
             {current.worktreeLoading
               ? "Loading worktrees…"
               : count
-                ? partial
-                  ? `At least ${count} worktrees`
-                  : `${count} ${count === 1 ? "worktree" : "worktrees"}`
+                ? `${partial ? "At least " : ""}${count} ${count === 1 ? "worktree" : "worktrees"}`
                 : ""}
           </Metadata>
           {!current.worktreeLoading ? (
