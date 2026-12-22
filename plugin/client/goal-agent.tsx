@@ -61,8 +61,8 @@ export function GoalAgent({
     queryKey: ["pi-goal-agent", identity],
     queryFn: async () => {
       const bound = await status({ agentId: props.agentId, workspaceId: props.workspaceId });
-      if (!bound.available || bound.sessionId !== sessionId || bound.runtimeEpoch !== runtimeEpoch)
-        return null;
+      if (!bound.available) throw new Error("Coordinator status unavailable");
+      if (bound.sessionId !== sessionId || bound.runtimeEpoch !== runtimeEpoch) return null;
       const root = {
         agentId: props.agentId,
         workspaceId: props.workspaceId,
@@ -81,13 +81,9 @@ export function GoalAgent({
           limit: 50,
           cursor,
         });
-        if (
-          result.state !== "available" ||
-          result.stale ||
-          result.sessionId !== sessionId ||
-          result.hierarchyPartial
-        )
-          return null;
+        if (result.sessionId !== sessionId) return null;
+        if (result.state !== "available" || result.stale || result.hierarchyPartial)
+          throw new Error("Coordinator inventory temporarily unavailable");
         items.push(...result.items);
         cursor = result.nextCursor;
         if (!cursor) break;
@@ -99,7 +95,7 @@ export function GoalAgent({
     refetchInterval: 5000,
     staleTime: 0,
   });
-  const evidence = !query.isError ? query.data : null;
+  const evidence = query.data ?? null;
   const native = useAgent(evidence?.item.paseoAgentId ?? "", (agent) => ({
     id: agent.id,
     workspaceId: agent.workspaceId,
