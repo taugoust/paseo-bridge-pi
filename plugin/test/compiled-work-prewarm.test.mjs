@@ -253,7 +253,7 @@ test("chat focus prewarms exact Work keys once; first-page rows render while pag
   const agentsPanel = panels.find((panel) => panel.id === "harness-subagents").Component;
   const firstRender = text(ui.render(agentsPanel, props));
   assert.match(firstRender, /First worker/);
-  assert.match(firstRender, /Loading more agents/);
+  assert.doesNotMatch(firstRender, /Loading more agents/);
   assert.equal(
     calls.length,
     4,

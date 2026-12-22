@@ -698,7 +698,6 @@ function useWorkSummary(
     foreground: count(foregroundRows),
     foregroundIds,
     hierarchyMessage: agents.data?.hierarchyMessage,
-    loadingMoreAgents: agents.data?.loadingMore,
     agents: count(
       ready && !agents.isError && agents.data?.state === "available"
         ? [...groupSubagentAttempts(agents.data.items).values()]
@@ -994,9 +993,6 @@ function AgentsOverview(
   const done = summary.agents.total - active;
   return (
     <View style={{ width: "100%", gap: 16 }}>
-      {summary.loadingMoreAgents ? (
-        <Metadata colors={props.theme.colors}>Loading more agents…</Metadata>
-      ) : null}
       {active > 0 ? (
         <HarnessPanel
           key="active"
@@ -1510,9 +1506,6 @@ function HarnessPanel({
         </Text>
       ) : null}
       {ready && list.isPending ? <Text style={{ color: muted }}>Loading…</Text> : null}
-      {!embedded && ready && list.data && "loadingMore" in list.data && list.data.loadingMore ? (
-        <Text style={{ color: muted }}>Loading more agents…</Text>
-      ) : null}
       {ready && list.isError ? (
         <Text style={{ color: danger }}>This view is unavailable. Retrying automatically.</Text>
       ) : null}
