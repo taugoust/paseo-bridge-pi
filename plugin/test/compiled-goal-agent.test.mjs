@@ -46,6 +46,7 @@ test("Goals coordinator chat link shows only for an exactly verified child and r
     slots = [],
     cursor = 0,
     rejectRoute = false,
+    rejectList = false,
     finish;
   const refs = [],
     opened = [],
@@ -61,7 +62,10 @@ test("Goals coordinator chat link shows only for an exactly verified child and r
           id === "child-agent" ? { id, workspaceId: "child-workspace", title: "Map Review" } : null,
         useRpc: (contract) => async (input) => {
           if (contract.name === "harness_status") return bound;
-          if (contract.name === "harness_subagents_list") return inventory;
+          if (contract.name === "harness_subagents_list") {
+            if (rejectList) throw Error("temporary RPC failure");
+            return inventory;
+          }
           calls.push(input);
           if (rejectRoute) throw Error("changed runtime");
           if (finish)
@@ -160,8 +164,6 @@ test("Goals coordinator chat link shows only for an exactly verified child and r
   });
   for (const extra of [
     { items: [] },
-    { hierarchyPartial: true },
-    { stale: true },
     { items: [{ ...item, attempt: 1 }] },
     { items: [{ ...item, reaped: true }] },
     { items: [{ ...item, stale: true }] },
@@ -199,13 +201,33 @@ test("Goals coordinator chat link shows only for an exactly verified child and r
     button(draw({ onOpenAgent: undefined })) === undefined,
     "no link when the host cannot navigate",
   );
+  for (const transient of [
+    { inventory: { stale: true } },
+    { inventory: { hierarchyPartial: true } },
+    { inventory: { state: "unavailable" } },
+    { unavailable: true },
+    { rpcError: true },
+  ]) {
+    await setup();
+    if (transient.inventory) inventory = { ...inventory, ...transient.inventory };
+    if (transient.unavailable) bound = { ...bound, available: false };
+    if (transient.rpcError) rejectList = true;
+    try {
+      await options.queryFn();
+    } catch {
+      query.isError = true;
+    }
+    assert.ok(button(draw()), `link remains visible for ${JSON.stringify(transient)}`);
+    rejectList = false;
+  }
   await setup();
-  query.isError = true;
-  assert.equal(button(draw()), undefined);
+  bound.sessionId = "replacement";
+  query.data = await options.queryFn();
+  assert.equal(button(draw()), undefined, "a changed session removes the link");
   await setup();
   bound.runtimeEpoch = "replacement";
   query.data = await options.queryFn();
-  assert.equal(button(draw()), undefined);
+  assert.equal(button(draw()), undefined, "a changed runtime removes the link");
   await setup();
   rejectRoute = true;
   button(draw()).props.onPress();
