@@ -1088,8 +1088,13 @@ test(
           additionalQueries.size > 0,
           "actual child evidence queries ran independently of workflow status",
         );
+        // Since #100 an unavailable coordinator status is a query error, so the
+        // Goal agent link survives transient polls. This fixture has no
+        // coordinator; that error is expected, any other is not.
         assert.deepEqual(
-          additionalQueryErrors,
+          additionalQueryErrors.filter(
+            (error) => error?.message !== "Coordinator status unavailable",
+          ),
           [],
           "ancillary private RPC failures must not be ignored",
         );
