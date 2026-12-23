@@ -55,3 +55,54 @@ test("account-controls private socket authenticates separate capability and rech
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("a write error on an account-controls connection is reported, not thrown", async () => {
+  const root = await mkdtemp(join(tmpdir(), "accounts-socket-")),
+    pipe = join(root, "bridge.sock"),
+    transport = new BridgeTransport("session-file", pipe);
+  const identity = {
+    agentId: "agent",
+    sessionId: "session",
+    runtimeEpoch: transport.operatorEpoch,
+    serviceEpoch: "service",
+    capability: transport.accountControlsCapability,
+  };
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  let started!: () => void;
+  const running = new Promise<void>((resolve) => (started = resolve));
+  const reported: string[] = [];
+  transport.bind({
+    command: async () => {},
+    attached() {},
+    detached() {},
+    error: (error) => reported.push((error as NodeJS.ErrnoException).code ?? String(error)),
+    accountControlsIdentity: () => identity,
+    accountControls: async () => {
+      started();
+      await gate;
+      return { ok: true };
+    },
+  });
+  transport.start();
+  try {
+    const client = net.connect(accountControlsSocketPath(pipe));
+    await once(client, "connect");
+    client.write(
+      `${JSON.stringify({ v: 1, type: "account_controls", id: "r1", capability: identity.capability, agentId: identity.agentId, sessionId: identity.sessionId, runtimeEpoch: identity.runtimeEpoch, serviceEpoch: identity.serviceEpoch, request: { operation: "snapshot", sessionId: identity.sessionId, providerId: "openai-codex" } })}\n`,
+    );
+    await running;
+    // The client has gone away and the reply write fails, as in the crash.
+    const [server] = (transport as unknown as { accountControlsSockets: Set<net.Socket> })
+      .accountControlsSockets;
+    const epipe = Object.assign(new Error("write EPIPE"), { code: "EPIPE" });
+    assert.doesNotThrow(() => server.destroy(epipe));
+    client.destroy();
+    release();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.deepEqual(reported, ["EPIPE"]);
+  } finally {
+    transport.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});

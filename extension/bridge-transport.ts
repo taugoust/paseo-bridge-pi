@@ -551,6 +551,7 @@ export class BridgeTransport {
       }
       this.accountControlsSockets.add(socket);
       socket.on("close", () => this.accountControlsSockets.delete(socket));
+      socket.on("error", (error) => this.callbacks?.error(error));
       socket.setTimeout(10_000, () => socket.destroy());
       let buffer = Buffer.alloc(0);
       let received = false;
@@ -616,6 +617,7 @@ export class BridgeTransport {
             };
           }
           const output = `${JSON.stringify(response)}\n`;
+          if (socket.destroyed || !socket.writable) return;
           if (Buffer.byteLength(output) <= 128 * 1024) socket.end(output);
           else
             socket.end(
