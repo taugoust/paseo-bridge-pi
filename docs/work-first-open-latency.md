@@ -44,7 +44,7 @@ after measurement. Aggregate evidence and scripts remain in
 The compiled integration test uses the real client-pinned TanStack QueryClient /
 QueryObserver, with a reduced host/native renderer and a deliberately unresolved
 page-2 promise. Opening/focusing a Pi chat starts status, then Jobs and Agents;
-opening Agents renders the cached first row and “Loading more agents…” before
+opening Agents renders the cached first row, with no loading note, before
 page 2 resolves, then merges page 2. Unfinished root inventories remain explicitly
 partial. Jobs renders cached rows while a fresh status promise remains unresolved.
 Returning to the chat within the five-second stale window does not refetch.
