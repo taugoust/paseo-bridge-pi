@@ -3,6 +3,7 @@
 // These are the actual components embedded by Work, not copies or fake engines.
 import { BtwPanel, contributeBtw } from "./client/btw";
 import { WorkflowsPanel, WorktreesPanel } from "./client/workflows";
+export { workflowOwnerQuery } from "./client/workflow-controller";
 
 export default function contribute(client: any) {
   const removeBtw = client.addWorkspacePanel({
