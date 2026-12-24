@@ -95,7 +95,8 @@ test(
           }),
         },
       },
-      rpc: async () => ({ available: false, enabled: null }),
+      // The pill only appears for sessions with a permission operator.
+      rpc: async () => ({ available: true, enabled: true }),
       addWorkspacePanel: () => () => {},
       addCommandCenterItem: () => () => {},
       addSidebarHeaderItem: () => () => {},
