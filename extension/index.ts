@@ -119,6 +119,7 @@ import { buildProjectedHistory, projectedUserCaptures } from "./session-projecti
 import { resolveForkEntryId } from "./fork-entry-identity.js";
 import { handleSecurityModeRequest } from "./security-mode-operator.js";
 import { featureSnapshot, handleNativeFeatureRequest } from "./native-features.js";
+import { appendBridgeLog } from "./bridge-log.js";
 import { CanonicalNameSync } from "./canonical-name-sync.js";
 import { createPaseoWsConnection } from "./paseo-ws.js";
 import { applyRemoteModel } from "./model-sync.js";
@@ -206,13 +207,13 @@ const DEBUG = ["1", "true", "on"].includes((process.env.PI_PASEO_BRIDGE_DEBUG ??
 const debugLogFile = path.join(os.homedir(), ".pi", "paseo-bridge", "debug.log");
 
 function debugLog(message: string): void {
-  if (!DEBUG) return;
-  try {
-    fs.mkdirSync(path.dirname(debugLogFile), { recursive: true });
-    fs.appendFileSync(debugLogFile, `${new Date().toISOString()} ${message}\n`);
-  } catch {
-    // never let logging break the TUI
-  }
+  if (DEBUG) appendBridgeLog(debugLogFile, message);
+}
+
+// User-visible failures are kept in the (size-bounded) debug log even when
+// DEBUG is off, so their cause survives after the notification is gone.
+function diagnosticLog(message: string): void {
+  appendBridgeLog(debugLogFile, message);
 }
 
 function bridgeShimPath(): string {
@@ -2536,7 +2537,7 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
       authority: operator,
       isCurrent,
       warn: (message) => {
-        debugLog(message);
+        diagnosticLog(message);
         notifyTui(message);
         notifyEvent(message);
       },
