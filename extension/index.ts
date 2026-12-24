@@ -735,6 +735,11 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
 
   // The sidebar labels workspaces by branch name; give the workspace the
   // same plain session title as the conversation.
+  // Paseo rewrites its whole workspace registry on every title set, which takes
+  // several seconds under load (taugoust/paseo#110). Allow for that and skip
+  // titles already set, which also keeps the registry from being rewritten.
+  const WORKSPACE_TITLE_TIMEOUT_MS = 15_000;
+  const lastWorkspaceTitles = new Map<string, string>();
   // A missing workspace is normal for imported agents, not a sync failure.
   // Return a cause only for real failures; fire-and-forget callers remain safe.
   async function setPaseoWorkspaceTitle(agentId: string, title: string): Promise<string | null> {
@@ -751,18 +756,32 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
       if (!fetched?.agent) return `Paseo agent not found: ${agentId}`;
       const workspaceId = fetched.agent.workspaceId;
       if (!workspaceId) return null;
-      const result = await conn.request((requestId) => ({
-        type: "workspace.title.set.request",
-        workspaceId,
-        title: workspaceTitle,
-        requestId,
-      }));
+      if (lastWorkspaceTitles.get(workspaceId) === workspaceTitle) return null;
+      let result: any;
+      try {
+        result = await conn.request(
+          (requestId) => ({
+            type: "workspace.title.set.request",
+            workspaceId,
+            title: workspaceTitle,
+            requestId,
+          }),
+          WORKSPACE_TITLE_TIMEOUT_MS,
+        );
+      } catch (err) {
+        if (err instanceof Error && err.message === "Paseo request timeout") {
+          debugLog(`paseo sync workspace title "${workspaceTitle}": timed out`);
+          return `Paseo took too long to set the title (no response within ${WORKSPACE_TITLE_TIMEOUT_MS / 1000} s)`;
+        }
+        throw err;
+      }
       debugLog(
         `paseo sync workspace title "${workspaceTitle}": ${result.accepted ? "accepted" : `rejected: ${result.error}`}`,
       );
-      return result.accepted === true
-        ? null
-        : `Paseo rejected the workspace title: ${result.error ?? "no reason provided"}`;
+      if (result.accepted !== true)
+        return `Paseo rejected the workspace title: ${result.error ?? "no reason provided"}`;
+      lastWorkspaceTitles.set(workspaceId, workspaceTitle);
+      return null;
     } catch (err) {
       debugLog(`workspace title failed: ${String(err)}`);
       return `Workspace title update failed: ${err instanceof Error ? err.message : String(err)}`;
