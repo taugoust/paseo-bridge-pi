@@ -3302,6 +3302,42 @@ test("overview repo presentation keeps full-path filter/accessibility identity a
   );
 });
 
+test("an overview card for a Pi Auto VM Goal shows its VM summary, not a host worker count", () => {
+  const seen = [];
+  const h = harness({
+    component(name, props) {
+      if (name === "Metadata") seen.push(props.children);
+    },
+  });
+  const vm = {
+    ...entry("vm-goal", "active"),
+    child: {
+      taskId: "subagent-task-aaaaaaaaaaaaaaaaaaaaaaaa",
+      childId: "subagent-child-aaaaaaaaaaaaaaaaaaaaaaaa",
+      jobId: "subagent-job-aaaaaaaaaaaaaaaaaaaaaaaa",
+      attempt: 1,
+    },
+    piAuto: { draftId: "draft-1", checkedAt: 1, vm: [], summary: "VM stopped." },
+  };
+  h.draw({
+    overview: { compact: false },
+    registry: { version: 1, revision: 1, entries: [vm] },
+    colors,
+    identity: "vm-overview",
+    locked: true,
+    busy: false,
+    executionAvailable: true,
+    model: null,
+    limits: { automaticTurns: null, noProgressTurns: null },
+    post: async () => {},
+  });
+  assert.ok(seen.includes("VM stopped."));
+  assert.equal(
+    seen.some((text) => typeof text === "string" && text.startsWith("Coordinator")),
+    false,
+  );
+});
+
 test("phone starts with attention, then switches to one lane without hiding related Goal navigation", () => {
   const h = harness();
   const a = entry("a", "active"),
