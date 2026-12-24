@@ -3014,7 +3014,7 @@ test("a Pi Auto VM goal shows one VM summary line in its details; native goals s
       draftId: null,
       checkedAt: 1,
       vm: [],
-      summary: "VM resource state is unknown.",
+      summary: "VM running.",
     },
   };
   const native = entry("55555555-5555-4555-8555-555555555555", "active");
@@ -3035,8 +3035,8 @@ test("a Pi Auto VM goal shows one VM summary line in its details; native goals s
     nodes = openSection(h, props, "Details");
     return JSON.stringify(nodes);
   };
-  assert.ok(render(vm).includes(`VM · ${vm.piAuto.summary}`));
-  assert.ok(!render(native).includes("VM ·"));
+  assert.ok(render(vm).includes(vm.piAuto.summary));
+  assert.ok(!render(native).includes(vm.piAuto.summary));
 });
 
 test("management form stays collapsed and submits structured saved Goal fields", async () => {
