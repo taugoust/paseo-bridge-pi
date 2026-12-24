@@ -40,3 +40,19 @@ test("masks secrets in tool args and results sent to the Paseo mirror, not user 
   assert.deepEqual(redactMessageForMirror(user), user);
   assert.deepEqual(redactPiEventForMirror({ type: "message_end", message: user }).message, user);
 });
+
+test("uses the pi-agent-extensions redaction hook when it is loaded", () => {
+  const store = globalThis as { __paeRedactV1?: { redact(text: string): string } };
+  store.__paeRedactV1 = { redact: (text) => text.split("plainknownvalue").join("***") };
+  try {
+    const end = redactPiEventForMirror({
+      type: "tool_execution_end",
+      toolCallId: "t2",
+      toolName: "bash",
+      result: { content: [{ type: "text", text: "value plainknownvalue end" }] },
+    });
+    assert.equal(end.result.content[0].text, "value *** end");
+  } finally {
+    delete store.__paeRedactV1;
+  }
+});

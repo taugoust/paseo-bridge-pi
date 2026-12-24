@@ -34,8 +34,21 @@ const RULES: Array<[RegExp, string]> = [
   [new RegExp(String.raw`\b(?:${TOKEN_FORMATS.join("|")})\b`, "g"), "***"],
 ];
 
+// pi-agent-extensions publishes its redaction here when it runs in the same Pi. It also masks the
+// user's exact forge token values, which this copy can't know.
+type RedactHook = { redact(text: string): string };
+
+function paeRedact(text: string): string {
+  const hook = (globalThis as { __paeRedactV1?: RedactHook }).__paeRedactV1;
+  try {
+    return typeof hook?.redact === "function" ? hook.redact(text) : text;
+  } catch {
+    return text;
+  }
+}
+
 export function redactCommandLine(text: string): string {
-  let result = text;
+  let result = paeRedact(text);
   for (const [pattern, replacement] of RULES) result = result.replace(pattern, replacement);
   return result;
 }
