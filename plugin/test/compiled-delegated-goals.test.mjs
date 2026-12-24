@@ -2658,19 +2658,23 @@ test("a snapshot with a Pi Auto VM Goal parses and its VM view stays bounded", (
     ).success,
     true,
   );
-  const withView = (piAuto) =>
-    schemas.workflowSnapshotSchema.safeParse(snapshot([{ ...vm, piAuto }])).success;
-  assert.equal(withView({ ...vm.piAuto, summary: "x".repeat(1001) }), false);
-  assert.equal(withView({ ...vm.piAuto, extra: true }), false);
+  // An over-bound VM view drops only its own Goal; the owner's snapshot still parses.
+  const keptGoals = (piAuto) => {
+    const parsed = schemas.workflowSnapshotSchema.safeParse(snapshot([{ ...vm, piAuto }]));
+    assert.equal(parsed.success, true);
+    return parsed.data.delegatedGoals.entries.length;
+  };
+  assert.equal(keptGoals({ ...vm.piAuto, summary: "x".repeat(1001) }), 0);
+  assert.equal(keptGoals({ ...vm.piAuto, extra: true }), 0);
   assert.equal(
-    withView({
+    keptGoals({
       ...vm.piAuto,
       vm: [{ kind: "vm_boot", key: "bad\nkey", status: "unknown" }],
     }),
-    false,
+    0,
   );
   assert.equal(
-    withView({
+    keptGoals({
       ...vm.piAuto,
       vm: Array.from({ length: 1001 }, (_, index) => ({
         kind: "vm_identity",
@@ -2678,7 +2682,7 @@ test("a snapshot with a Pi Auto VM Goal parses and its VM view stays bounded", (
         status: "present",
       })),
     }),
-    false,
+    0,
   );
 });
 
