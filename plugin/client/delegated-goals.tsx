@@ -1592,6 +1592,9 @@ function DelegatedGoalsDocument({
                   )
                 : null}
             </View>
+            {goal.piAuto ? (
+              <Metadata colors={colors}>{`${t("VM")} · ${goal.piAuto.summary}`}</Metadata>
+            ) : null}
             {goal.assigned ? (
               <View style={{ gap: 4 }}>
                 {goal.waiting ? (

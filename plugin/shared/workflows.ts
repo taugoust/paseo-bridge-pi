@@ -215,6 +215,29 @@ export const goalPrSchema = z
     checkedAt: z.number().nonnegative(),
   })
   .strict();
+// Read-only Pi Auto VM diagnostics from the producer; bounded like the other display views.
+export const piAutoGoalViewSchema = z
+  .object({
+    draftId: id.nullable(),
+    checkedAt: z.number().int().nonnegative().max(8640000000000000).nullable(),
+    vm: z
+      .array(
+        z
+          .object({
+            kind: z.enum(["vm_launch", "vm_identity", "vm_boot"]),
+            key: z
+              .string()
+              .min(1)
+              .max(1024)
+              .regex(/^[^\0\r\n]+$/),
+            status: z.enum(["present", "gone", "unknown"]),
+          })
+          .strict(),
+      )
+      .max(1000),
+    summary: z.string().max(1000),
+  })
+  .strict();
 export const goalCheckSchema = z
   .object({
     command: z.string().min(1).max(1024),
@@ -274,6 +297,7 @@ export const delegatedGoalEntrySchema = z
       })
       .strict()
       .optional(),
+    piAuto: piAutoGoalViewSchema.optional(),
     policyRevision: z.number().int().positive().optional(),
     id: z.string().uuid(),
     revision: z.number().int().positive(),
