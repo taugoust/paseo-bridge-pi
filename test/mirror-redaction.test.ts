@@ -18,7 +18,9 @@ test("masks secrets in tool args and results sent to the Paseo mirror, not user 
     toolCallId: "t1",
     toolName: "bash",
     result: {
-      content: [{ type: "text", text: "pushed to https://theo:gho_abcdefghijklmnop1234@github.com" }],
+      content: [
+        { type: "text", text: "pushed to https://theo:gho_abcdefghijklmnop1234@github.com" },
+      ],
     },
   });
   assert.equal(end.result.content[0].text, "pushed to https://theo:***@github.com");
@@ -39,6 +41,31 @@ test("masks secrets in tool args and results sent to the Paseo mirror, not user 
   const user = { role: "user", content: [{ type: "text", text: "use token=abc123secret" }] };
   assert.deepEqual(redactMessageForMirror(user), user);
   assert.deepEqual(redactPiEventForMirror({ type: "message_end", message: user }).message, user);
+});
+
+test("masks bash and background_job command args, including the pi-agent-extensions hook values", () => {
+  const store = globalThis as { __paeRedactV1?: { redact(text: string): string } };
+  store.__paeRedactV1 = { redact: (text) => text.split("plainknownvalue").join("***") };
+  try {
+    const command = "echo AUTHORIZATION: basic eC1hY2Nlc3MtdG9rZW46ZmFrZQ==; echo plainknownvalue";
+    const bash = redactPiEventForMirror({
+      type: "tool_execution_start",
+      toolCallId: "t3",
+      toolName: "bash",
+      args: { command },
+    });
+    const job = redactPiEventForMirror({
+      type: "tool_execution_start",
+      toolCallId: "t4",
+      toolName: "background_job",
+      args: { action: "start", command },
+    });
+    const expected = "echo AUTHORIZATION: basic ***; echo ***";
+    assert.equal(bash.args.command, expected);
+    assert.equal(job.args.command, expected);
+  } finally {
+    delete store.__paeRedactV1;
+  }
 });
 
 test("uses the pi-agent-extensions redaction hook when it is loaded", () => {
