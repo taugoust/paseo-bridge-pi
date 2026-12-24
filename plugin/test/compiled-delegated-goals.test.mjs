@@ -2682,6 +2682,46 @@ test("a snapshot with a Pi Auto VM Goal parses and its VM view stays bounded", (
   );
 });
 
+test("a Goal's denial budget parses, and a malformed Goal drops only itself", () => {
+  const id = "11111111-1111-4111-8111-111111111111";
+  const budget = { total: 2, consecutive: 1, stopped: false };
+  const snapshot = (entries) => ({
+    protocol: 1,
+    sessionId: "session",
+    serviceEpoch: "11111111-1111-4111-8111-111111111112",
+    cwd: "/work",
+    model: null,
+    busy: false,
+    idle: true,
+    notice: null,
+    operationId: null,
+    operationAction: null,
+    protectedPaths: [],
+    dialog: null,
+    worktreeError: null,
+    worktreeLoading: false,
+    worktrees: [],
+    goal: null,
+    lastCompletion: null,
+    limits: { automaticTurns: null, noProgressTurns: null },
+    delegatedGoals: { version: 1, revision: 1, entries },
+  });
+  const denied = { ...entry(id, "paused"), denialBudget: budget };
+  const accepted = schemas.workflowSnapshotSchema.safeParse(snapshot([denied]));
+  assert.equal(accepted.success, true);
+  assert.deepEqual(accepted.data.delegatedGoals.entries[0].denialBudget, budget);
+  const malformed = {
+    ...entry("22222222-2222-4222-8222-222222222222"),
+    denialBudget: { total: -1, consecutive: 0, stopped: false },
+  };
+  const mixed = schemas.workflowSnapshotSchema.safeParse(snapshot([malformed, denied]));
+  assert.equal(mixed.success, true);
+  assert.deepEqual(
+    mixed.data.delegatedGoals.entries.map((goal) => goal.id),
+    [id],
+  );
+});
+
 test("planning wire contracts reject cross-goal cycles and mixed-action payloads", () => {
   const base = {
     ...entry("11111111-1111-4111-8111-111111111111"),

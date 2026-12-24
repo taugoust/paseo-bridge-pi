@@ -299,6 +299,15 @@ export const delegatedGoalEntrySchema = z
       .optional(),
     piAuto: piAutoGoalViewSchema.optional(),
     policyRevision: z.number().int().positive().optional(),
+    // Host-owned denial accounting carried across Pi Auto Drafts (pi-agent-extensions workflows/delegated-goals.ts).
+    denialBudget: z
+      .object({
+        total: z.number().int().nonnegative(),
+        consecutive: z.number().int().nonnegative(),
+        stopped: z.boolean(),
+      })
+      .strict()
+      .optional(),
     id: z.string().uuid(),
     revision: z.number().int().positive(),
     text: z.string().min(1).max(4000),
@@ -422,7 +431,16 @@ export const workflowSnapshotSchema = z
       .object({
         version: z.literal(1),
         revision: z.number().int().nonnegative(),
-        entries: z.array(delegatedGoalEntrySchema).max(1000),
+        // A malformed Goal drops only itself; the owner's other Goals still show.
+        entries: z
+          .array(z.unknown())
+          .max(1000)
+          .transform((entries) =>
+            entries.flatMap((entry) => {
+              const parsed = delegatedGoalEntrySchema.safeParse(entry);
+              return parsed.success ? [parsed.data] : [];
+            }),
+          ),
       })
       .strict()
       .optional(),
