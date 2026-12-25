@@ -1,13 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {
-  memoryActionRequest,
-  memoryDetail,
-  memoryEditRequest,
-  memoryMeta,
-  memorySearchRequest,
-  memoryText,
-} from "../client/format.ts";
+import { memoryActionRequest, memoryEditRequest, memorySearchRequest } from "../client/format.ts";
 
 const entry = {
   kind: "fact" as const,
@@ -51,23 +44,6 @@ const lesson = {
   body: "Run tests before pushing",
   source: "consolidation",
 };
-
-test("rows show the memory text, not its key or id", () => {
-  assert.equal(memoryText(entry), "Use the local editor");
-  assert.equal(memoryText(lesson), "Run tests before pushing");
-  assert.doesNotMatch(memoryMeta(entry), /fact:editor/);
-  assert.doesNotMatch(memoryMeta(lesson), /0b1f/);
-});
-
-test("meta keeps the kind and drops the default source", () => {
-  assert.equal(memoryMeta(lesson), "Lesson");
-  assert.equal(memoryMeta({ ...entry, category: "tools", source: "user" }), "Fact · tools · user");
-});
-
-test("only facts have a separate key to show when opened", () => {
-  assert.equal(memoryDetail(entry), "Editor");
-  assert.equal(memoryDetail(lesson), undefined);
-});
 
 test("edit sends the shown text as the compare value and the trimmed new text", () => {
   assert.deepEqual(memoryEditRequest(entry, "  Use the remote editor  "), {

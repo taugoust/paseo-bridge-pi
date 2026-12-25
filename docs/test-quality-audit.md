@@ -6,14 +6,10 @@
   package did not exercise configuration or runtime helpers.
 - `package.json`'s `test` glob runs `test/*.test.ts`, not `plugin/test/`;
   `test:plugin` is a separate entrypoint. Compiled plugin tests (for example
-  `compiled-server.test.mjs`) skip without `PASEO_PLUGIN_COMPILER`, and
-  `account-controls-core-contract.test.ts` skips without
-  `PI_AGENT_EXTENSIONS_SOURCE`. A green default test command does not establish
-  those integrations passed.
-- `test/model-sync.test.ts`'s final test matches source text in `index.ts` for
-  model/thinking RPC wiring; `test/session-stats.test.ts`'s final test does the
-  same for stats dispatch. Their earlier helper tests are useful, but these
-  string assertions cannot establish that commands actually reach the helpers.
+  `compiled-server.test.mjs`) require `PASEO_PLUGIN_COMPILER`. A green default
+  test command does not establish those integrations passed.
+- Source-text wiring assertions cannot establish that commands actually reach
+  their helpers.
 - `test/idle-preflight.test.ts` locally reimplements `isPiRequestAbortError`.
   Its classification assertion does not test the production classifier.
 - `plugin/test/compiled-server.test.mjs` uses a hand-built
@@ -100,9 +96,8 @@ the receipt proves `source: extension` and absent streaming behavior.
 
 A writable artifact copy drops `get_session_stats` dispatch. The same integration
 must fail its named stats case with `Unknown command: get_session_stats`; arbitrary
-startup/import errors are not counted as a killed mutant. The previously skipped
-native-reload test is now required in this constructor, uses the artifact and an
-allowlisted temporary environment, and fails if its executable is not supplied.
+startup/import errors are not counted as a killed mutant. Native bridge RPC
+reload coverage uses the artifact and an allowlisted temporary environment.
 Native files use `.integration.ts`, outside the default unit-test glob;
 `test:native` is explicit. No silent optional-integration skips are added to a
 passing unit count. Reload occurs only in the disposable fixture process.

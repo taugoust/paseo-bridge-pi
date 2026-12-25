@@ -42,15 +42,6 @@ On the patched Paseo server, Pi's existing native mode selector beside thinking 
 
 **Work** is an Explorer panel next to Memory. Its **Open Work** command-center action opens or moves the tab to Explorer. Work follows the focused Pi conversation when available; otherwise its compact source picker defaults to the most recently active Pi conversation and allows an explicit choice. Jobs, Agents, Worktrees, and Goals keep their selected section and scroll position. Closing the tab closes only the view, never the underlying work. The native n/m checklist remains separate. Paseo's native background-work status receives the Pi session's running background jobs and foreground tasks, including tasks waiting for input or permission; waiting-only jobs are omitted.
 
-### Work tab regression
-
-```sh
-PASEO_PLUGIN_COMPILER=/path/to/paseo/lib/paseo/packages/server/dist/server/server/plugins/compiler.js \
-  npm run test:work-tab
-```
-
-This compiles the production plugin with the host compiler and exercises native panel registration, source changes, view-state restoration, delayed scroll hydration, stale navigation and UI-only unmounts. Missing compiler dependencies fail rather than silently skip. The test does not replace a visual client review.
-
 ## Goals overview screen
 
 **Goals** in the sidebar (badged with the number of Needs-you items), **Open Goals** in
@@ -191,16 +182,6 @@ PASEO_PLUGIN_COMPILER=/path/to/paseo/packages/server/dist/server/server/plugins/
   node --experimental-strip-types --test plugin/test/compiled-*.test.mjs
 ```
 
-The tests verify closed-state task attention, explicit permission/questionnaire decisions, stale worker disabling, retained drafts/answers, close/reopen mutation locking, and private transport identity races. Compiled-bundle tests exercise the Paseo SDK plugin backend against the real private bridge socket. An opt-in integration test launches real `HeadlessForegroundManager` workers under Pi's RPC runtime and drives permission, questionnaire, fresh prompt, and Stop through that socket using a temporary deterministic provider (no model/network calls):
-
-```sh
-PAE_FOREGROUND_RUNTIME_TEST=1 \
-PI_AGENT_EXTENSIONS_SOURCE=/path/to/pi-agent-extensions \
-PI_TUI_TEST_PI=/nix/store/.../raw-pi/bin/pi \
-PASEO_PLUGIN_COMPILER=/path/to/paseo/packages/server/dist/server/server/plugins/compiler.js \
-  node --experimental-strip-types --test plugin/test/compiled-foreground-tasks-real-runtime.test.mjs
-```
-
-Set `PI_TUI_TEST_PI` to the raw immutable Pi executable, not an AgentSH/permission-gate wrapper. The test never inherits or reuses `PI_TUI_WORKER_LAUNCHER`; it explicitly binds the selected raw test Pi to the native `none` launch mode. The test creates no tmux panes, Paseo agents, workspaces, or persistent configuration. Its external runtime source is read-only.
+The tests verify closed-state task attention, explicit permission/questionnaire decisions, stale worker disabling, retained drafts/answers, close/reopen mutation locking, and private transport identity races. Compiled-bundle tests exercise the Paseo SDK plugin backend against the real private bridge socket.
 
 Automated validation passes with Paseo 0.11.4. Mobile/desktop visual confirmation after installation remains pending. Full plugin TypeScript declaration checking is not yet configured (the installed server SDK omits frontend type dependencies). Bridge TypeScript checking is covered by the root `npm run typecheck`.

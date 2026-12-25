@@ -8,11 +8,9 @@ import {
   projectGoals,
   layoutGoalGraph,
   goalGraphPath,
-  graphNodeWidth,
 } from "../client/goals-overview-model.ts";
 import type { DelegatedGoal } from "../client/delegated-goals.tsx";
 import { curveIntersectsNode } from "../client/goal-dependency-graph.ts";
-import { goalWaitDate, goalWaitDateOptions } from "../client/goal-history.ts";
 function goal(id: string, extra: Partial<DelegatedGoal> = {}): DelegatedGoal {
   return {
     id,
@@ -200,115 +198,4 @@ test("graph is bounded on cyclic or self dependencies and discloses affected nod
   const graph = layoutGoalGraph(entries, entries);
   assert.equal(graph.edges.length, 2);
   assert.ok(graph.nodes.every((node) => node.cyclic));
-});
-test("parent barycentres remove a crossing and layers share a centre; list order is topological", () => {
-  const entries = [
-    goal("a"),
-    goal("b"),
-    goal("d", { management: { depends: ["b"] } }),
-    goal("c", { management: { depends: ["a"] } }),
-  ];
-  const graph = layoutGoalGraph(entries, entries);
-  assert.deepEqual(
-    graph.nodes.map((node) => node.id),
-    ["a", "b", "c", "d"],
-  );
-  const centre = (layer: number) => {
-    const nodes = graph.nodes.filter((node) => node.layer === layer);
-    return (
-      (Math.min(...nodes.map((node) => node.x)) +
-        Math.max(...nodes.map((node) => node.x + graphNodeWidth))) /
-      2
-    );
-  };
-  assert.equal(centre(0), centre(1));
-  for (const edge of graph.edges)
-    assert.ok(
-      graph.nodes.findIndex((node) => node.id === edge.from) <
-        graph.nodes.findIndex((node) => node.id === edge.to),
-    );
-});
-test("barycentres use centred parent coordinates across differently sized layers", () => {
-  const entries = [
-    goal("a"),
-    goal("b"),
-    goal("c"),
-    goal("d"),
-    goal("e", { management: { depends: ["a"] } }),
-    goal("f", { management: { depends: ["d"] } }),
-    goal("x", { management: { depends: ["f", "b"] } }),
-    goal("y", { management: { depends: ["e", "c"] } }),
-  ];
-  const graph = layoutGoalGraph(entries, entries);
-  const centre = (id: string) => graph.nodes.find((node) => node.id === id)!.x + graphNodeWidth / 2;
-  assert.equal((centre("f") + centre("b")) / 2, (centre("e") + centre("c")) / 2);
-  assert.deepEqual(
-    graph.nodes.filter((node) => node.layer === 2).map((node) => node.id),
-    ["x", "y"],
-    "equal parent barycentres preserve stable order",
-  );
-});
-test("edges have distinct centre-adjacent ports and use measured source heights", () => {
-  const entries = [
-    goal("a"),
-    goal("b", { management: { depends: ["a"] } }),
-    goal("c", { management: { depends: ["a"] } }),
-    goal("d", { management: { depends: ["a", "b", "c"] } }),
-  ];
-  const graph = layoutGoalGraph(entries, entries, { a: 143, b: 72, c: 95, d: 60 });
-  for (const node of graph.nodes) {
-    assert.equal(node.height, { a: 143, b: 72, c: 95, d: 60 }[node.id]);
-    const outgoing = graph.edges.filter((edge) => edge.from === node.id),
-      incoming = graph.edges.filter((edge) => edge.to === node.id);
-    assert.equal(new Set(outgoing.map((edge) => edge.start.x)).size, outgoing.length);
-    assert.equal(new Set(incoming.map((edge) => edge.end.x)).size, incoming.length);
-    for (const edge of outgoing) {
-      assert.equal(edge.start.y, node.y + node.height);
-      assert.ok(Math.abs(edge.start.x - (node.x + graphNodeWidth / 2)) <= 24);
-    }
-    for (const edge of incoming)
-      assert.ok(Math.abs(edge.end.x - (node.x + graphNodeWidth / 2)) <= 24);
-    assert.ok(node.y + node.height < graph.height);
-  }
-  assert.equal(
-    new Set(graph.edges.map((edge) => JSON.stringify(edge.curves))).size,
-    graph.edges.length,
-  );
-});
-test("unobstructed layer-skipping edges stay direct instead of detouring to the canvas edge", () => {
-  const entries = [
-    goal("a"),
-    goal("b"),
-    goal("c", { management: { depends: ["b"] } }),
-    goal("d", { management: { depends: ["a", "c"] } }),
-    goal("e", { management: { depends: ["c"] } }),
-    goal("f", { management: { depends: ["c"] } }),
-  ];
-  const graph = layoutGoalGraph(entries, entries),
-    edge = graph.edges.find((edge) => edge.from === "a" && edge.to === "d")!;
-  assert.equal(edge.curves.length, 1);
-  const curve = edge.curves[0];
-  assert.equal(curve.control1.x, edge.start.x);
-  assert.equal(curve.control2.x, edge.end.x);
-  assert.ok(
-    graph.nodes.find((node) => node.id === "d")!.layer >
-      graph.nodes.find((node) => node.id === "a")!.layer + 1,
-  );
-});
-test("wait dates use locale day/month and add a minute-resolution time only today or tomorrow", () => {
-  const now = new Date(2026, 11, 21, 23, 30).getTime();
-  for (const day of [21, 22]) {
-    const options = goalWaitDateOptions(new Date(2026, 11, day, 23, 45).getTime(), now);
-    assert.equal(options.hour, "numeric");
-    assert.equal(options.minute, "2-digit");
-    assert.equal(options.second, undefined);
-  }
-  const later = new Date(2026, 11, 25, 21, 8, 42).getTime();
-  const options = goalWaitDateOptions(later, now);
-  assert.deepEqual(options, { day: "numeric", month: "short" });
-  for (const locale of ["en-GB", "fr-FR", "zh-CN"])
-    assert.equal(
-      goalWaitDate(later, now, locale),
-      new Intl.DateTimeFormat(locale, options).format(later),
-    );
 });

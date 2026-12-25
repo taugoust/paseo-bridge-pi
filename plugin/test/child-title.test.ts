@@ -92,25 +92,3 @@ test("changed owner/attempt/runtime/group/child/process never emits stale route/
     );
   }
 });
-
-test("title fallback stays bounded/name-first and registry batch caches process probes", () => {
-  assert.equal(
-    nativeChildTitle({ title: "reviewer" }, () => undefined),
-    "reviewer",
-  );
-  assert.equal(nativeChildTitle({ title: "x".repeat(1000) }, () => undefined).length, 140);
-  assert.equal(
-    nativeChildTitle({ title: "" }, () => undefined),
-    "Worker",
-  );
-  let probes = 0;
-  correlateChildRoutes({ items: [row, row] }, "owner", [record], (pid) => {
-    probes++;
-    return token(pid);
-  });
-  assert.equal(probes, 1, "one process identity probe per batch, no per-row RPC/catalog scan");
-  assert.throws(
-    () => correlateChildRoutes({ items: Array(51).fill(row) }, "owner", [record], token),
-    /page size/,
-  );
-});

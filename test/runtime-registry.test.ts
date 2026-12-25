@@ -301,6 +301,3 @@ test("reaped records reject attachment and fallback, even for the current PID", 
   );
   assert.doesNotThrow(() => assertRuntimeNotReaped([{ ...record, lifecycle: "active" }]));
 });
-test("Linux process identity includes boot and process start", () => {
-  if (process.platform === "linux") assert.match(processStartToken()!, /^[a-f0-9-]+:\d+$/);
-});

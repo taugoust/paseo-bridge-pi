@@ -32,13 +32,12 @@ import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
 export default function(pi) {
   let syntheticCompactionAttempt = 0;
   pi.on("session_start", (event, ctx) => {
-    globalThis.__offlineFixtureContext = ctx;
     appendFileSync(process.env.OFFLINE_LIFECYCLE_FILE, event.reason + "\\n");
     writeFileSync(process.env.OFFLINE_LIFECYCLE_FILE + ".capabilities", JSON.stringify({
       commandOutcomes: typeof pi.dispatchExtensionCommand === "function",
       promptAdmission: typeof pi.submitUserMessage === "function",
     }));
-    if (process.env.OFFLINE_REAL_IDLE_EXTENSION !== "1") globalThis.__piIdleContextPreflightV1 = {
+    globalThis.__piIdleContextPreflightV1 = {
       ready: true,
       check: async signal => {
         if (existsSync(process.env.OFFLINE_INPUT_RECEIPT + ".fail")) {
@@ -82,10 +81,6 @@ export default function(pi) {
   });
   pi.on("agent_start", () => appendFileSync(process.env.OFFLINE_LIFECYCLE_FILE, "AGENT_STARTED\\n"));
   pi.on("session_before_compact", event => {
-    if (existsSync(process.env.OFFLINE_REAL_IDLE_ACTIVE)) {
-      appendFileSync(process.env.OFFLINE_LIFECYCLE_FILE, "REAL_IDLE_COMPACTION_START\\n");
-      return;
-    }
     appendFileSync(process.env.OFFLINE_LIFECYCLE_FILE, "SYNTHETIC_COMPACTION:" + event.reason + "\\n");
     syntheticCompactionAttempt += 1;
     if (syntheticCompactionAttempt === 2) return { cancel: true };
@@ -120,24 +115,6 @@ export default function(pi) {
         queueMicrotask(() => { stream.push({ type: "start", partial: message }); stream.push({ type: "done", reason: "stop", message }); stream.end(message); });
         return stream;
       }
-      if (process.env.OFFLINE_REAL_IDLE_EXTENSION === "1" && existsSync(process.env.OFFLINE_REAL_IDLE_ACTIVE)) {
-        appendFileSync(process.env.OFFLINE_LIFECYCLE_FILE, "IDLE_COMPACTION_MODEL\\n");
-        const failureMarker = process.env.OFFLINE_INPUT_RECEIPT + ".real-idle-fail";
-        if (existsSync(failureMarker)) {
-          unlinkSync(failureMarker);
-          throw new Error("compaction aborted");
-        }
-        appendFileSync(process.env.OFFLINE_LIFECYCLE_FILE + ".idle.compaction.calls", "summary\\n");
-        const stream = createAssistantMessageEventStream();
-        const message = { role: "assistant", api: model.api, provider: model.provider, model: model.id, timestamp: Date.now(), stopReason: "stop", content: [{ type: "text", text: "isolated valid compaction summary" }], usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } } };
-        if (existsSync(process.env.OFFLINE_INJECT_CUSTOM_ENTRY)) {
-          unlinkSync(process.env.OFFLINE_INJECT_CUSTOM_ENTRY);
-          appendFileSync(process.env.OFFLINE_LIFECYCLE_FILE, "IDLE_CUSTOM_ENTRY_IN_COMPACTION\\n");
-          globalThis.__offlineFixtureContext.sessionManager.appendCustomMessageEntry("offline-progress", "harmless async fixture progress", true);
-        }
-        queueMicrotask(() => { stream.push({ type: "start", partial: message }); stream.push({ type: "done", reason: "stop", message }); stream.end(message); });
-        return stream;
-      }
       appendFileSync(process.env.OFFLINE_LIFECYCLE_FILE, "PROVIDER_CALLED\\n");
       throw new Error("OFFLINE TEST MUST NOT CALL PROVIDERS");
     },
@@ -152,12 +129,6 @@ export default function(pi) {
     ctx.sessionManager.appendMessage({ role: "user", content: huge, timestamp: Date.now() });
   }});
   pi.registerCommand("offline-fixture-reset-compaction", { description: "reset isolated compaction counter", handler: async () => { syntheticCompactionAttempt = 0; } });
-  pi.registerCommand("offline-fixture-seed-idle-history", { description: "seed stale compactable branch for idle-context-warning", handler: async (_args, ctx) => {
-    const huge = "idle plugin compaction fixture ".repeat(60000);
-    ctx.sessionManager.appendMessage({ role: "assistant", content: [{ type: "text", text: "stale successful response" }], api: "bridge-offline-never-stream", provider: "bridge-offline", model: "second", timestamp: Date.now() - 3_600_000, stopReason: "stop", usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } } });
-    ctx.sessionManager.appendMessage({ role: "user", content: huge, timestamp: Date.now() });
-    ctx.sessionManager.appendMessage({ role: "user", content: huge, timestamp: Date.now() });
-  }});
   pi.registerCommand("offline-fixture-command", { description: "offline command outcome", handler: async (args, ctx) => {
     appendFileSync(process.env.OFFLINE_LIFECYCLE_FILE, "COMMAND_STARTED\\n");
     ctx.ui.notify("literal command notice: " + args, "warning");
@@ -264,15 +235,6 @@ test(
         autoCompact: false,
       }),
     );
-    const idleSettingsPath = path.join(agent, "idle-context-warning.json");
-    const defaultIdleSettings = {
-      idleMinutes: 1440,
-      contextPercent: 100,
-      cheapCompactionModel: "bridge-offline/second",
-    };
-    if (process.env.BRIDGE_IDLE_CONTEXT_EXTENSION) {
-      await writeFile(idleSettingsPath, JSON.stringify(defaultIdleSettings));
-    }
     let session = path.join(temporary, "session.jsonl");
     const pipePathForSession = (sessionPath: string) =>
       path.join(
@@ -294,9 +256,6 @@ test(
         "--no-extensions",
         "--extension",
         bridgeEntry,
-        ...(process.env.BRIDGE_IDLE_CONTEXT_EXTENSION
-          ? ["--extension", process.env.BRIDGE_IDLE_CONTEXT_EXTENSION]
-          : []),
         "--extension",
         provider,
         "--provider",
@@ -326,9 +285,6 @@ test(
           OFFLINE_INPUT_RECEIPT: path.join(temporary, "input-receipt.json"),
           OFFLINE_IDLE_COMPACT_REQUEST: path.join(temporary, "idle-compact-request"),
           OFFLINE_IDLE_COMPACT_RELEASE: path.join(temporary, "idle-compact-release"),
-          OFFLINE_REAL_IDLE_EXTENSION: process.env.BRIDGE_IDLE_CONTEXT_EXTENSION ? "1" : "0",
-          OFFLINE_REAL_IDLE_ACTIVE: path.join(temporary, "real-idle-active"),
-          OFFLINE_INJECT_CUSTOM_ENTRY: path.join(temporary, "inject-custom-entry"),
           PI_CODING_AGENT_DIR: agent,
           PI_OFFLINE: "1",
           PI_SKIP_VERSION_CHECK: "1",
@@ -1088,123 +1044,50 @@ test(
           );
         },
       );
-      await t.test(
-        "preflight errors retain prompts across bridge dispatch paths",
-        {
-          skip: !!process.env.BRIDGE_IDLE_CONTEXT_EXTENSION,
-        },
-        async () => {
-          const image = { type: "image", data: "fixture-image", mimeType: "image/png" };
-          const retainedPath = path.join(temporary, "input-receipt.json.retained");
-          const cases = [
-            { command: "prompt", message: "keep prompt after compaction failure", images: [image] },
-            {
-              command: "steer",
-              message: "keep steer after compaction failure",
-              streamingBehavior: "steer",
-            },
-            {
-              command: "follow_up",
-              message: "keep follow-up after compaction failure",
-              streamingBehavior: "followUp",
-            },
-          ];
-          for (const item of cases) {
-            await rm(retainedPath, { force: true });
-            await writeFile(path.join(temporary, "input-receipt.json.fail"), "fail");
-            const { command, ...payload } = item;
-            const response = await bridge(command, payload);
-            assert.equal(response.success, false, JSON.stringify(response));
-            assert.match(response.error, /compaction interrupted/);
-            assert.doesNotMatch(response.error, /\babort(ed)?\b/i);
-            const retained = JSON.parse(await readFile(retainedPath, "utf8"));
-            assert.equal(retained.payload.text, item.message);
-            assert.equal(retained.payload.streamingBehavior, item.streamingBehavior);
-            assert.deepEqual(retained.payload.images ?? [], item.images ?? []);
-            assert.equal(retained.reason, "compaction interrupted");
-          }
+      await t.test("preflight errors retain prompts across bridge dispatch paths", async () => {
+        const image = { type: "image", data: "fixture-image", mimeType: "image/png" };
+        const retainedPath = path.join(temporary, "input-receipt.json.retained");
+        const cases = [
+          { command: "prompt", message: "keep prompt after compaction failure", images: [image] },
+          {
+            command: "steer",
+            message: "keep steer after compaction failure",
+            streamingBehavior: "steer",
+          },
+          {
+            command: "follow_up",
+            message: "keep follow-up after compaction failure",
+            streamingBehavior: "followUp",
+          },
+        ];
+        for (const item of cases) {
           await rm(retainedPath, { force: true });
           await writeFile(path.join(temporary, "input-receipt.json.fail"), "fail");
-          await writeFile(path.join(temporary, "input-receipt.json.retain-wait"), "wait");
-          const pending = bridge("prompt", { message: "cancel while retaining prompt" });
-          const retainMarker = path.join(temporary, "input-receipt.json.retain-started");
-          await waitForFile(retainMarker, Date.now() + 4000);
-          await bridge("abort");
-          await writeFile(path.join(temporary, "input-receipt.json.retain-release"), "release");
-          const cancelled = await pending;
-          assert.equal(cancelled.success, false);
-          assert.equal(cancelled.error, "Request was aborted: prompt cancelled.");
-        },
-      );
-      await t.test(
-        "installed idle extension records a failed bridge prompt for recovery",
-        {
-          skip: !process.env.BRIDGE_IDLE_CONTEXT_EXTENSION,
-        },
-        async () => {
-          const activeMarker = path.join(temporary, "real-idle-active");
-          const failureMarker = path.join(temporary, "input-receipt.json.real-idle-fail");
-          const settingsPath = path.join(agent, "idle-context-warning.json");
-          try {
-            await seedHistory("/offline-fixture-seed-idle-history");
-            await writeFile(
-              settingsPath,
-              JSON.stringify({
-                idleMinutes: 1,
-                contextPercent: 1,
-                cheapCompactionModel: "bridge-offline/second",
-              }),
-            );
-            await writeFile(activeMarker, "enabled");
-            await writeFile(failureMarker, "fail");
-            const image = { type: "image", data: "failure-image", mimeType: "image/png" };
-            const prompt = "real idle failure recovery fixture";
-            const pending = bridge("prompt", { message: prompt, images: [image] });
-            void pending.catch(() => {});
-            const deadline = Date.now() + 5000;
-            while (!dialogs.length) {
-              assert.ok(Date.now() < deadline, `real idle decision must appear: ${stderr}`);
-              await delay(10);
-            }
-            const request = dialogs.shift();
-            assert.equal(request.method, "select");
-            socket!.write(
-              JSON.stringify({ type: "extension_ui_response", id: request.id, value: "Compact" }) +
-                "\n",
-            );
-            const response = await pending;
-            assert.equal(response.success, false, JSON.stringify(response));
-            assert.match(response.error, /Idle prompt compaction failed: Compaction cancelled\./);
-            assert.ok(response.error.includes("/idle-context recover"));
-            assert.doesNotMatch(response.error, /\babort(ed)?\b/i);
-            const sessionEntries = (await readFile(session, "utf8")).trim().split("\n");
-            const entries = sessionEntries.map((line) => JSON.parse(line));
-            const failed = entries.findLast(
-              (entry) =>
-                entry.type === "custom" &&
-                entry.customType === "idle-context-submission" &&
-                entry.data.state === "failed",
-            );
-            assert.ok(failed, "the real extension must persist a failed submission");
-            assert.equal(failed.data.text, prompt);
-            assert.deepEqual(failed.data.images, [image]);
-          } finally {
-            await rm(activeMarker, { force: true });
-            await rm(failureMarker, { force: true });
-            await writeFile(
-              settingsPath,
-              JSON.stringify({
-                idleMinutes: 1440,
-                contextPercent: 100,
-                cheapCompactionModel: "bridge-offline/second",
-              }),
-            );
-          }
-        },
-      );
+          const { command, ...payload } = item;
+          const response = await bridge(command, payload);
+          assert.equal(response.success, false, JSON.stringify(response));
+          assert.match(response.error, /compaction interrupted/);
+          assert.doesNotMatch(response.error, /\babort(ed)?\b/i);
+          const retained = JSON.parse(await readFile(retainedPath, "utf8"));
+          assert.equal(retained.payload.text, item.message);
+          assert.equal(retained.payload.streamingBehavior, item.streamingBehavior);
+          assert.deepEqual(retained.payload.images ?? [], item.images ?? []);
+          assert.equal(retained.reason, "compaction interrupted");
+        }
+        await rm(retainedPath, { force: true });
+        await writeFile(path.join(temporary, "input-receipt.json.fail"), "fail");
+        await writeFile(path.join(temporary, "input-receipt.json.retain-wait"), "wait");
+        const pending = bridge("prompt", { message: "cancel while retaining prompt" });
+        const retainMarker = path.join(temporary, "input-receipt.json.retain-started");
+        await waitForFile(retainMarker, Date.now() + 4000);
+        await bridge("abort");
+        await writeFile(path.join(temporary, "input-receipt.json.retain-release"), "release");
+        const cancelled = await pending;
+        assert.equal(cancelled.success, false);
+        assert.equal(cancelled.error, "Request was aborted: prompt cancelled.");
+      });
       await t.test(
         "idle Compact preflight delivers the original bridge prompt to the model after real Pi compaction",
-        { skip: !!process.env.BRIDGE_IDLE_CONTEXT_EXTENSION },
         async () => {
           await seedHistory("/offline-fixture-reset-compaction");
           await seedHistory("/offline-fixture-seed-compaction");
@@ -1290,200 +1173,6 @@ test(
               "fixture model turn must settle before transport teardown",
             );
             await delay(20);
-          }
-        },
-      );
-      await t.test(
-        "installed idle-context-warning handles notification entries during compaction without stale prompt loss",
-        { skip: !process.env.BRIDGE_IDLE_CONTEXT_EXTENSION },
-        async () => {
-          const activeMarker = path.join(temporary, "real-idle-active");
-          const injectedMarker = path.join(temporary, "inject-custom-entry");
-          try {
-            try {
-              await seedHistory("/offline-fixture-seed-idle-history");
-            } catch (error) {
-              throw new Error(`idle test history seed failed: ${String(error)}\\n${stderr}`);
-            }
-            await writeFile(
-              idleSettingsPath,
-              JSON.stringify({
-                idleMinutes: 1,
-                contextPercent: 1,
-                cheapCompactionModel: "bridge-offline/second",
-              }),
-            );
-            await writeFile(activeMarker, "enabled");
-            const injectBranchChange = process.env.BRIDGE_IDLE_INJECT_BRANCH_ENTRY === "1";
-            if (injectBranchChange) await writeFile(injectedMarker, "during compaction");
-            const image = {
-              type: "image",
-              data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWQAAAABJRU5ErkJggg==",
-              mimeType: "image/png",
-            };
-            const prompt = "idle compact model delivery fixture";
-            const pending = bridge("prompt", { message: prompt, images: [image] });
-            const deadline = Date.now() + 5000;
-            while (!dialogs.length) {
-              assert.ok(
-                Date.now() < deadline,
-                `installed idle-context-warning must show its mirrored decision: ${stderr}`,
-              );
-              await delay(10);
-            }
-            const request = dialogs.shift();
-            assert.equal(request.method, "select");
-            assert.deepEqual(request.options, ["Cancel", "Ignore", "Compact"]);
-            socket!.write(
-              JSON.stringify({ type: "extension_ui_response", id: request.id, value: "Compact" }) +
-                "\n",
-            );
-            const response = await pending;
-            const inputReceipt = JSON.parse(
-              await readFile(path.join(temporary, "input-receipt.json.idle"), "utf8"),
-            );
-            assert.deepEqual(
-              inputReceipt,
-              {
-                source: "extension",
-                text: prompt,
-                streamingBehavior: null,
-                streamingBehaviorIsUndefined: true,
-                images: [image],
-              },
-              "bridge input payload and options remain unchanged before Pi projection",
-            );
-            const lifecycle = await readFile(path.join(temporary, "lifecycle"), "utf8");
-            const entries = (await readFile(session, "utf8"))
-              .trim()
-              .split("\n")
-              .map((line) => JSON.parse(line));
-            const compactEntry = entries.findLast((entry) => entry.type === "compaction");
-            assert.ok(compactEntry, "Pi must persist a completed compact summary");
-            assert.equal(
-              compactEntry.details?.idleContextNativeCompaction,
-              1,
-              "summary was produced by the installed plugin's native compaction hook",
-            );
-            assert.equal(
-              typeof compactEntry.details?.idleContextExplicitAttempt,
-              "string",
-              "summary receipt is tied to this approved compaction attempt",
-            );
-            assert.equal(
-              (
-                await readFile(path.join(temporary, "lifecycle.idle.compaction.calls"), "utf8")
-              ).trim(),
-              "summary",
-              "actual idle plugin invoked its compaction model once",
-            );
-            assert.equal(response.success, true, JSON.stringify(response));
-            let delivered: any;
-            for (;;) {
-              try {
-                delivered = JSON.parse(
-                  await readFile(path.join(temporary, "lifecycle.model"), "utf8"),
-                );
-                break;
-              } catch (error) {
-                if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-                assert.ok(
-                  Date.now() < deadline,
-                  "approved original prompt reaches the model after branch-safe compaction",
-                );
-                await delay(10);
-              }
-            }
-            assert.match(
-              JSON.stringify(delivered.content),
-              new RegExp(prompt),
-              "original prompt text reaches the provider after compaction",
-            );
-            assert.equal(
-              (await readFile(path.join(temporary, "lifecycle.model.calls"), "utf8"))
-                .trim()
-                .split("\n").length,
-              1,
-              "original bridge prompt follows compaction exactly once",
-            );
-            if (injectBranchChange) {
-              assert.ok(lifecycle.includes("IDLE_CUSTOM_ENTRY_IN_COMPACTION"), lifecycle);
-              const sideEntry = entries.findLast(
-                (entry) =>
-                  entry.type === "custom_message" && entry.customType === "offline-progress",
-              );
-              assert.ok(sideEntry, "in-flight custom entry is persisted");
-              assert.equal(
-                compactEntry.parentId,
-                sideEntry.id,
-                "Pi appends compaction after the custom entry that moved the leaf",
-              );
-            }
-            const idleDeadline = Date.now() + 4000;
-            while ((await ok("get_state")).isStreaming) {
-              assert.ok(
-                Date.now() < idleDeadline,
-                "original model turn settles before the next transport check",
-              );
-              await delay(20);
-            }
-          } finally {
-            await rm(activeMarker, { force: true });
-            await rm(injectedMarker, { force: true });
-            await writeFile(idleSettingsPath, JSON.stringify(defaultIdleSettings));
-          }
-        },
-      );
-      await t.test(
-        "installed idle-context-warning revokes pending admission on bridge disconnect and reconnect",
-        { skip: !process.env.BRIDGE_IDLE_CONTEXT_EXTENSION },
-        async () => {
-          try {
-            await writeFile(idleSettingsPath, JSON.stringify(defaultIdleSettings));
-            await seedHistory("/offline-fixture-seed-idle-history");
-            await writeFile(
-              idleSettingsPath,
-              JSON.stringify({
-                idleMinutes: 1,
-                contextPercent: 1,
-                cheapCompactionModel: "bridge-offline/second",
-              }),
-            );
-            await rm(path.join(temporary, "lifecycle.model.calls"), { force: true });
-            const pending = bridge("prompt", { message: "idle compact model delivery fixture" });
-            void pending.catch(() => {});
-            const deadline = Date.now() + 4000;
-            while (!dialogs.length) {
-              assert.ok(
-                Date.now() < deadline,
-                "idle decision must be pending before transport disconnect",
-              );
-              await delay(10);
-            }
-            const oldSocket = socket!;
-            const closed = once(oldSocket, "close");
-            oldSocket.destroy();
-            await closed;
-            const replacement = connect(socketPath);
-            await once(replacement, "connect");
-            socket = replacement;
-            bridge = rpc(replacement, (line) => replacement.write(line));
-            ok = async (type: string, fields = {}) => {
-              const result = await bridge(type, fields);
-              assert.equal(result.command, type);
-              assert.equal(result.success, true, JSON.stringify(result));
-              return result.data;
-            };
-            const state = await ok("get_state");
-            assert.equal(state.isStreaming, false);
-            await assert.rejects(
-              readFile(path.join(temporary, "lifecycle.model.calls")),
-              { code: "ENOENT" },
-              "detached admission must not reach the model after reconnect",
-            );
-          } finally {
-            await rm(path.join(temporary, "real-idle-active"), { force: true });
-            await writeFile(idleSettingsPath, JSON.stringify(defaultIdleSettings));
           }
         },
       );

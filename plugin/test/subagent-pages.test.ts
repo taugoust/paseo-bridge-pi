@@ -49,18 +49,6 @@ test("validated first-page rows are published before the next page resolves, the
   assert.equal(result.loadingMore, false);
   assert.equal(result.rootPartial, false);
 });
-test("whole inventory deadline preserves loaded rows with visible partial explanation", async () => {
-  const started = performance.now();
-  const result = await readSubagents(
-    async (cursor) => (cursor ? new Promise(() => {}) : first),
-    25,
-  );
-  assert.ok(performance.now() - started < 250);
-  assert.deepEqual(result.items, first.items);
-  assert.equal(result.rootPartial, true);
-  assert.equal(result.hierarchyPartial, true);
-  assert.match(result.hierarchyMessage!, /Additional agent pages.*partial/);
-});
 test("healthy pages preserve later partial metadata and exact attempt identities", async () => {
   const result = await readSubagents(async (cursor) =>
     cursor

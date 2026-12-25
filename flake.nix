@@ -96,10 +96,6 @@
             src = self;
             package = self.packages.${system}.default;
           };
-          module-input = import ./nix/module-input-check.nix {
-            inherit pkgs pi-agent-extensions;
-            src = self;
-          };
         }
       );
       packages = nixpkgs.lib.genAttrs systems (

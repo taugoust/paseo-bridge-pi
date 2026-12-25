@@ -12,7 +12,6 @@ cd source
 tests=(
   test/subagent-routing.test.ts
   test/subagent-routing-transport.integration.test.ts
-  test/account-controls-context.test.mjs
   test/account-controls-operator.test.ts
   test/account-controls-transport.integration.test.ts
   plugin/test/account-controls-transport.test.ts

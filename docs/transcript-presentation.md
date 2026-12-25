@@ -50,8 +50,6 @@ This does not claim whole-renderer or native-device identity: private sheets, vi
 
 ```sh
 PASEO_PLUGIN_COMPILER=/path/to/modified/compiler.js \
-  node --test plugin/test/compiled-transcript-canonical.test.mjs
-PASEO_PLUGIN_COMPILER=/path/to/modified/compiler.js \
 PI_EXTENSIONS_PRESENTATION=/path/to/pi-agent-extensions/shared/tool-presentation.ts \
   node --experimental-strip-types --test plugin/test/compiled-tool-presentation-transport.test.mjs
 node --experimental-strip-types --test \

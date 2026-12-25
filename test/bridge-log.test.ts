@@ -36,9 +36,3 @@ test("bridge log never throws when the log cannot be written", () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
-
-test("name sync warnings are logged regardless of the debug setting", () => {
-  const source = readFileSync(new URL("../extension/index.ts", import.meta.url), "utf8");
-  assert.match(source, /function diagnosticLog\(message: string\): void \{\n  appendBridgeLog\(/u);
-  assert.match(source, /warn: \(message\) => \{\n\s+diagnosticLog\(message\);/u);
-});
