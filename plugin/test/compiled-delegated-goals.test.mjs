@@ -24,7 +24,7 @@ await writeFile(
 );
 await writeFile(
   resolve(fixture, "index.server.ts"),
-  'import { goalStorySchema, workflowRequestSchema, goalReviewReferenceSchema, delegatedGoalEntrySchema } from "./shared/workflows"; export default function schemas() { return { goalStorySchema, workflowRequestSchema, goalReviewReferenceSchema, delegatedGoalEntrySchema }; }',
+  'import { goalStorySchema, workflowRequestSchema, goalReviewReferenceSchema, delegatedGoalEntrySchema, workflowSnapshotSchema } from "./shared/workflows"; export default function schemas() { return { goalStorySchema, workflowRequestSchema, goalReviewReferenceSchema, delegatedGoalEntrySchema, workflowSnapshotSchema }; }',
 );
 const { clientBundle, serverBundle } = await compilePlugin({
   client: resolve(fixture, "index.client.tsx"),
@@ -2614,6 +2614,118 @@ test("planning controls submit exact identities, retain evidence and reject stal
   assert.equal(calls[1].expectedEntryRevision, 3);
 });
 
+test("a snapshot with a Pi Auto VM Goal parses and its VM view stays bounded", () => {
+  const vm = {
+    ...entry("11111111-1111-4111-8111-111111111111", "active"),
+    child: {
+      taskId: "subagent-task-aaaaaaaaaaaaaaaaaaaaaaaa",
+      childId: "subagent-child-aaaaaaaaaaaaaaaaaaaaaaaa",
+      jobId: "subagent-job-aaaaaaaaaaaaaaaaaaaaaaaa",
+      attempt: 1,
+    },
+    piAuto: {
+      draftId: "draft-1",
+      checkedAt: 1,
+      vm: [{ kind: "vm_launch", key: "launch", status: "present" }],
+      summary: "Go VM resource checks. 1 present, 0 gone, 0 unknown.",
+    },
+  };
+  const snapshot = (entries) => ({
+    protocol: 1,
+    sessionId: "session",
+    serviceEpoch: "11111111-1111-4111-8111-111111111112",
+    cwd: "/work",
+    model: null,
+    busy: false,
+    idle: true,
+    notice: null,
+    operationId: null,
+    operationAction: null,
+    protectedPaths: [],
+    dialog: null,
+    worktreeError: null,
+    worktreeLoading: false,
+    worktrees: [],
+    goal: null,
+    lastCompletion: null,
+    limits: { automaticTurns: null, noProgressTurns: null },
+    delegatedGoals: { version: 1, revision: 1, entries },
+  });
+  assert.equal(schemas.workflowSnapshotSchema.safeParse(snapshot([vm])).success, true);
+  assert.equal(
+    schemas.workflowSnapshotSchema.safeParse(
+      snapshot([entry("22222222-2222-4222-8222-222222222222")]),
+    ).success,
+    true,
+  );
+  // An over-bound VM view drops only its own Goal; the owner's snapshot still parses.
+  const keptGoals = (piAuto) => {
+    const parsed = schemas.workflowSnapshotSchema.safeParse(snapshot([{ ...vm, piAuto }]));
+    assert.equal(parsed.success, true);
+    return parsed.data.delegatedGoals.entries.length;
+  };
+  assert.equal(keptGoals({ ...vm.piAuto, summary: "x".repeat(1001) }), 0);
+  assert.equal(keptGoals({ ...vm.piAuto, extra: true }), 0);
+  assert.equal(
+    keptGoals({
+      ...vm.piAuto,
+      vm: [{ kind: "vm_boot", key: "bad\nkey", status: "unknown" }],
+    }),
+    0,
+  );
+  assert.equal(
+    keptGoals({
+      ...vm.piAuto,
+      vm: Array.from({ length: 1001 }, (_, index) => ({
+        kind: "vm_identity",
+        key: `k${index}`,
+        status: "present",
+      })),
+    }),
+    0,
+  );
+});
+
+test("a Goal's denial budget parses, and a malformed Goal drops only itself", () => {
+  const id = "11111111-1111-4111-8111-111111111111";
+  const budget = { total: 2, consecutive: 1, stopped: false };
+  const snapshot = (entries) => ({
+    protocol: 1,
+    sessionId: "session",
+    serviceEpoch: "11111111-1111-4111-8111-111111111112",
+    cwd: "/work",
+    model: null,
+    busy: false,
+    idle: true,
+    notice: null,
+    operationId: null,
+    operationAction: null,
+    protectedPaths: [],
+    dialog: null,
+    worktreeError: null,
+    worktreeLoading: false,
+    worktrees: [],
+    goal: null,
+    lastCompletion: null,
+    limits: { automaticTurns: null, noProgressTurns: null },
+    delegatedGoals: { version: 1, revision: 1, entries },
+  });
+  const denied = { ...entry(id, "paused"), denialBudget: budget };
+  const accepted = schemas.workflowSnapshotSchema.safeParse(snapshot([denied]));
+  assert.equal(accepted.success, true);
+  assert.deepEqual(accepted.data.delegatedGoals.entries[0].denialBudget, budget);
+  const malformed = {
+    ...entry("22222222-2222-4222-8222-222222222222"),
+    denialBudget: { total: -1, consecutive: 0, stopped: false },
+  };
+  const mixed = schemas.workflowSnapshotSchema.safeParse(snapshot([malformed, denied]));
+  assert.equal(mixed.success, true);
+  assert.deepEqual(
+    mixed.data.delegatedGoals.entries.map((goal) => goal.id),
+    [id],
+  );
+});
+
 test("planning wire contracts reject cross-goal cycles and mixed-action payloads", () => {
   const base = {
     ...entry("11111111-1111-4111-8111-111111111111"),
@@ -2933,6 +3045,44 @@ test("the current-session goal shows its pull requests and their completion cond
   assert.ok(texts.includes('"name":"Clock"'), "the pending condition shows as running on its PR");
 });
 
+test("a Pi Auto VM goal shows one VM summary line in its details; native goals show none", () => {
+  const vm = {
+    ...entry("44444444-4444-4444-8444-444444444444", "active"),
+    child: {
+      taskId: "subagent-task-aaaaaaaaaaaaaaaaaaaaaaaa",
+      childId: "subagent-child-aaaaaaaaaaaaaaaaaaaaaaaa",
+      jobId: "subagent-job-aaaaaaaaaaaaaaaaaaaaaaaa",
+      attempt: 1,
+    },
+    piAuto: {
+      draftId: null,
+      checkedAt: 1,
+      vm: [],
+      summary: "VM running.",
+    },
+  };
+  const native = entry("55555555-5555-4555-8555-555555555555", "active");
+  const render = (goal) => {
+    const h = harness();
+    const props = {
+      registry: { version: 1, revision: 1, entries: [goal] },
+      colors,
+      identity: goal.id,
+      locked: false,
+      busy: false,
+      executionAvailable: true,
+      limits: {},
+      post: async () => false,
+    };
+    let nodes = h.draw(props);
+    button(nodes, goal.text).props.onPress();
+    nodes = openSection(h, props, "Details");
+    return JSON.stringify(nodes);
+  };
+  assert.ok(render(vm).includes(vm.piAuto.summary));
+  assert.ok(!render(native).includes(vm.piAuto.summary));
+});
+
 test("management form stays collapsed and submits structured saved Goal fields", async () => {
   const h = harness(),
     calls = [];
@@ -3192,6 +3342,42 @@ test("overview repo presentation keeps full-path filter/accessibility identity a
   );
   assert.equal(
     nodes.some((node) => node.props.testID === "goal-card-repo-none"),
+    false,
+  );
+});
+
+test("an overview card for a Pi Auto VM Goal shows its VM summary, not a host worker count", () => {
+  const seen = [];
+  const h = harness({
+    component(name, props) {
+      if (name === "Metadata") seen.push(props.children);
+    },
+  });
+  const vm = {
+    ...entry("vm-goal", "active"),
+    child: {
+      taskId: "subagent-task-aaaaaaaaaaaaaaaaaaaaaaaa",
+      childId: "subagent-child-aaaaaaaaaaaaaaaaaaaaaaaa",
+      jobId: "subagent-job-aaaaaaaaaaaaaaaaaaaaaaaa",
+      attempt: 1,
+    },
+    piAuto: { draftId: "draft-1", checkedAt: 1, vm: [], summary: "VM stopped." },
+  };
+  h.draw({
+    overview: { compact: false },
+    registry: { version: 1, revision: 1, entries: [vm] },
+    colors,
+    identity: "vm-overview",
+    locked: true,
+    busy: false,
+    executionAvailable: true,
+    model: null,
+    limits: { automaticTurns: null, noProgressTurns: null },
+    post: async () => {},
+  });
+  assert.ok(seen.includes("VM stopped."));
+  assert.equal(
+    seen.some((text) => typeof text === "string" && text.startsWith("Coordinator")),
     false,
   );
 });

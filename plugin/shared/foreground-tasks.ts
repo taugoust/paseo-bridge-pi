@@ -70,7 +70,8 @@ const interactionInput = z.discriminatedUnion("kind", [
   z
     .object({
       kind: z.literal("permission"),
-      title: z.string().max(1000),
+      // Matches the worker-interaction producer bound (2048 bytes); AgentSH titles reach 1024.
+      title: z.string().max(2048),
       options: z.array(z.string().max(2000)).max(100),
       detail: z.string().max(12000).optional(),
     })

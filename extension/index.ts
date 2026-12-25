@@ -124,6 +124,7 @@ import { CanonicalNameSync } from "./canonical-name-sync.js";
 import { createPaseoWsConnection } from "./paseo-ws.js";
 import { applyRemoteModel } from "./model-sync.js";
 import { normalizePiEventForPaseo } from "./tool-result-normalization.js";
+import { redactMessageForMirror, redactPiEventForMirror } from "./mirror-redaction.ts";
 import { SubagentTaskProjection, projectSubagentMessages } from "./subagent-task-projection.js";
 import { TurnVisibilityProjection } from "./turn-visibility.js";
 import { resolvePaseoChildRuntimeLink } from "./read-only-runtime-link.js";
@@ -1271,7 +1272,7 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
           const history = sm
             ? buildProjectedHistory(sm.getEntries(), sm.getLeafId(), sessionManagerApi)
             : { messages: [], projectedEntries: [] };
-          const messages = projectSubagentMessages(history.messages);
+          const messages = projectSubagentMessages(history.messages).map(redactMessageForMirror);
           send(success(id, type, { messages }));
           return;
         }
@@ -2993,7 +2994,7 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
       const normalized = normalizePiEventForPaseo(event);
       for (const visible of turnVisibility.project(normalized as Record<string, any>)) {
         for (const projected of subagentTaskProjection.project(visible)) {
-          send(projected);
+          send(redactPiEventForMirror(projected));
         }
       }
     });
