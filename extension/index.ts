@@ -2861,10 +2861,16 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
     preflightAbortController.abort();
     preflightAbortController = new AbortController();
     latestCtx = ctx;
+    const startEpoch = sessionEpoch;
     const retained =
       event.reason === "reload"
-        ? takeBridgeAfterReload(ctx.sessionManager.getSessionFile())
+        ? await takeBridgeAfterReload(ctx.sessionManager.getSessionFile())
         : (discardRetainedBridge(), undefined);
+    if (startEpoch !== sessionEpoch) {
+      // The session ended while old endpoints were draining.
+      retained?.transport.close();
+      return;
+    }
     try {
       const force = ["1", "true", "on"].includes(
         (process.env.PI_PASEO_BRIDGE_FORCE ?? "").toLowerCase(),

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { connect } from "node:net";
 import { lstat } from "node:fs/promises";
 import { StringDecoder } from "node:string_decoder";
+import { retryWhileEndpointRestarts } from "./endpoint-retry.ts";
 
 export type HarnessReadOnlyDescriptor = {
   version: 1;
@@ -35,11 +36,21 @@ export function validateHarnessReadOnlyDescriptor(
   );
 }
 
-export async function callHarnessReadOnly(
+export function callHarnessReadOnly(
   descriptor: HarnessReadOnlyDescriptor,
   method: string,
   payload: Record<string, unknown>,
   timeoutMs = 5000,
+): Promise<unknown> {
+  return retryWhileEndpointRestarts(() =>
+    callHarnessReadOnlyOnce(descriptor, method, payload, timeoutMs),
+  );
+}
+async function callHarnessReadOnlyOnce(
+  descriptor: HarnessReadOnlyDescriptor,
+  method: string,
+  payload: Record<string, unknown>,
+  timeoutMs: number,
 ): Promise<unknown> {
   const id = randomUUID();
   const frame = `${JSON.stringify({

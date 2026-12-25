@@ -6,6 +6,7 @@ import {
   writeAccountControlsDescriptor,
   removeAccountControlsDescriptor,
 } from "./account-controls-operator.js";
+import { retireServer } from "./endpoint-retirement.js";
 
 // Reuse the audited private descriptor writer in an isolated BTW directory.
 export function btwSocketPath(bridgeSocket) {
@@ -100,14 +101,22 @@ export function createBtwEndpoint(pipePath, callbacks, wireType = "btw", suffix 
       fs.chmodSync(socketPath, 0o600);
     } catch {}
   });
+  const unlink = () => {
+    try {
+      fs.unlinkSync(socketPath);
+    } catch {}
+  };
   return {
     close() {
       for (const socket of sockets) socket.destroy();
       sockets.clear();
       server.close();
-      try {
-        fs.unlinkSync(socketPath);
-      } catch {}
+      unlink();
+    },
+    async retire(drainMs) {
+      await retireServer(server, () => sockets, drainMs);
+      sockets.clear();
+      unlink();
     },
   };
 }

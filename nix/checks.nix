@@ -83,7 +83,8 @@ pkgs.runCommand "paseo-bridge-pi-pure-helpers"
       plugin/test/private-account-json.test.ts plugin/test/goal-title.test.ts \
       plugin/test/worktree-checkout-stats.test.ts plugin/test/worktree-diff-stats.test.ts \
       plugin/test/worktree-groups.test.ts plugin/test/status-presentation.test.ts \
-      test/turn-end-frame.test.ts test/turn-visibility.test.ts
+      test/turn-end-frame.test.ts test/turn-visibility.test.ts \
+      test/reload-endpoint-handoff.test.ts
     tsc --noEmit --module esnext --moduleResolution bundler --target es2022 \
       --skipLibCheck --allowImportingTsExtensions \
       plugin/test/status-presentation.types.ts plugin/client/status-presentation.ts

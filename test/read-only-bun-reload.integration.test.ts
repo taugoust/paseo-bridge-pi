@@ -26,7 +26,7 @@ test(
     const fixture = `import {writeFileSync,chmodSync} from 'node:fs';
 import {BridgeTransport,retainBridgeForReload,takeBridgeAfterReload} from './extension/bridge-transport.js';
 export default function(pi){process.umask(0o022);let t;
-pi.on('session_start',()=>{t=takeBridgeAfterReload('fixture-session')?.transport??new BridgeTransport('fixture-session',process.env.FIXTURE_SOCKET);
+pi.on('session_start',async()=>{t=(await takeBridgeAfterReload('fixture-session'))?.transport??new BridgeTransport('fixture-session',process.env.FIXTURE_SOCKET);
 t.bind({command:async()=>{},attached(){},detached(){},error(){},harnessReadOnly:async q=>{if(q.runtimeEpoch!==t.operatorEpoch||q.capability!==t.harnessReadOnlyCapability)throw Error('stale');return {sessionId:'fixture-session',messages:Array.from({length:500},(_,i)=>({id:i,text:'🌍'.repeat(150)}))};}});
 if(!t.connected)t.start();if(import.meta.url.includes('/old-package/'))chmodSync(t.harnessReadOnlySocketPath,0o600);
 writeFileSync(process.env.FIXTURE_DESCRIPTOR,JSON.stringify({version:1,socketPath:t.harnessReadOnlySocketPath,capability:t.harnessReadOnlyCapability,agentId:'fixture-agent',sessionId:'fixture-session',runtimeEpoch:t.operatorEpoch,entry:import.meta.url}),{mode:0o600});});

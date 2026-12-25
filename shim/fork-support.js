@@ -268,23 +268,35 @@ export function readLiveForkSnapshot(sessionFile) {
     ? path.join(process.env.XDG_RUNTIME_DIR, "pi-paseo")
     : path.join(os.homedir(), ".pi", "paseo-bridge");
   const socketPath = `${record?.bridgeSocket || path.join(dir, `${key.slice(0, 20)}.sock`)}.fork`;
+  // A Pi /reload restarts this endpoint. Retry a missing or refusing socket briefly.
   const script = `
     const net = require('node:net');
-    const socket = net.connect(process.argv[1]);
-    let buffer = '';
-    socket.setTimeout(5000, () => process.exit(2));
-    socket.on('error', () => process.exit(2));
-    socket.on('data', chunk => {
-      buffer += chunk;
-      let end;
-      while ((end = buffer.indexOf('\\n')) !== -1) {
-        const line = buffer.slice(0,end); buffer = buffer.slice(end+1);
-        let value; try { value = JSON.parse(line); } catch { continue; }
-        if (value.id === 'fork-snapshot' && value.type === 'response') {
-          process.stdout.write(JSON.stringify(value)); socket.end();
+    const retryUntil = Date.now() + 1000;
+    const attempt = () => {
+      const socket = net.connect(process.argv[1]);
+      let buffer = '';
+      socket.setTimeout(5000, () => process.exit(2));
+      socket.on('error', error => {
+        if ((error.code === 'ENOENT' || error.code === 'ECONNREFUSED') && Date.now() < retryUntil) {
+          socket.destroy();
+          setTimeout(attempt, 50);
+          return;
         }
-      }
-    });`;
+        process.exit(2);
+      });
+      socket.on('data', chunk => {
+        buffer += chunk;
+        let end;
+        while ((end = buffer.indexOf('\\n')) !== -1) {
+          const line = buffer.slice(0,end); buffer = buffer.slice(end+1);
+          let value; try { value = JSON.parse(line); } catch { continue; }
+          if (value.id === 'fork-snapshot' && value.type === 'response') {
+            process.stdout.write(JSON.stringify(value)); socket.end();
+          }
+        }
+      });
+    };
+    attempt();`;
   const result = spawnSync(process.execPath, ["-e", script, socketPath], {
     encoding: "utf8",
     timeout: 6000,

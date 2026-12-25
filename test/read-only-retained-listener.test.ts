@@ -108,7 +108,7 @@ test("reload replaces legacy64KiB readonly listener without replacing provider s
     await once(stalled, "connect");
     const stalledClosed = once(stalled, "close");
     retainBridgeForReload(transport, "agent", false);
-    assert.equal(takeBridgeAfterReload("session")?.transport, transport);
+    assert.equal((await takeBridgeAfterReload("session"))?.transport, transport);
     await stalledClosed;
     transport.bind(callbacks);
     assert.notEqual(
