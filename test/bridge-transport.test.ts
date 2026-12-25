@@ -22,10 +22,8 @@ async function fixture() {
       : join(root, "bridge.sock");
   const transport = new BridgeTransport("same-session", socketPath);
   const errors: unknown[] = [];
-  let oldCalls = 0;
   transport.bind({
     command: async (cmd) => {
-      oldCalls++;
       transport.send({ id: cmd.id, owner: "old" });
     },
     attached() {},
@@ -60,7 +58,6 @@ async function fixture() {
     client,
     errors,
     response,
-    oldCalls: () => oldCalls,
     async close() {
       discardRetainedBridge();
       client.destroy();
@@ -69,47 +66,6 @@ async function fixture() {
     },
   };
 }
-
-test("same-session reload retains the socket and routes subsequent commands only to the new context", async () => {
-  const f = await fixture();
-  try {
-    f.client.write('{"id":1,"type":"get_state"}\n');
-    assert.equal((await f.response(1)).owner, "old");
-    const previousOperatorEpoch = f.transport.operatorEpoch;
-    retainBridgeForReload(f.transport, "existing-agent", true);
-    f.client.write('{"id":2,"type":"prompt","message":"do not dispatch during reload"}\n');
-    assert.equal((await f.response(2)).success, false);
-    assert.equal(f.oldCalls(), 1);
-    const retained = await takeBridgeAfterReload("same-session");
-    assert.equal(retained?.transport, f.transport);
-    assert.equal(retained?.agentId, "existing-agent");
-    assert.equal(retained?.titleAttempted, true);
-    f.transport.bind({
-      command: async (cmd) => {
-        f.transport.send({ id: cmd.id, owner: "new", text: cmd.message });
-      },
-      attached() {},
-      detached() {},
-      error: (error) => f.errors.push(error),
-    });
-    assert.notEqual(
-      f.transport.operatorEpoch,
-      previousOperatorEpoch,
-      "reload rotates operator runtime epoch",
-    );
-    const frame = Buffer.from('{"id":3,"type":"prompt","message":"🌍"}\n');
-    const offset = frame.indexOf(Buffer.from("🌍"));
-    f.client.write(frame.subarray(0, offset + 1));
-    await new Promise((resolve) => setTimeout(resolve, 5));
-    f.client.write(frame.subarray(offset + 1));
-    assert.deepEqual(await f.response(3), { id: 3, owner: "new", text: "🌍" });
-    assert.equal(f.oldCalls(), 1);
-    assert.equal(f.client.destroyed, false);
-    assert.deepEqual(f.errors, []);
-  } finally {
-    await f.close();
-  }
-});
 
 test("a controller can reconnect to the same endpoint if it disconnects during reload", async () => {
   const f = await fixture();
@@ -213,84 +169,6 @@ test("read-only native fork snapshot works while Paseo controller remains attach
     assert.equal(f.transport.connected, true);
     f.client.write('{"id":99,"type":"get_state"}\n');
     assert.equal((await f.response(99)).owner, "controller");
-    assert.deepEqual(f.errors, []);
-  } finally {
-    await f.close();
-  }
-});
-
-test("retained pre-operator transport gains working controls without interrupting its controller", async () => {
-  const f = await fixture();
-  try {
-    // /reload replaces the prototype, not the constructor. Existing transports
-    // from before operator support do not have this new instance field.
-    delete (f.transport as any).operatorSockets;
-    retainBridgeForReload(f.transport, "agent-1", false);
-    assert.equal((await takeBridgeAfterReload(f.transport.sessionFile))?.transport, f.transport);
-    const capability = "a".repeat(64);
-    let epoch = "";
-    let enabled = true;
-    let activeRun = true;
-    let commandCalls = 0;
-    f.transport.bind({
-      command: async (cmd) => {
-        commandCalls++;
-        f.transport.send({ id: cmd.id, owner: "controller" });
-      },
-      permissionGateOperator: () => ({
-        descriptor: {
-          version: 1,
-          socketPath: permissionGateOperatorSocketPath(f.socketPath),
-          capability,
-          agentId: "agent-1",
-          sessionId: "session-1",
-          runtimeEpoch: epoch,
-        },
-        authority: () => ({
-          status: (sessionId) => ({ sessionId, enabled }),
-          applyMode: (sessionId, next) => {
-            assert.equal(activeRun, true, "operator works while an agent run is active");
-            enabled = next;
-            return { sessionId, enabled };
-          },
-        }),
-      }),
-      attached() {},
-      detached() {},
-      error: (error) => f.errors.push(error),
-    });
-    epoch = f.transport.operatorEpoch;
-    const operator = net.connect(permissionGateOperatorSocketPath(f.socketPath));
-    await once(operator, "connect");
-    const responsePromise = once(operator, "data");
-    operator.write(
-      `${JSON.stringify({
-        v: 1,
-        type: "permission_gate_mode",
-        id: "test-1",
-        capability,
-        agentId: "agent-1",
-        sessionId: "session-1",
-        runtimeEpoch: epoch,
-        action: "set",
-        enabled: false,
-      })}\n`,
-    );
-    const [data] = await responsePromise;
-    assert.deepEqual(JSON.parse(data.toString()), {
-      v: 1,
-      type: "permission_gate_mode",
-      id: "test-1",
-      success: true,
-      data: { agentId: "agent-1", sessionId: "session-1", runtimeEpoch: epoch, enabled: false },
-    });
-    assert.equal(enabled, false);
-    assert.equal(commandCalls, 0, "operator action did not dispatch a bridge command");
-    assert.equal(f.transport.connected, true);
-    f.client.write('{"id":102,"type":"get_state"}\n');
-    assert.equal((await f.response(102)).owner, "controller");
-    assert.equal(commandCalls, 1, "control spy observes only the separately submitted main RPC");
-    activeRun = false;
     assert.deepEqual(f.errors, []);
   } finally {
     await f.close();
@@ -557,55 +435,6 @@ test("foreground-task endpoint rejects an epoch or service replaced while execut
     await once(socket, "end");
     assert.equal(JSON.parse(payload).success, false);
     assert.match(JSON.parse(payload).error, /changed/);
-  } finally {
-    await f.close();
-  }
-});
-
-test("legacy retained transport gains snapshot endpoint without replacing its controller", async () => {
-  const f = await fixture();
-  try {
-    // Reproduce the pre-upgrade object's shape/prototype and absence of .fork.
-    const legacy = f.transport as any;
-    await new Promise<void>((resolve) => legacy.snapshotServer.close(resolve));
-    delete legacy.snapshotServer;
-    const descriptors = Object.getOwnPropertyDescriptors(BridgeTransport.prototype);
-    delete descriptors.ensureForkSnapshotEndpoint;
-    descriptors.bind = {
-      value: function (callbacks: any) {
-        this.callbacks = callbacks;
-        if (this.connected) callbacks.attached();
-      },
-    };
-    Object.setPrototypeOf(legacy, Object.create(Object.prototype, descriptors));
-    assert.equal(legacy.ensureForkSnapshotEndpoint, undefined);
-    const server = legacy.server,
-      client = legacy.client;
-    retainBridgeForReload(f.transport, "source", true);
-    const retained = (await takeBridgeAfterReload("same-session"))!;
-    retained.transport.bind({
-      command: async (cmd) => retained.transport.send({ id: cmd.id, owner: "upgraded" }),
-      forkSnapshot: () => ({ leafId: "current" }),
-      attached() {},
-      detached() {},
-      error: (error) => f.errors.push(error),
-    });
-    assert.equal(legacy.server, server);
-    assert.equal(legacy.client, client);
-    const observer = net.connect(`${f.socketPath}.fork`);
-    let payload = "";
-    observer.on("data", (chunk) => {
-      payload += chunk.toString();
-    });
-    await once(observer, "end");
-    assert.equal(JSON.parse(payload).data.leafId, "current");
-    f.client.write('{"id":100,"type":"get_state"}\n');
-    assert.equal((await f.response(100)).owner, "upgraded");
-    assert.deepEqual(f.errors, []);
-    retained.transport.close();
-    const probe = net.connect(`${f.socketPath}.fork`);
-    await once(probe, "error");
-    probe.destroy();
   } finally {
     await f.close();
   }

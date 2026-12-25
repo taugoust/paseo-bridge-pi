@@ -32,11 +32,5 @@ Reload/reattach bridge providers and hydrate their history so already-loaded
 legacy descriptors are hidden too. A stale provider must not be accepted as
 migration evidence merely because new launches are clean.
 
-`test/subagent-paseo-consumer.test.ts` runs against the compiled production
-adapter, extension host, RPC private routing, and descriptor store via
-`PASEO_SUBAGENT_ADAPTER_MODULE`. It covers live calls, history, reconnect,
-preloaded descriptors, retained transcripts, and unrelated native integrations.
-The Nix checkPhase includes this test, but ordinary builds currently have
-`doCheck = false`; run it explicitly against the installed output. Projection
-tests retain error and outcome coverage. Deployment and live Work list/conversation checks are owned by
+Projection tests retain error and outcome coverage. Deployment and live Work list/conversation checks are owned by
 the coordinating agent; no deployment is performed by this change.

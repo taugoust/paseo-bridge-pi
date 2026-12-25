@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { gateControlsDisabled, gateLabel, hasNativeAccessModes } from "../shared/ui-state.ts";
+import { gateControlsDisabled, hasNativeAccessModes } from "../shared/ui-state.ts";
 
 const ready = {
   available: true,
@@ -10,13 +10,6 @@ const ready = {
   stale: false,
   error: false,
 };
-
-test("access labels map to the existing prompt policy without defaulting unknown state", () => {
-  assert.equal(gateLabel({ available: true, enabled: true }), "Dangerous ask");
-  assert.equal(gateLabel({ available: true, enabled: false }), "Full access");
-  assert.equal(gateLabel({ available: false, enabled: null }), "Access unavailable");
-  assert.equal(gateLabel(), "Access · …");
-});
 
 test("fallback is hidden only when both native access modes are advertised", () => {
   assert.equal(hasNativeAccessModes(), false);

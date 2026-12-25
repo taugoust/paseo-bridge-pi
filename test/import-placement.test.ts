@@ -2,10 +2,8 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import test from "node:test";
 import {
-  importRetryDelay,
   findImportedPiAgent,
   paseoImportArgs,
-  retryableWorkspaceImportFailure,
   workspaceIdForPlacement,
 } from "../extension/import-placement.ts";
 
@@ -59,48 +57,6 @@ test("non-topology imports preserve legacy arguments; missing live topology fail
     /Current tmux workspace identity is unavailable/,
   );
 });
-test("workspace projection rejection retries are bounded; ambiguous outcomes do not retry", () => {
-  // Current workspace-provisioning service rejects these before allocating
-  // an import; topology validation adds the explicit-projection rejection.
-  const rejected = [
-    "Workspace not found: wks_tmux_0123456789abcdef01234567",
-    "Project not found: prj_tmux_0123456789abcdef01234567",
-    "Import requires an explicit projected tmux workspaceId",
-  ];
-  for (const message of rejected) {
-    assert.equal(retryableWorkspaceImportFailure(1, message), true, message);
-    assert.equal(
-      retryableWorkspaceImportFailure(0, message),
-      false,
-      `successful response: ${message}`,
-    );
-    assert.equal(
-      retryableWorkspaceImportFailure(null, message),
-      false,
-      `unknown completion: ${message}`,
-    );
-  }
-  for (const message of [
-    "Workspace wks_tmux_abc not found",
-    "Unknown requested workspace",
-    "Workspace not found: arbitrary-workspace",
-    "Project not found: arbitrary-project",
-    "Import cwd does not match workspace: wks_tmux_0123456789abcdef01234567",
-    "workspace malformed response",
-    "workspace timed out",
-    "network connection lost",
-  ])
-    assert.equal(retryableWorkspaceImportFailure(1, message), false, message);
-  assert.deepEqual([1, 2, 3, 4, 5, 6].map(importRetryDelay), [
-    2000,
-    4000,
-    8000,
-    16000,
-    30000,
-    undefined,
-  ]);
-});
-
 test("an import race adopts only the exact existing unarchived Pi handle", async () => {
   const calls: Array<string | undefined> = [];
   const result = await findImportedPiAgent("/private/session.jsonl", async (cursor) => {

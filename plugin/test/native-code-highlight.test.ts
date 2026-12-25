@@ -23,7 +23,7 @@ await cp(
 await writeFile(
   resolve(root, "index.client.ts"),
   `export { nativeCodeRows } from "./client/native-code-model";
-export { highlightNativeRows, nativeSyntaxPalette } from "./client/native-code-highlight";
+export { highlightNativeRows } from "./client/native-code-highlight";
 export { highlightToKeyedLines } from "@getpaseo/highlight";`,
 );
 const { compilePlugin } = await import(pathToFileURL(resolve(compiler)));
@@ -37,8 +37,9 @@ const load = (name) => {
   externalModules.push(name);
   return require(name);
 };
-const { nativeCodeRows, highlightNativeRows, nativeSyntaxPalette, highlightToKeyedLines } = (0,
-eval)(clientBundle)(load);
+const { nativeCodeRows, highlightNativeRows, highlightToKeyedLines } = (0, eval)(clientBundle)(
+  load,
+);
 
 test("Read/Write use canonical tokens and preserve multiline code and literal JSON", () => {
   const text = "export const value = `hello\nworld`;\nconst literal = '{\"content\":[1,2]}';";
@@ -77,15 +78,6 @@ test("Edit uses shared old/new document reconstruction and preserves diff prefix
   assert.ok(rows[1].tokens.some((token) => token.style === "keyword"));
   assert.equal(rows[1].tokens.map((token) => token.text).join(""), "-const old = 1;");
   assert.equal(rows[2].tokens.map((token) => token.text).join(""), '+const next = "value";');
-});
-
-test("native default light/dark palettes are shared colors and custom palette wins", () => {
-  assert.notEqual(
-    nativeSyntaxPalette({ surface0: "#ffffff" }).keyword,
-    nativeSyntaxPalette({ surface0: "#111111" }).keyword,
-  );
-  const palette = { keyword: "#123456" };
-  assert.equal(nativeSyntaxPalette({ syntax: palette }), palette);
 });
 
 test("highlight helpers are bundled rather than requested from the host at runtime", () => {

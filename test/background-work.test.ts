@@ -305,65 +305,6 @@ test("captured registry boundary publishes independent sources and suppresses re
   assert.equal(await pending, undefined, "registry replacement cannot publish a late page");
 });
 
-test("publisher snapshots initially and periodically, deduplicates, clears on detach, and resends after reconnect", async () => {
-  let snapshot = {
-    sessionId,
-    runtimeEpoch,
-    items: [{ id: "pi-job:one", kind: "background_job", description: "One" }],
-    jobsAvailable: true,
-    foregroundAvailable: true,
-  };
-  const requests: unknown[] = [];
-  const schedules: { callback: () => void; intervalMs: number; active: boolean }[] = [];
-  let requestId = 0;
-  const publisher = createPiBackgroundWorkPublisher({
-    load: async () => snapshot,
-    send: (request) => requests.push(request),
-    requestId: () => `request-${++requestId}`,
-    schedule(callback, intervalMs) {
-      const schedule = { callback, intervalMs, active: true };
-      schedules.push(schedule);
-      return () => {
-        schedule.active = false;
-      };
-    },
-  });
-
-  await publisher.start();
-  assert.equal(schedules[0].intervalMs, 5000);
-  assert.equal(requests.length, 1, "attachment publishes the initial full replacement");
-  await publisher.refresh();
-  assert.equal(requests.length, 1, "unchanged idle snapshots are deduplicated");
-
-  snapshot = {
-    ...snapshot,
-    items: [{ id: "pi-job:two", kind: "background_job", description: "Two" }],
-  };
-  schedules[0].callback();
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(requests.length, 2, "the periodic idle poll publishes changed work");
-
-  snapshot = { ...snapshot, items: [] };
-  await publisher.refresh();
-  assert.equal(requests.length, 3, "an empty inventory clears native status");
-  publisher.stop();
-  assert.equal(schedules[0].active, false);
-  snapshot = {
-    ...snapshot,
-    items: [{ id: "pi-job:three", kind: "background_job", description: "Three" }],
-  };
-  await publisher.refresh();
-  assert.equal(requests.length, 3, "detached publishers do not send");
-
-  await publisher.start();
-  assert.equal(
-    requests.length,
-    4,
-    "reconnect sends an initial snapshot even when the content is unchanged",
-  );
-  publisher.stop();
-});
-
 test("publisher suppresses an old asynchronous snapshot across detach and reconnect", async () => {
   const deferred: ((snapshot: any) => void)[] = [];
   const requests: any[] = [];

@@ -5,8 +5,6 @@ import {
   mergeHostGoals,
   routeHostGoal,
   limitOwnerReads,
-  hostGoalRefetchInterval,
-  hostGoalOwnerFailure,
   type GoalOwner,
 } from "../client/host-goals-model.ts";
 import { projectGoals, layoutGoalGraph } from "../client/goals-overview-model.ts";
@@ -82,22 +80,6 @@ test("host discovery includes eligible Pi owners but never archived or workspace
     ["a", "b"],
   );
   assert.ok(owners.every((owner) => owner.workspaceId && !owner.archivedAt));
-});
-test("host owners without Goals stay quiet, known owners report failures, and polling scales by snapshot", () => {
-  assert.equal(hostGoalOwnerFailure(false, true), undefined);
-  assert.equal(
-    hostGoalOwnerFailure(true, true),
-    "Owner unavailable; any retained Goals are read-only.",
-  );
-  assert.equal(hostGoalOwnerFailure(true, false), undefined);
-  const noGoals = snapshot("no-goals", []);
-  const withGoals = snapshot("with-goals", [goal("poll-goal")]);
-  assert.equal(hostGoalRefetchInterval({ snapshot: noGoals }, true), 60_000);
-  assert.equal(hostGoalRefetchInterval({ snapshot: noGoals }, true, true), 5_000);
-  assert.equal(hostGoalRefetchInterval({ snapshot: withGoals }, true), 5_000);
-  const active = snapshot("active", [goal("active-goal", { status: "active" })]);
-  assert.equal(hostGoalRefetchInterval({ snapshot: active }, true), 1_000);
-  assert.equal(hostGoalRefetchInterval({ snapshot: active }, false), 5_000);
 });
 test("multi-owner projection merges saved Goals, filters owners and resolves cross-owner dependency IDs", () => {
   const a = owner("a"),

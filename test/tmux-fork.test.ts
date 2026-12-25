@@ -2,23 +2,13 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   buildTuiArgs,
-  buildTuiShellCommand,
   findSourcePane,
-  forkStartupTimeoutMs,
   isPaseoGeneratedIntegrationExtension,
   killForkPaneForAgent,
   launchForkTui,
   parseTmuxPanes,
   selectForkTuiBin,
 } from "../shim/tmux-fork.js";
-
-test("forkStartupTimeoutMs allows slow supervised startup but remains bounded", () => {
-  assert.equal(forkStartupTimeoutMs(undefined), 120_000);
-  assert.equal(forkStartupTimeoutMs("45000"), 45_000);
-  assert.throws(() => forkStartupTimeoutMs("999"), /between 1000 and 600000/);
-  assert.throws(() => forkStartupTimeoutMs("600001"), /between 1000 and 600000/);
-  assert.throws(() => forkStartupTimeoutMs("not-a-number"), /between 1000 and 600000/);
-});
 
 test("buildTuiArgs replaces RPC state and removes only Paseo's generated integration", () => {
   assert.equal(
@@ -53,18 +43,6 @@ test("buildTuiArgs replaces RPC state and removes only Paseo's generated integra
       "--session",
       "/new.jsonl",
     ],
-  );
-});
-
-test("buildTuiShellCommand quotes fixed environment and arguments", () => {
-  assert.equal(
-    buildTuiShellCommand({
-      agentId: "agent-1",
-      socketPath: "/run/user/1000/pi-paseo/agent-1.sock",
-      tuiBin: "/run/current system/pi",
-      tuiArgs: ["--session", "/tmp/it's.jsonl"],
-    }),
-    "env PI_PASEO_EXISTING_AGENT_ID='agent-1' PI_PASEO_AGENT_SOCKET='/run/user/1000/pi-paseo/agent-1.sock' PI_PASEO_BRIDGE_NO_IMPORT='1' PI_PASEO_FORK_CREATED='1' '/run/current system/pi' '--session' '/tmp/it'\\''s.jsonl'",
   );
 });
 

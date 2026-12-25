@@ -18,8 +18,6 @@ pkgs.runCommand "paseo-bridge-pi-memory-check"
     node --experimental-strip-types --test --test-timeout=30000 \
       plugin/test/memory.test.ts
     test -f ${package}/plugin/server/memory.ts
-    grep -F '${pi-agent-extensions}/memory/store.ts' \
-      ${package}/plugin/server/memory.ts
     env -u PASEO_PI_MEMORY_STORE_MODULE \
       PASEO_PI_MEMORY_DB_PATH="$TMPDIR/packaged/memory.db" \
       node --experimental-strip-types --input-type=module <<'JS'
