@@ -23,6 +23,7 @@ import {
 } from "./account-controls-operator.js";
 
 import { createBtwEndpoint, type BtwIdentity } from "./btw-operator.js";
+import { ENDPOINT_DRAIN_MS, retireEndpoint, retireServer } from "./endpoint-retirement.js";
 
 type Callbacks = {
   workflowsIdentity?(): BtwIdentity | undefined;
@@ -266,19 +267,54 @@ export class BridgeTransport {
     makePrivate();
   }
 
-  /** Bun retains createServer's original accept callback independently of its
-   * EventEmitter connection listeners. Retire only the legacy observation
-   * endpoint; a versioned path avoids old close/unlink racing the new listener.
-   * The provider/controller socket and all runtime capabilities remain owned. */
-  upgradeReadonlyEndpoint(): void {
-    this.readonlySockets ??= new Set<net.Socket>();
-    for (const socket of this.readonlySockets) socket.destroy();
-    this.readonlySockets.clear();
-    if (this.readonlyEndpointVersion === 2) return;
+  /** Take over a transport retained from the module loaded before /reload.
+   * Only the Paseo controller connection survives, with its listeners moved to
+   * this module. Every endpoint server still runs the old module's connection
+   * callbacks (Bun even keeps createServer's original accept callback), so each
+   * one is retired and bind() starts a new one from this module. Retirement is
+   * awaited so an old close and unlink cannot race the new listener. */
+  async adoptAfterReload(drainMs = ENDPOINT_DRAIN_MS): Promise<void> {
+    this.rewireController();
     this.readonlyEndpointVersion = 2;
-    const legacy = this.readonlyServer;
+    const retiring = [
+      retireServer(this.snapshotServer, undefined, drainMs),
+      retireServer(this.operatorServer, () => this.operatorSockets, drainMs),
+      // Observation requests are cheap to repeat. Do not hold the reload for them.
+      retireServer(this.readonlyServer, () => this.readonlySockets, 0),
+      retireServer(this.foregroundTasksServer, () => this.foregroundTasksSockets, drainMs),
+      retireServer(this.accountControlsServer, () => this.accountControlsSockets, drainMs),
+      retireEndpoint(this.btwEndpoint, drainMs),
+      retireEndpoint(this.workflowsEndpoint, drainMs),
+      retireEndpoint(this.subagentRoutingEndpoint, drainMs),
+    ];
+    this.snapshotServer = null;
+    this.operatorServer = null;
     this.readonlyServer = null;
-    legacy?.close();
+    this.foregroundTasksServer = null;
+    this.accountControlsServer = null;
+    this.btwEndpoint = undefined;
+    this.workflowsEndpoint = undefined;
+    this.subagentRoutingEndpoint = undefined;
+    await Promise.all(retiring);
+    // Sockets of retired servers must not count against the new servers' limits.
+    for (const sockets of [
+      this.operatorSockets,
+      this.readonlySockets,
+      this.foregroundTasksSockets,
+      this.accountControlsSockets,
+    ])
+      sockets?.clear();
+  }
+
+  /** Move the live controller connection onto this module's listeners. */
+  private rewireController(): void {
+    const socket = this.client;
+    if (!socket || socket.destroyed) return;
+    // Listeners are replaced synchronously, so no data or error event is missed.
+    socket.removeAllListeners("data");
+    socket.removeAllListeners("error");
+    socket.removeAllListeners("close");
+    this.wireController(socket);
   }
 
   private handleReadonlyConnection(socket: net.Socket): void {
@@ -736,18 +772,9 @@ export class BridgeTransport {
   }
 
   private attach(socket: net.Socket): void {
-    // Always own errors, including rejected secondary controllers.
-    socket.on("error", (error) => {
-      this.callbacks?.error(error);
-      detach();
-    });
-    const detach = () => {
-      if (this.client !== socket) return;
-      this.client = null;
-      this.callbacks?.detached();
-    };
-    socket.on("close", detach);
     if (this.closed || this.client) {
+      // Always own errors, including rejected secondary controllers.
+      socket.on("error", (error) => this.callbacks?.error(error));
       socket.end(
         `${JSON.stringify({
           type: "response",
@@ -761,6 +788,21 @@ export class BridgeTransport {
     }
     this.client = socket;
     socket.setNoDelay(true);
+    this.wireController(socket);
+    this.callbacks?.attached();
+  }
+
+  private wireController(socket: net.Socket): void {
+    const detach = () => {
+      if (this.client !== socket) return;
+      this.client = null;
+      this.callbacks?.detached();
+    };
+    socket.on("error", (error) => {
+      this.callbacks?.error(error);
+      detach();
+    });
+    socket.on("close", detach);
     const decoder = new StringDecoder("utf8");
     let buffer = "";
     socket.on("data", (chunk) => {
@@ -792,7 +834,6 @@ export class BridgeTransport {
         void callbacks.command(command).catch((error) => callbacks.error(error));
       }
     });
-    this.callbacks?.attached();
   }
 }
 
@@ -826,9 +867,10 @@ export function retainBridgeForReload(
   root[RELOAD_BRIDGE_KEY] = retained;
 }
 
-export function takeBridgeAfterReload(
+export async function takeBridgeAfterReload(
   sessionFile: string | undefined,
-): Omit<RetainedBridge, "timer"> | undefined {
+  drainMs = ENDPOINT_DRAIN_MS,
+): Promise<Omit<RetainedBridge, "timer"> | undefined> {
   const root = globalThis as Record<string, unknown>;
   const retained = root[RELOAD_BRIDGE_KEY] as RetainedBridge | undefined;
   if (!retained) return undefined;
@@ -838,11 +880,11 @@ export function takeBridgeAfterReload(
   }
   delete root[RELOAD_BRIDGE_KEY];
   clearTimeout(retained.timer);
-  // A retained pre-snapshot transport has the old module's prototype. Upgrade
-  // methods in place, preserving its live controller/server; bind() adds only
-  // the new read-only endpoint and close() owns its cleanup.
+  // A retained transport has the old module's prototype. Upgrade methods in
+  // place, keep only the live controller connection and let bind() start every
+  // endpoint from this module. close() owns their cleanup.
   Object.setPrototypeOf(retained.transport, BridgeTransport.prototype);
-  retained.transport.upgradeReadonlyEndpoint();
+  await retained.transport.adoptAfterReload(drainMs);
   return {
     transport: retained.transport,
     agentId: retained.agentId,

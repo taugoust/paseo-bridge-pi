@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { connect } from "node:net";
 import { StringDecoder } from "node:string_decoder";
+import { retryWhileEndpointRestarts } from "./endpoint-retry.ts";
 
 export type ForegroundTasksDescriptor = {
   version: 1;
@@ -91,6 +92,13 @@ export function callForegroundTasks(
   descriptor: ForegroundTasksDescriptor,
   request: Record<string, unknown>,
   timeoutMs = 15_000,
+): Promise<unknown> {
+  return retryWhileEndpointRestarts(() => callForegroundTasksOnce(descriptor, request, timeoutMs));
+}
+function callForegroundTasksOnce(
+  descriptor: ForegroundTasksDescriptor,
+  request: Record<string, unknown>,
+  timeoutMs: number,
 ): Promise<unknown> {
   const id = randomUUID();
   const frame = `${JSON.stringify({

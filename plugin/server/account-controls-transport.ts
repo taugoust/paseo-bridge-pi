@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { connect } from "node:net";
 import { StringDecoder } from "node:string_decoder";
+import { retryWhileEndpointRestarts } from "./endpoint-retry.ts";
 
 export type AccountControlsDescriptor = {
   version: 1;
@@ -90,6 +91,13 @@ export function callAccountControls(
   d: AccountControlsDescriptor,
   request: Record<string, unknown>,
   timeoutMs = 15_000,
+): Promise<unknown> {
+  return retryWhileEndpointRestarts(() => callAccountControlsOnce(d, request, timeoutMs));
+}
+function callAccountControlsOnce(
+  d: AccountControlsDescriptor,
+  request: Record<string, unknown>,
+  timeoutMs: number,
 ): Promise<unknown> {
   const id = randomUUID(),
     frame = `${JSON.stringify({ v: 1, type: "account_controls", id, capability: d.capability, agentId: d.agentId, sessionId: d.sessionId, runtimeEpoch: d.runtimeEpoch, serviceEpoch: d.serviceEpoch, request })}\n`;

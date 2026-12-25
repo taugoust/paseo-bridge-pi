@@ -73,6 +73,40 @@ test("BTW private socket binds capability/session/runtime/service and rejects re
     await rm(dir, { recursive: true, force: true });
   }
 });
+test("a BTW call waits briefly for an endpoint that a reload is restarting", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "btw-retry-")),
+    pipe = join(dir, "bridge");
+  const identity = {
+    agentId: "agent",
+    sessionId: "session",
+    runtimeEpoch: randomUUID(),
+    serviceEpoch: randomUUID(),
+    capability: "a".repeat(64),
+  };
+  const callbacks = () => ({ btwIdentity: () => identity, btw: async () => ({ served: true }) });
+  let endpoint = createBtwEndpoint(pipe, callbacks);
+  const descriptor = { version: 1 as const, socketPath: btwSocketPath(pipe), ...identity };
+  const request = {
+    operation: "snapshot",
+    sessionId: identity.sessionId,
+    serviceEpoch: identity.serviceEpoch,
+  };
+  try {
+    await endpoint.retire(0);
+    await assert.rejects(stat(descriptor.socketPath), { code: "ENOENT" });
+    const call = callBtw(descriptor, request);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    endpoint = createBtwEndpoint(pipe, callbacks);
+    assert.deepEqual(await call, { served: true });
+    await endpoint.retire(0);
+    const started = Date.now();
+    await assert.rejects(callBtw(descriptor, request), { code: "ENOENT" });
+    assert.ok(Date.now() - started < 3_000, "a missing endpoint still fails promptly");
+  } finally {
+    endpoint.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
 test("BTW envelope is strict and does not reuse account-control operations", () => {
   const identity = {
     agentId: "agent",

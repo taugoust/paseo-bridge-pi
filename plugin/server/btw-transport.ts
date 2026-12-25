@@ -9,6 +9,7 @@ import {
   validateAccountControlsDescriptor,
   type AccountControlsDescriptor,
 } from "./account-controls-transport.ts";
+import { retryWhileEndpointRestarts } from "./endpoint-retry.ts";
 export type BtwDescriptor = AccountControlsDescriptor;
 export const validateBtwDescriptor = validateAccountControlsDescriptor;
 export function readBtwDescriptor(
@@ -22,6 +23,14 @@ export function callBtw(
   request: Record<string, unknown>,
   timeoutMs = 5000,
   wireType = "btw",
+): Promise<unknown> {
+  return retryWhileEndpointRestarts(() => callBtwOnce(d, request, timeoutMs, wireType));
+}
+function callBtwOnce(
+  d: BtwDescriptor,
+  request: Record<string, unknown>,
+  timeoutMs: number,
+  wireType: string,
 ): Promise<unknown> {
   const id = randomUUID(),
     frame = `${JSON.stringify({

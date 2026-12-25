@@ -80,7 +80,7 @@ test("same-session reload retains the socket and routes subsequent commands only
     f.client.write('{"id":2,"type":"prompt","message":"do not dispatch during reload"}\n');
     assert.equal((await f.response(2)).success, false);
     assert.equal(f.oldCalls(), 1);
-    const retained = takeBridgeAfterReload("same-session");
+    const retained = await takeBridgeAfterReload("same-session");
     assert.equal(retained?.transport, f.transport);
     assert.equal(retained?.agentId, "existing-agent");
     assert.equal(retained?.titleAttempted, true);
@@ -122,7 +122,7 @@ test("a controller can reconnect to the same endpoint if it disconnects during r
       assert(Date.now() < deadline);
       await new Promise((resolve) => setTimeout(resolve, 5));
     }
-    assert.equal(takeBridgeAfterReload("same-session")?.agentId, "existing-agent");
+    assert.equal((await takeBridgeAfterReload("same-session"))?.agentId, "existing-agent");
     f.transport.bind({
       command: async (cmd) => {
         f.transport.send({ id: cmd.id, owner: "replacement" });
@@ -149,7 +149,7 @@ test("session replacement closes a retained bridge instead of adopting the wrong
   try {
     const closed = once(f.client, "close");
     retainBridgeForReload(f.transport, null, false);
-    assert.equal(takeBridgeAfterReload("different-session"), undefined);
+    assert.equal(await takeBridgeAfterReload("different-session"), undefined);
     await closed;
     assert.equal(f.transport.connected, false);
   } finally {
@@ -163,7 +163,7 @@ test("a failed or removed extension cannot retain a suspended socket forever", a
     const closed = once(f.client, "close");
     retainBridgeForReload(f.transport, null, false, 20);
     await closed;
-    assert.equal(takeBridgeAfterReload("same-session"), undefined);
+    assert.equal(await takeBridgeAfterReload("same-session"), undefined);
   } finally {
     await f.close();
   }
@@ -226,7 +226,7 @@ test("retained pre-operator transport gains working controls without interruptin
     // from before operator support do not have this new instance field.
     delete (f.transport as any).operatorSockets;
     retainBridgeForReload(f.transport, "agent-1", false);
-    assert.equal(takeBridgeAfterReload(f.transport.sessionFile)?.transport, f.transport);
+    assert.equal((await takeBridgeAfterReload(f.transport.sessionFile))?.transport, f.transport);
     const capability = "a".repeat(64);
     let epoch = "";
     let enabled = true;
@@ -356,7 +356,7 @@ test("operator rejects stale requests across suspend, rebind, and controller dis
     suspended.write(`${JSON.stringify(staleRequest)}\n`);
     assert.equal(JSON.parse((await suspendedReply)[0].toString()).success, false);
 
-    assert.ok(takeBridgeAfterReload("same-session"));
+    assert.ok(await takeBridgeAfterReload("same-session"));
     bind();
     assert.notEqual(f.transport.operatorEpoch, initialEpoch);
     const afterReload = net.connect(permissionGateOperatorSocketPath(f.socketPath));
@@ -582,7 +582,7 @@ test("legacy retained transport gains snapshot endpoint without replacing its co
     const server = legacy.server,
       client = legacy.client;
     retainBridgeForReload(f.transport, "source", true);
-    const retained = takeBridgeAfterReload("same-session")!;
+    const retained = (await takeBridgeAfterReload("same-session"))!;
     retained.transport.bind({
       command: async (cmd) => retained.transport.send({ id: cmd.id, owner: "upgraded" }),
       forkSnapshot: () => ({ leafId: "current" }),

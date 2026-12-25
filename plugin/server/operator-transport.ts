@@ -4,12 +4,21 @@ import { lstat } from "node:fs/promises";
 import { StringDecoder } from "node:string_decoder";
 import type { PermissionGateDescriptor, PermissionGateWireResponse } from "../shared/wire.ts";
 import { validateWireResponse } from "../shared/wire.ts";
+import { retryWhileEndpointRestarts } from "./endpoint-retry.ts";
 
 export function callOperator(
   descriptor: PermissionGateDescriptor,
   action: "status" | "set",
   enabled?: boolean,
   timeoutMs = 3000,
+): Promise<boolean> {
+  return retryWhileEndpointRestarts(() => callOperatorOnce(descriptor, action, enabled, timeoutMs));
+}
+function callOperatorOnce(
+  descriptor: PermissionGateDescriptor,
+  action: "status" | "set",
+  enabled: boolean | undefined,
+  timeoutMs: number,
 ): Promise<boolean> {
   const id = randomUUID();
   const request = {

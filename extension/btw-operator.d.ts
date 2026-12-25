@@ -28,4 +28,4 @@ export function createBtwEndpoint(
     | undefined,
   wireType?: string,
   suffix?: string,
-): { close(): void };
+): { close(): void; retire(drainMs?: number): Promise<void> };
