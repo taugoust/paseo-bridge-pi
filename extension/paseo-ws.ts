@@ -107,7 +107,11 @@ export function createPaseoWsConnection(
     request.resolve(payload);
   };
 
-  async function requestWithId(requestId: string, message: Record<string, unknown>): Promise<any> {
+  async function requestWithId(
+    requestId: string,
+    message: Record<string, unknown>,
+    requestTimeoutMs = timeoutMs,
+  ): Promise<any> {
     await ready;
     if (failure) throw failure;
     if (pending.has(requestId)) throw new Error(`Duplicate Paseo request: ${requestId}`);
@@ -115,7 +119,7 @@ export function createPaseoWsConnection(
       const timer = setTimeout(() => {
         pending.delete(requestId);
         reject(new Error("Paseo request timeout"));
-      }, timeoutMs);
+      }, requestTimeoutMs);
       pending.set(requestId, { resolve, reject, timer });
       try {
         log(`paseo sync sending ${String(message.type ?? "unknown")} (requestId=${requestId})`);
@@ -126,9 +130,9 @@ export function createPaseoWsConnection(
     });
   }
   return {
-    request(build: (requestId: string) => Record<string, unknown>) {
+    request(build: (requestId: string) => Record<string, unknown>, requestTimeoutMs?: number) {
       const requestId = randomUUID();
-      return requestWithId(requestId, build(requestId));
+      return requestWithId(requestId, build(requestId), requestTimeoutMs);
     },
     requestWithId,
     close() {

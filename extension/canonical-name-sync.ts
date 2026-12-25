@@ -93,7 +93,10 @@ export class CanonicalNameSync {
     this.running = Promise.resolve();
     this.running = this.drain()
       .catch((error) => {
-        const message = `Task name synchronization unavailable: ${String(error)}`;
+        const cause = (error instanceof Error ? error.message : String(error))
+          .replace(/\s+/gu, " ")
+          .trim();
+        const message = `Task name synchronization failed: ${cause}`;
         if (this.current() && message !== this.failureMessage) {
           this.failureMessage = message;
           this.options.warn(message);

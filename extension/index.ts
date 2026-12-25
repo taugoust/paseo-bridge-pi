@@ -119,6 +119,7 @@ import { buildProjectedHistory, projectedUserCaptures } from "./session-projecti
 import { resolveForkEntryId } from "./fork-entry-identity.js";
 import { handleSecurityModeRequest } from "./security-mode-operator.js";
 import { featureSnapshot, handleNativeFeatureRequest } from "./native-features.js";
+import { appendBridgeLog } from "./bridge-log.js";
 import { CanonicalNameSync } from "./canonical-name-sync.js";
 import { createPaseoWsConnection } from "./paseo-ws.js";
 import { applyRemoteModel } from "./model-sync.js";
@@ -206,13 +207,13 @@ const DEBUG = ["1", "true", "on"].includes((process.env.PI_PASEO_BRIDGE_DEBUG ??
 const debugLogFile = path.join(os.homedir(), ".pi", "paseo-bridge", "debug.log");
 
 function debugLog(message: string): void {
-  if (!DEBUG) return;
-  try {
-    fs.mkdirSync(path.dirname(debugLogFile), { recursive: true });
-    fs.appendFileSync(debugLogFile, `${new Date().toISOString()} ${message}\n`);
-  } catch {
-    // never let logging break the TUI
-  }
+  if (DEBUG) appendBridgeLog(debugLogFile, message);
+}
+
+// User-visible failures are kept in the (size-bounded) debug log even when
+// DEBUG is off, so their cause survives after the notification is gone.
+function diagnosticLog(message: string): void {
+  appendBridgeLog(debugLogFile, message);
 }
 
 function bridgeShimPath(): string {
@@ -734,9 +735,16 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
 
   // The sidebar labels workspaces by branch name; give the workspace the
   // same plain session title as the conversation.
-  async function setPaseoWorkspaceTitle(agentId: string, title: string): Promise<boolean> {
+  // Paseo rewrites its whole workspace registry on every title set, which takes
+  // several seconds under load (taugoust/paseo#110). Allow for that and skip
+  // titles already set, which also keeps the registry from being rewritten.
+  const WORKSPACE_TITLE_TIMEOUT_MS = 15_000;
+  const lastWorkspaceTitles = new Map<string, string>();
+  // A missing workspace is normal for imported agents, not a sync failure.
+  // Return a cause only for real failures; fire-and-forget callers remain safe.
+  async function setPaseoWorkspaceTitle(agentId: string, title: string): Promise<string | null> {
     const conn = openPaseoWs();
-    if (!conn) return false;
+    if (!conn) return "Not connected to Paseo";
     const workspaceTitle = title;
     try {
       const fetched = await conn.request((requestId) => ({
@@ -744,26 +752,39 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
         agentId,
         requestId,
       }));
-      const workspaceId = fetched?.agent?.workspaceId;
-      if (!workspaceId) {
-        debugLog(
-          `workspace title: agent ${agentId} has no workspaceId (${fetched?.error ?? "no error"})`,
+      if (fetched?.error) return `Could not fetch Paseo agent: ${fetched.error}`;
+      if (!fetched?.agent) return `Paseo agent not found: ${agentId}`;
+      const workspaceId = fetched.agent.workspaceId;
+      if (!workspaceId) return null;
+      if (lastWorkspaceTitles.get(workspaceId) === workspaceTitle) return null;
+      let result: any;
+      try {
+        result = await conn.request(
+          (requestId) => ({
+            type: "workspace.title.set.request",
+            workspaceId,
+            title: workspaceTitle,
+            requestId,
+          }),
+          WORKSPACE_TITLE_TIMEOUT_MS,
         );
-        return false;
+      } catch (err) {
+        if (err instanceof Error && err.message === "Paseo request timeout") {
+          debugLog(`paseo sync workspace title "${workspaceTitle}": timed out`);
+          return `Paseo took too long to set the title (no response within ${WORKSPACE_TITLE_TIMEOUT_MS / 1000} s)`;
+        }
+        throw err;
       }
-      const result = await conn.request((requestId) => ({
-        type: "workspace.title.set.request",
-        workspaceId,
-        title: workspaceTitle,
-        requestId,
-      }));
       debugLog(
         `paseo sync workspace title "${workspaceTitle}": ${result.accepted ? "accepted" : `rejected: ${result.error}`}`,
       );
-      return result.accepted === true;
+      if (result.accepted !== true)
+        return `Paseo rejected the workspace title: ${result.error ?? "no reason provided"}`;
+      lastWorkspaceTitles.set(workspaceId, workspaceTitle);
+      return null;
     } catch (err) {
       debugLog(`workspace title failed: ${String(err)}`);
-      return false;
+      return `Workspace title update failed: ${err instanceof Error ? err.message : String(err)}`;
     } finally {
       conn.close();
     }
@@ -2535,7 +2556,7 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
       authority: operator,
       isCurrent,
       warn: (message) => {
-        debugLog(message);
+        diagnosticLog(message);
         notifyTui(message);
         notifyEvent(message);
       },
@@ -2551,8 +2572,10 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
           if (result.accepted !== true)
             throw new Error(result.error ?? "Native title update rejected");
         }
-        if (isCurrent() && !(await setPaseoWorkspaceTitle(agentId, name)))
-          throw new Error("Native workspace title update unavailable");
+        if (isCurrent()) {
+          const error = await setPaseoWorkspaceTitle(agentId, name);
+          if (error) throw new Error(error);
+        }
       },
     });
     canonicalNameSync = sync;
