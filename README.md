@@ -77,7 +77,7 @@ Requires Pi 1.x and Node 22+. The plugin requires Paseo 0.11.4+; advanced contro
 ## Development
 
 Run `nix fmt` before committing. It uses pinned Prettier and nixfmt versions.
-Run `nix flake check` to check formatting and the existing test suites.
+Run `nix flake check` before every PR for formatting and the fast test suites. Before moving changes to `main`, run `nix build .#releaseChecks.<system>.<name>` for each release check; `compiled-plugins` uses the pinned Paseo compiler and stays out of the fast set.
 
 ## 📄 License
 
