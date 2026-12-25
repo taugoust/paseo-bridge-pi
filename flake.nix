@@ -85,16 +85,25 @@
             src = self;
             package = self.packages.${system}.default;
           };
+          memory = import ./nix/memory-check.nix {
+            inherit pkgs pi-agent-extensions;
+            src = self;
+            package = self.packages.${system}.default;
+          };
+        }
+      );
+      # The production plugin compiler requires a pinned Paseo build.
+      releaseChecks = nixpkgs.lib.genAttrs systems (
+        system:
+        let
+          pkgs = import nixpkgs { inherit system; };
+        in
+        {
           compiled-plugins = import ./nix/compiled-plugin-check.nix {
             inherit pkgs pi-agent-extensions;
             src = self;
             paseoPackage = paseo.packages.${system}.default;
             paseoSource = paseo;
-          };
-          memory = import ./nix/memory-check.nix {
-            inherit pkgs pi-agent-extensions;
-            src = self;
-            package = self.packages.${system}.default;
           };
         }
       );
