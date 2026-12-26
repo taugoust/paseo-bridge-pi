@@ -46,8 +46,7 @@ test("bounded producer envelopes survive both bridge schemas and every canonical
     `export {nativeToolModel} from './client/native-tool-presentation';
 export {literalToolResult,mergeLiveToolEvents} from './client/native-tool-details';
 import {harnessSubagentConversationRpc,harnessSubagentRouteRpc} from './shared/harness-readonly';
-import {foregroundTaskResponseSchema} from './shared/foreground-tasks';
-export function rpcSchemas(){return {harnessSubagentConversationRpc,harnessSubagentRouteRpc,foregroundTaskResponseSchema};}
+export function rpcSchemas(){return {harnessSubagentConversationRpc,harnessSubagentRouteRpc};}
 export {extractToolPresentation,extractRetainedToolPresentation,extractToolPresentationArguments,validateToolPresentation,validateToolPresentationArguments} from './shared/tool-presentation';
 import {PASEO_PRESENTATION_TOOL_NAMES} from './shared/tool-presentation';export function catalogNames(){return PASEO_PRESENTATION_TOOL_NAMES;} `,
   );
@@ -396,50 +395,6 @@ import {PASEO_PRESENTATION_TOOL_NAMES} from './shared/tool-presentation';export 
     assert.equal(value.toolPresentation, undefined);
     assert.equal(value.text, "KEEP FAILURE DIAGNOSTIC");
   }
-  const fgTask = {
-    taskId: identity.taskId,
-    childId: identity.childId,
-    groupId: identity.groupId,
-    workerEpoch: "worker",
-    attempt: 1,
-    title: "Fixture",
-    status: "running",
-    createdAt: "now",
-    updatedAt: "now",
-    pendingInteractions: 0,
-    canPrompt: false,
-    canStop: false,
-  };
-  const foreground = bridge.foregroundTaskResponseSchema.parse({
-    protocol: 1,
-    state: "available",
-    sessionId: "session",
-    epoch: "epoch",
-    view: {
-      task: fgTask,
-      interactions: [],
-      truncated: false,
-      messages: [
-        {
-          id: "fg",
-          role: "tool",
-          text: raw,
-          timestamp: "now",
-          toolName: "background_job",
-          toolCallId: "call",
-          toolPhase: "result",
-          arguments: exactBackgroundStart.input,
-          status: "completed",
-          resultFormat: "text",
-          toolPresentation: meta,
-        },
-        { id: "legacy", role: "tool", text: literal, timestamp: "now", toolName: "custom_tool" },
-      ],
-    },
-  });
-  assert.equal(foreground.view.messages[0].text, raw);
-  assert.deepEqual(foreground.view.messages[0].arguments, exactBackgroundStart.input);
-  assert.equal(foreground.view.messages[1].text, literal);
   const route = bridge.harnessSubagentRouteRpc.input.parse({
     ...parent,
     taskId: identity.taskId,

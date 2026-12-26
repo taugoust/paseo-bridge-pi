@@ -10,13 +10,6 @@ import {
   type PermissionGateOperatorIdentityV1,
 } from "./permission-gate-operator.js";
 import {
-  decodeForegroundTasksFrame,
-  foregroundTasksCapability,
-  foregroundTasksSocketPath,
-  validateForegroundTasksEnvelope,
-  type ForegroundTasksAuthIdentityV1,
-} from "./foreground-task-operator.js";
-import {
   accountControlsCapability,
   accountControlsSocketPath,
   validateAccountControlsEnvelope,
@@ -39,8 +32,6 @@ type Callbacks = {
   error(error: unknown): void;
   permissionGateOperator?(): PermissionGateOperatorIdentityV1 | undefined;
   harnessReadOnly?(request: unknown): Promise<unknown>;
-  foregroundTasksIdentity?(): ForegroundTasksAuthIdentityV1 | undefined;
-  foregroundTasks?(request: unknown): Promise<unknown>;
   accountControlsIdentity?():
     | {
         agentId: string;
@@ -65,8 +56,6 @@ export class BridgeTransport {
     return `${this.pipePath}.harness-readonly-v2`;
   }
   private readonlySockets = new Set<net.Socket>();
-  private foregroundTasksServer: net.Server | null = null;
-  private foregroundTasksSockets = new Set<net.Socket>();
   private workflowsEndpoint?: ReturnType<typeof createBtwEndpoint>;
   private subagentRoutingEndpoint?: ReturnType<typeof createBtwEndpoint>;
   private _subagentRoutingCapability?: string;
@@ -103,10 +92,6 @@ export class BridgeTransport {
     return (this._harnessReadOnlyCapability ??= randomBytes(32).toString("hex"));
   }
   private _harnessReadOnlyCapability?: string;
-  private _foregroundTasksCapability?: string;
-  get foregroundTasksCapability(): string {
-    return (this._foregroundTasksCapability ??= foregroundTasksCapability());
-  }
   private _accountControlsCapability?: string;
   get accountControlsCapability(): string {
     return (this._accountControlsCapability ??= accountControlsCapability());
@@ -116,7 +101,6 @@ export class BridgeTransport {
     this._workflowsCapability = randomBytes(32).toString("hex");
     this._btwCapability = randomBytes(32).toString("hex");
     this._harnessReadOnlyCapability = randomBytes(32).toString("hex");
-    this._foregroundTasksCapability = foregroundTasksCapability();
     this._accountControlsCapability = accountControlsCapability();
     this._subagentRoutingCapability = randomBytes(32).toString("hex");
   }
@@ -137,7 +121,6 @@ export class BridgeTransport {
       this.ensureForkSnapshotEndpoint();
       this.ensureOperatorEndpoint();
       this.ensureReadonlyEndpoint();
-      this.ensureForegroundTasksEndpoint();
       this.ensureAccountControlsEndpoint();
     }
     if (this.connected) callbacks.attached();
@@ -157,7 +140,6 @@ export class BridgeTransport {
     this.ensureForkSnapshotEndpoint();
     this.ensureOperatorEndpoint();
     this.ensureReadonlyEndpoint();
-    this.ensureForegroundTasksEndpoint();
     this.ensureAccountControlsEndpoint();
     this.server = net.createServer((socket) => this.attach(socket));
     this.server.on("error", (error) => this.callbacks?.error(error));
@@ -281,7 +263,6 @@ export class BridgeTransport {
       retireServer(this.operatorServer, () => this.operatorSockets, drainMs),
       // Observation requests are cheap to repeat. Do not hold the reload for them.
       retireServer(this.readonlyServer, () => this.readonlySockets, 0),
-      retireServer(this.foregroundTasksServer, () => this.foregroundTasksSockets, drainMs),
       retireServer(this.accountControlsServer, () => this.accountControlsSockets, drainMs),
       retireEndpoint(this.btwEndpoint, drainMs),
       retireEndpoint(this.workflowsEndpoint, drainMs),
@@ -290,19 +271,13 @@ export class BridgeTransport {
     this.snapshotServer = null;
     this.operatorServer = null;
     this.readonlyServer = null;
-    this.foregroundTasksServer = null;
     this.accountControlsServer = null;
     this.btwEndpoint = undefined;
     this.workflowsEndpoint = undefined;
     this.subagentRoutingEndpoint = undefined;
     await Promise.all(retiring);
     // Sockets of retired servers must not count against the new servers' limits.
-    for (const sockets of [
-      this.operatorSockets,
-      this.readonlySockets,
-      this.foregroundTasksSockets,
-      this.accountControlsSockets,
-    ])
+    for (const sockets of [this.operatorSockets, this.readonlySockets, this.accountControlsSockets])
       sockets?.clear();
   }
 
@@ -425,112 +400,6 @@ export class BridgeTransport {
           );
         else socket.end(frame);
       })().catch(() => socket.destroy());
-    });
-  }
-
-  private ensureForegroundTasksEndpoint(): void {
-    this.foregroundTasksSockets ??= new Set<net.Socket>();
-    if (this.foregroundTasksServer || this.closed) return;
-    const socketPath = foregroundTasksSocketPath(this.pipePath);
-    if (process.platform !== "win32") {
-      try {
-        fs.unlinkSync(socketPath);
-      } catch {}
-    }
-    this.foregroundTasksServer = net.createServer((socket) => {
-      if (this.foregroundTasksSockets.size >= 16 || this.closed) {
-        socket.destroy();
-        return;
-      }
-      this.foregroundTasksSockets.add(socket);
-      socket.on("close", () => this.foregroundTasksSockets.delete(socket));
-      socket.on("error", (error) => this.callbacks?.error(error));
-      socket.setTimeout(15_000, () => socket.destroy());
-      let buffer = Buffer.alloc(0),
-        received = false;
-      socket.on("data", (chunk: Buffer) => {
-        if (received || buffer.length + chunk.length > 512 * 1024 + 1) {
-          socket.destroy();
-          return;
-        }
-        buffer = Buffer.concat([buffer, chunk]);
-        const newline = buffer.indexOf(10);
-        if (newline < 0) return;
-        received = true;
-        if (!newline || newline !== buffer.length - 1) {
-          socket.destroy();
-          return;
-        }
-        void (async () => {
-          let request: any, identity: ReturnType<NonNullable<Callbacks["foregroundTasksIdentity"]>>;
-          try {
-            request = decodeForegroundTasksFrame(buffer.subarray(0, newline));
-            identity = this.callbacks?.foregroundTasksIdentity?.();
-            const execute = this.callbacks?.foregroundTasks;
-            if (!identity || !execute || !validateForegroundTasksEnvelope(request, identity))
-              throw new Error("Foreground-task authentication failed");
-            const data = await execute(request.request);
-            const current = this.callbacks?.foregroundTasksIdentity?.();
-            if (
-              this.closed ||
-              (current !== identity &&
-                (!current ||
-                  current.agentId !== identity.agentId ||
-                  current.sessionId !== identity.sessionId ||
-                  current.runtimeEpoch !== identity.runtimeEpoch ||
-                  current.capability !== identity.capability ||
-                  current.service !== identity.service))
-            ) {
-              throw new Error("Foreground-task session changed during request");
-            }
-            const response = {
-              v: 1,
-              type: "foreground_tasks",
-              id: request.id,
-              success: true,
-              agentId: identity.agentId,
-              sessionId: identity.sessionId,
-              runtimeEpoch: identity.runtimeEpoch,
-              data,
-            };
-            const frame = `${JSON.stringify(response)}\n`;
-            if (Buffer.byteLength(frame) > 256 * 1024)
-              throw new Error("Oversized foreground-task response");
-            socket.end(frame);
-          } catch (error) {
-            const frame = `${JSON.stringify({
-              v: 1,
-              type: "foreground_tasks",
-              id: typeof request?.id === "string" ? request.id : null,
-              success: false,
-              ...(identity
-                ? {
-                    agentId: identity.agentId,
-                    sessionId: identity.sessionId,
-                    runtimeEpoch: identity.runtimeEpoch,
-                  }
-                : {}),
-              error:
-                error instanceof Error
-                  ? error.message.replace(/[\r\n\x00-\x1f\x7f]+/g, " ").slice(0, 300)
-                  : "Foreground-task request failed",
-            })}\n`;
-            socket.end(
-              Buffer.byteLength(frame) <= 4096
-                ? frame
-                : '{"v":1,"type":"foreground_tasks","id":null,"success":false,"error":"Foreground-task request failed"}\n',
-            );
-          }
-        })().catch(() => socket.destroy());
-      });
-    });
-    this.foregroundTasksServer.on("error", (error) => this.callbacks?.error(error));
-    this.foregroundTasksServer.listen(socketPath, () => {
-      if (process.platform !== "win32") {
-        try {
-          fs.chmodSync(socketPath, 0o600);
-        } catch {}
-      }
     });
   }
 
@@ -731,8 +600,6 @@ export class BridgeTransport {
     this.operatorServer = null;
     this.readonlyServer?.close();
     this.readonlyServer = null;
-    this.foregroundTasksServer?.close();
-    this.foregroundTasksServer = null;
     this.workflowsEndpoint?.close();
     this.workflowsEndpoint = undefined;
     this.subagentRoutingEndpoint?.close();
@@ -743,8 +610,6 @@ export class BridgeTransport {
     this.accountControlsServer = null;
     for (const socket of this.accountControlsSockets ?? []) socket.destroy();
     this.accountControlsSockets?.clear();
-    for (const socket of this.foregroundTasksSockets ?? []) socket.destroy();
-    this.foregroundTasksSockets?.clear();
     for (const socket of this.operatorSockets ?? []) socket.destroy();
     this.operatorSockets?.clear();
     for (const socket of this.readonlySockets ?? []) socket.destroy();
@@ -761,9 +626,6 @@ export class BridgeTransport {
       } catch {}
       try {
         fs.unlinkSync(`${this.pipePath}.harness-readonly`);
-      } catch {}
-      try {
-        fs.unlinkSync(foregroundTasksSocketPath(this.pipePath));
       } catch {}
       try {
         fs.unlinkSync(accountControlsSocketPath(this.pipePath));

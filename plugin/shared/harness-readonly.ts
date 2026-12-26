@@ -135,7 +135,7 @@ const task = z.object({
   status: z.string().max(40),
   title: z.string().max(500),
   summary: z.string().max(4000).optional(),
-  kind: z.enum(["foreground", "subagent"]).optional(),
+  kind: z.literal("subagent").optional(),
   needsAttention: z.boolean().optional(),
   checks: z
     .array(

@@ -32,15 +32,14 @@ Current transport regression: **153 cases; 146 typed canonical projections; 7 ex
 
 ## Every Work path
 
-| Path                             | Producer / consumer                                                                       | Invariant / evidence                                                                                                                 |
-| -------------------------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| Background history               | retained-conversation → WorkerConversation                                                | typed projection before clipping; call/result metadata by ID/name; old text retained; actual native history content/details assembly |
-| Background live                  | worker conversation events → readonly live projection → same badge                        | authenticated epoch/sequence; full safe start args survive schema-added undefined end fields; metadata/text/origin selected together |
-| Foreground history/live activity | headless-foreground readHistory/readMessages → Jobs foreground section → same badge/model | explicit ID/phase/status; safe arguments only by exact bound call; unknown/old opaque input kept; no JSON argument reconstruction    |
-| Old snapshots / bad metadata     | optional fields absent/rejected                                                           | text/resultFormat unchanged; invalid metadata omitted independently; raw header prose never establishes job state                    |
-| Error / cancellation             | native error helper + authoritative lifecycle                                             | separate stderr where native requires; no default exit0; cancellation text never proves successful outcome                           |
-| Open child chat                  | existing route helper/source tuple                                                        | source session/runtime + task/child/group/attempt/runtime still checked; presentation IDs/verification labels never route authority  |
-| Descendant tree                  | reviewed b6 baseline untouched                                                            | source/parentKey, limits/pagination and after-read identity preserved                                                                |
+| Path                         | Producer / consumer                                                | Invariant / evidence                                                                                                                 |
+| ---------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Background history           | retained-conversation → WorkerConversation                         | typed projection before clipping; call/result metadata by ID/name; old text retained; actual native history content/details assembly |
+| Background live              | worker conversation events → readonly live projection → same badge | authenticated epoch/sequence; full safe start args survive schema-added undefined end fields; metadata/text/origin selected together |
+| Old snapshots / bad metadata | optional fields absent/rejected                                    | text/resultFormat unchanged; invalid metadata omitted independently; raw header prose never establishes job state                    |
+| Error / cancellation         | native error helper + authoritative lifecycle                      | separate stderr where native requires; no default exit0; cancellation text never proves successful outcome                           |
+| Open child chat              | existing route helper/source tuple                                 | source session/runtime + task/child/group/attempt/runtime still checked; presentation IDs/verification labels never route authority  |
+| Descendant tree              | reviewed b6 baseline untouched                                     | source/parentKey, limits/pagination and after-read identity preserved                                                                |
 
 ## Browser evidence
 

@@ -17,8 +17,6 @@ import {
 } from "./shared/harness-readonly";
 import { observabilitySnapshotRpc } from "./shared/observability";
 import { createHarnessReadOnlyHandlers } from "./server/harness-readonly";
-import { createForegroundTasksHandlers } from "./server/foreground-tasks";
-import { foregroundTasksRpc, foregroundTasksStatusRpc } from "./shared/foreground-tasks";
 import { createAccountControlsHandlers } from "./server/account-controls";
 import { createBtwHandlers } from "./server/btw";
 import { createWorkflowsHandlers } from "./server/workflows";
@@ -45,9 +43,6 @@ export default function contribute(server: PluginServerContext) {
   server.handle(harnessSubagentReportRpc, readonly.subagentReport);
   server.handle(harnessSubagentConversationRpc, readonly.subagentConversation);
   server.handle(harnessSubagentRouteRpc, createExistingChildRouteHandler());
-  const foregroundTasks = createForegroundTasksHandlers();
-  server.handle(foregroundTasksStatusRpc, foregroundTasks.status);
-  server.handle(foregroundTasksRpc, foregroundTasks.control);
   const workflows = createWorkflowsHandlers();
   server.handle(workflowsStatusRpc, workflows.status);
   server.handle(workflowsControlRpc, workflows.control);

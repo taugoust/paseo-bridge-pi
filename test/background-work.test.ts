@@ -15,33 +15,7 @@ const job = (suffix: string, status: string, name = suffix) => ({
   status,
   name,
 });
-const foreground = (tasks: any[]) => ({
-  protocol: 1,
-  sessionId,
-  epoch: "foreground-epoch",
-  async execute(request: any) {
-    assert.deepEqual(request, {
-      operation: "list",
-      sessionId,
-      epoch: "foreground-epoch",
-    });
-    return {
-      protocol: 1,
-      sessionId,
-      epoch: "foreground-epoch",
-      state: "available",
-      tasks,
-    };
-  },
-});
-const task = (taskId: string, status: string) => ({
-  taskId,
-  attempt: 1,
-  title: `Task ${taskId}`,
-  status,
-});
-
-test("background work includes all running job pages and pill-counted foreground states only", async () => {
+test("background work includes all running job pages", async () => {
   const pages = [
     [job("a", "starting", "Starting job"), job("b", "running", "Running job"), job("c", "waiting")],
     [
@@ -68,21 +42,10 @@ test("background work includes all running job pages and pill-counted foreground
         };
       },
     },
-    foreground: foreground([
-      task("starting", "starting"),
-      task("launching", "launching"),
-      task("running", "running"),
-      task("pending", "pending"),
-      task("input", "waiting-input"),
-      task("permission", "waiting-permission"),
-      task("idle", "waiting"),
-      task("done", "completed"),
-    ]),
     isCurrent: () => true,
   });
   assert.ok(snapshot);
   assert.equal(snapshot.jobsAvailable, true);
-  assert.equal(snapshot.foregroundAvailable, true);
   assert.deepEqual(snapshot.items, [
     {
       id: `pi-job:${job("a", "starting").jobId}`,
@@ -104,29 +67,11 @@ test("background work includes all running job pages and pill-counted foreground
       kind: "background_job",
       description: "Pending job",
     },
-    { id: "pi-foreground-task:starting:1", kind: "foreground_task", description: "Task starting" },
-    {
-      id: "pi-foreground-task:launching:1",
-      kind: "foreground_task",
-      description: "Task launching",
-    },
-    { id: "pi-foreground-task:running:1", kind: "foreground_task", description: "Task running" },
-    { id: "pi-foreground-task:pending:1", kind: "foreground_task", description: "Task pending" },
-    {
-      id: "pi-foreground-task:input:1",
-      kind: "foreground_task",
-      description: "Task input (waiting for input)",
-    },
-    {
-      id: "pi-foreground-task:permission:1",
-      kind: "foreground_task",
-      description: "Task permission (waiting for permission)",
-    },
   ]);
   assert.equal(pageIndex, 2);
 });
 
-test("unavailable inventories clear only their own rows and stale identity is never published", async () => {
+test("an unavailable job inventory clears its rows and stale identity is never published", async () => {
   const snapshot = await collectPiBackgroundWork({
     sessionId,
     runtimeEpoch,
@@ -137,20 +82,15 @@ test("unavailable inventories clear only their own rows and stale identity is ne
         throw new Error("jobs unavailable");
       },
     },
-    foreground: foreground([task("live", "running")]),
     isCurrent: () => true,
   });
   assert.ok(snapshot);
   assert.equal(snapshot.jobsAvailable, false);
-  assert.equal(snapshot.foregroundAvailable, true);
-  assert.deepEqual(snapshot.items, [
-    { id: "pi-foreground-task:live:1", kind: "foreground_task", description: "Task live" },
-  ]);
+  assert.deepEqual(snapshot.items, []);
   assert.equal(
     await collectPiBackgroundWork({
       sessionId,
       runtimeEpoch,
-      foreground: foreground([task("live", "running")]),
       isCurrent: () => false,
     }),
     undefined,
@@ -173,7 +113,6 @@ test("malformed job pagination is not silently truncated and event uses the exac
         };
       },
     },
-    foreground: foreground([]),
     isCurrent: () => true,
   });
   assert.ok(snapshot);
@@ -192,7 +131,7 @@ test("malformed job pagination is not silently truncated and event uses the exac
   });
 });
 
-test("captured registry boundary publishes independent sources and suppresses replaced-service reads", async () => {
+test("captured registry boundary publishes jobs and suppresses replaced-service reads", async () => {
   const liveJobService = {
     protocol: 1,
     sessionId,
@@ -200,18 +139,14 @@ test("captured registry boundary publishes independent sources and suppresses re
       return { state: "available", sessionId, items: [job("a", "running")] };
     },
   };
-  const capture = (readRegistry: () => unknown, readForeground: () => unknown) =>
+  const capture = (readRegistry: () => unknown) =>
     capturePiBackgroundWorkServices({
       sessionId,
       readHarnessRegistry: readRegistry,
-      readForegroundService: readForeground,
       isBaseCurrent: () => true,
     });
   let jobsRegistry: unknown = { protocol: 1, jobs: liveJobService };
-  const currentJobs = capture(
-    () => jobsRegistry,
-    () => undefined,
-  );
+  const currentJobs = capture(() => jobsRegistry);
   const jobsOnly = await collectPiBackgroundWork({
     sessionId,
     runtimeEpoch,
@@ -219,51 +154,23 @@ test("captured registry boundary publishes independent sources and suppresses re
   });
   assert.ok(jobsOnly);
   assert.equal(jobsOnly.jobsAvailable, true);
-  assert.equal(jobsOnly.foregroundAvailable, false);
   assert.deepEqual(jobsOnly.items, [
     { id: `pi-job:${job("a", "running").jobId}`, kind: "background_job", description: "a" },
   ]);
 
-  const foregroundService = foreground([task("live", "running")]);
-  let invalidJobsRegistry: unknown = {
-    protocol: 1,
-    jobs: { protocol: 1, sessionId: "previous-session", list() {} },
-  };
-  const foregroundOnly = capture(
-    () => invalidJobsRegistry,
-    () => foregroundService,
-  );
-  const foregroundSnapshot = await collectPiBackgroundWork({
-    sessionId,
-    runtimeEpoch,
-    ...foregroundOnly,
-  });
-  assert.ok(foregroundSnapshot);
-  assert.equal(foregroundSnapshot.jobsAvailable, false);
-  assert.equal(foregroundSnapshot.foregroundAvailable, true);
-  assert.deepEqual(foregroundSnapshot.items, [
-    { id: "pi-foreground-task:live:1", kind: "foreground_task", description: "Task live" },
-  ]);
-
-  const noSources = capture(
-    () => undefined,
-    () => undefined,
-  );
+  const noSources = capture(() => undefined);
   const cleared = await collectPiBackgroundWork({ sessionId, runtimeEpoch, ...noSources });
   assert.ok(cleared);
   assert.deepEqual(
     cleared.items,
     [],
-    "both unavailable inventories replace old work with an empty list",
+    "an unavailable inventory replaces old work with an empty list",
   );
   let publishedRegistry: unknown = { protocol: 1, jobs: liveJobService };
   const publishedRequests: any[] = [];
   const clearingPublisher = createPiBackgroundWorkPublisher({
     load: () => {
-      const sources = capture(
-        () => publishedRegistry,
-        () => undefined,
-      );
+      const sources = capture(() => publishedRegistry);
       return collectPiBackgroundWork({ sessionId, runtimeEpoch, ...sources });
     },
     send: (request) => publishedRequests.push(request),
@@ -295,10 +202,7 @@ test("captured registry boundary publishes independent sources and suppresses re
       }),
   };
   let registry: unknown = { protocol: 1, jobs: pendingJobs };
-  const replaced = capture(
-    () => registry,
-    () => undefined,
-  );
+  const replaced = capture(() => registry);
   const pending = collectPiBackgroundWork({ sessionId, runtimeEpoch, ...replaced });
   registry = { protocol: 1, jobs: liveJobService };
   resolvePage({ state: "available", sessionId, items: [job("b", "running")] });
@@ -322,7 +226,6 @@ test("publisher suppresses an old asynchronous snapshot across detach and reconn
     runtimeEpoch,
     items: [{ id: "pi-job:new", kind: "background_job", description: "New" }],
     jobsAvailable: true,
-    foregroundAvailable: true,
   });
   await newStart;
   deferred[0]({
@@ -330,7 +233,6 @@ test("publisher suppresses an old asynchronous snapshot across detach and reconn
     runtimeEpoch,
     items: [{ id: "pi-job:old", kind: "background_job", description: "Old" }],
     jobsAvailable: true,
-    foregroundAvailable: true,
   });
   await oldStart;
   assert.equal(requests.length, 1);
@@ -356,7 +258,6 @@ test("publisher revalidates the captured registry immediately before sending", a
     runtimeEpoch,
     items: [{ id: "pi-job:stale", kind: "background_job", description: "Stale" }],
     jobsAvailable: true,
-    foregroundAvailable: true,
   });
   current = false;
   await start;

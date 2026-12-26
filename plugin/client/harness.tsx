@@ -91,9 +91,7 @@ import {
   harnessSubagentReportRpc,
 } from "../shared/harness-readonly";
 
-import { ForegroundTasksSection } from "./foreground-tasks";
 import { WorktreesPanel, WorktreesSection, WorkflowsSection, WorkflowsPanel } from "./workflows";
-import { foregroundTasksStatusRpc } from "../shared/foreground-tasks";
 import { statusPresentation } from "./status-presentation";
 import { isActiveAgent, isActiveWorkStatus } from "../shared/work-display";
 import { isDormantIndependentAgent } from "../shared/independent-state";
@@ -635,8 +633,7 @@ function useWorkSummary(
 ) {
   const statusCall = useRpc(harnessStatusRpc),
     jobsCall = useRpc(harnessJobsListRpc),
-    agentsCall = useRpc(harnessSubagentsListRpc),
-    foregroundCall = useRpc(foregroundTasksStatusRpc);
+    agentsCall = useRpc(harnessSubagentsListRpc);
   const target = { agentId, workspaceId };
   const scope = { ...target, host };
   const cache = useQueryClient();
@@ -660,16 +657,6 @@ function useWorkSummary(
     refetchInterval: 5000,
     refetchOnReconnect: true,
   });
-  const foreground = useQuery({
-    queryKey: ["foreground-tasks", host.id, agentId, workspaceId],
-    queryFn: () => foregroundCall(target),
-    refetchInterval: 2000,
-    refetchOnReconnect: true,
-    staleTime: 1000,
-  });
-  const foregroundRows =
-    !foreground.isError && foreground.data?.available ? foreground.data.tasks : undefined;
-  const foregroundIds = new Set(foregroundRows?.map((row) => row.taskId));
   const count = (
     rows: readonly { status: string; reaped?: boolean; needsAttention?: boolean }[] | undefined,
     agents = false,
@@ -696,15 +683,11 @@ function useWorkSummary(
     jobs: count(
       ready && !jobs.isError && jobs.data?.state === "available" ? jobs.data.items : undefined,
     ),
-    foreground: count(foregroundRows),
-    foregroundIds,
     hierarchyMessage: agents.data?.hierarchyMessage,
     agentsPartial: agents.data?.rootPartial || agents.data?.loadingMore,
     agents: count(
       ready && !agents.isError && agents.data?.state === "available"
-        ? [...groupSubagentAttempts(agents.data.items).values()]
-            .map((attempts) => attempts[0])
-            .filter((row) => row.kind !== "foreground" && !foregroundIds.has(row.taskId))
+        ? [...groupSubagentAttempts(agents.data.items).values()].map((attempts) => attempts[0])
         : undefined,
       true,
     ),
@@ -773,12 +756,7 @@ function WorkOverview(
     setState(next);
   };
   const section =
-    state.section ??
-    (summary.agents.active
-      ? "agents"
-      : summary.jobs.active || summary.foreground.active
-        ? "jobs"
-        : "goals");
+    state.section ?? (summary.agents.active ? "agents" : summary.jobs.active ? "jobs" : "goals");
   const colors = props.theme.colors;
   const completed = state.completed;
   // Opening Work shows live work, not the last section viewed.
@@ -786,10 +764,10 @@ function WorkOverview(
   const liveSection =
     summary.agents.runningCount + summary.agents.waitingCount > 0
       ? "agents"
-      : summary.jobs.active + summary.foreground.active > 0
+      : summary.jobs.active > 0
         ? "jobs"
         : undefined;
-  const loaded = summary.agents.available && summary.jobs.available && summary.foreground.available;
+  const loaded = summary.agents.available && summary.jobs.available;
   useEffect(() => {
     if (!loaded || props.opened === (stateRef.current.views[source]?.handled ?? 0)) return;
     updateState((current) => ({
@@ -818,7 +796,7 @@ function WorkOverview(
               id: "jobs" as const,
               label: "Jobs",
               icon: "SquareTerminal",
-              count: liveCount(summary.jobs.active + summary.foreground.active),
+              count: liveCount(summary.jobs.active),
             },
             {
               id: "agents" as const,
@@ -933,30 +911,22 @@ function WorkflowsSectionEmbed(props: PluginAgentPanelProps) {
 function JobsOverview(props: PluginAgentPanelProps & CompletedView) {
   const { completed } = props;
   const summary = useWorkSummary(props);
-  const foreground = summary.foreground.active;
   const background = summary.jobs.active;
-  const done = summary.foreground.total - foreground + summary.jobs.total - background;
-  const available = summary.foreground.available && summary.jobs.available;
+  const done = summary.jobs.total - background;
   return (
     <View style={{ width: "100%", gap: 16 }}>
-      {foreground > 0 ? (
-        <ForegroundTasksSection key="foreground-active" {...props} viewMode="active" />
-      ) : null}
       {background > 0 ? (
         <HarnessPanel key="background-active" {...props} kind="jobs" viewMode="active" embedded />
-      ) : null}
-      {!foreground && !background ? (
-        available ? (
-          <WorkEmpty
-            colors={props.theme.colors}
-            icon="SquareTerminal"
-            title="No jobs running"
-            hint="Commands this chat runs in the background or hands to you show up here."
-          />
-        ) : (
-          <Metadata colors={props.theme.colors}>Loading job status…</Metadata>
-        )
-      ) : null}
+      ) : summary.jobs.available ? (
+        <WorkEmpty
+          colors={props.theme.colors}
+          icon="SquareTerminal"
+          title="No jobs running"
+          hint="Commands this chat runs in the background or hands to you show up here."
+        />
+      ) : (
+        <Metadata colors={props.theme.colors}>Loading job status…</Metadata>
+      )}
       {done > 0 ? (
         <View style={{ gap: 8 }}>
           <CompletedHeading
@@ -965,10 +935,7 @@ function JobsOverview(props: PluginAgentPanelProps & CompletedView) {
             open={completed}
             onPress={props.toggleCompleted}
           />
-          {completed && summary.foreground.total > foreground ? (
-            <ForegroundTasksSection key="foreground-completed" {...props} viewMode="completed" />
-          ) : null}
-          {completed && summary.jobs.total > background ? (
+          {completed ? (
             <HarnessPanel
               key="background-completed"
               {...props}
@@ -1003,7 +970,6 @@ function AgentsOverview(
           {...props}
           kind="subagents"
           viewMode="active"
-          excludeTaskIds={summary.foregroundIds}
           openConversation={props.openConversation}
           embedded
         />
@@ -1030,7 +996,6 @@ function AgentsOverview(
               {...props}
               kind="subagents"
               viewMode="completed"
-              excludeTaskIds={summary.foregroundIds}
               openConversation={props.openConversation}
               embedded
             />
@@ -1072,7 +1037,6 @@ function HarnessPanel({
   host,
   embedded = false,
   viewMode = "all",
-  excludeTaskIds,
   openConversation,
   resolveChildTitle,
 }: Omit<PluginAgentPanelProps, "navigation"> & {
@@ -1080,7 +1044,6 @@ function HarnessPanel({
   kind: Kind;
   embedded?: boolean;
   viewMode?: "all" | "active" | "completed";
-  excludeTaskIds?: ReadonlySet<string>;
   openConversation?: (target: AgentConversationTarget) => Promise<void>;
   resolveChildTitle?: ChildTitleResolver;
 }) {
@@ -1285,11 +1248,7 @@ function HarnessPanel({
     kind === "subagents"
       ? [...attemptGroups.values()].map((attempts) => attempts[0])
       : (list.data?.items ?? []);
-  const tree = orderTaskTree(
-    [...attemptGroups.values()]
-      .map((attempts) => attempts[0])
-      .filter((row) => row.kind !== "foreground" && !excludeTaskIds?.has(row.taskId)),
-  );
+  const tree = orderTaskTree([...attemptGroups.values()].map((attempts) => attempts[0]));
   const depths = new Map(tree.map(({ row, depth }) => [taskGroupKey(row), depth]));
   const retained = new Set<string>();
   const ancestors: string[] = [];
@@ -1301,13 +1260,10 @@ function HarnessPanel({
   }
   const rows =
     list.data?.state === "available"
-      ? (kind === "subagents" ? tree.map((entry) => entry.row) : primaryItems).filter(
-          (row) =>
-            (kind !== "subagents" || !("kind" in row) || row.kind !== "foreground") &&
-            (!("taskId" in row) || !excludeTaskIds?.has(row.taskId)) &&
-            (kind === "subagents" && "taskId" in row
-              ? retained.has(taskGroupKey(row))
-              : viewMode === "all" || isActiveRow(row) === (viewMode === "active")),
+      ? (kind === "subagents" ? tree.map((entry) => entry.row) : primaryItems).filter((row) =>
+          kind === "subagents" && "taskId" in row
+            ? retained.has(taskGroupKey(row))
+            : viewMode === "all" || isActiveRow(row) === (viewMode === "active"),
         )
       : [];
   type WorkerRow = Extract<(typeof rows)[number], { childId: string }>;

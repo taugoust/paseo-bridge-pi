@@ -65,11 +65,6 @@ import {
   removeHarnessReadOnlyDescriptor,
 } from "./permission-gate-operator.js";
 import {
-  foregroundTasksSocketPath,
-  removeForegroundTasksDescriptor,
-  writeForegroundTasksDescriptor,
-} from "./foreground-task-operator.js";
-import {
   accountControlsSocketPath,
   removeAccountControlsDescriptor,
   writeAccountControlsDescriptor,
@@ -444,7 +439,7 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
   let importRetryAt = 0;
   let currentAgentId: string | null = null;
   let lastSecurityModeStatus: string | undefined;
-  let lastBackgroundWorkAvailability: string | undefined;
+  let lastBackgroundWorkAvailability: boolean | undefined;
   let backgroundWorkLifecycle = 0;
   // Values Paseo just applied through the bridge; used to break the echo
   // loop when pushing TUI-side changes back to the daemon.
@@ -1501,22 +1496,6 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
       );
   }
 
-  function activeForegroundTasksService() {
-    const service = (globalThis as Record<string, any>).__paeForegroundTasksV1;
-    const ctx = latestCtx;
-    if (
-      !service ||
-      service.protocol !== 1 ||
-      typeof service.sessionId !== "string" ||
-      typeof service.epoch !== "string" ||
-      typeof service.execute !== "function" ||
-      !ctx ||
-      service.sessionId !== ctx.sessionManager.getSessionId()
-    )
-      return undefined;
-    return service;
-  }
-
   const backgroundWorkSnapshotGuards = new WeakMap<object, () => boolean>();
 
   async function readBackgroundWorkSnapshot() {
@@ -1538,7 +1517,6 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
     const services = capturePiBackgroundWorkServices({
       sessionId,
       readHarnessRegistry: () => (globalThis as Record<string, any>).__paeHarnessReadOnlyV1,
-      readForegroundService: () => (globalThis as Record<string, any>).__paeForegroundTasksV1,
       isBaseCurrent: () =>
         backgroundWorkLifecycle === lifecycle &&
         !lifecycleClosed &&
@@ -1554,18 +1532,14 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
       sessionId,
       runtimeEpoch,
       jobs: services.jobs,
-      foreground: services.foreground,
       isCurrent: services.isCurrent,
     });
     if (!snapshot || !services.isCurrent()) return undefined;
     backgroundWorkSnapshotGuards.set(snapshot, services.isCurrent);
-    const availability = `${snapshot.jobsAvailable}:${snapshot.foregroundAvailable}`;
-    if (lastBackgroundWorkAvailability !== availability) {
-      lastBackgroundWorkAvailability = availability;
-      if (!snapshot.jobsAvailable || !snapshot.foregroundAvailable)
-        debugLog(
-          "Paseo background-work inventory partially unavailable; publishing available sources",
-        );
+    if (lastBackgroundWorkAvailability !== snapshot.jobsAvailable) {
+      lastBackgroundWorkAvailability = snapshot.jobsAvailable;
+      if (!snapshot.jobsAvailable)
+        debugLog("Paseo background-work job inventory unavailable; publishing without jobs");
     }
     return snapshot;
   }
@@ -1577,53 +1551,6 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
     requestId: () => crypto.randomUUID(),
     onError: (error) => debugLog(`Paseo background-work snapshot failed: ${String(error)}`),
   });
-
-  function activeForegroundTasksDescriptor() {
-    const activeTransport = transport,
-      ctx = latestCtx,
-      agentId = currentAgentId,
-      service = activeForegroundTasksService();
-    if (
-      !activeTransport ||
-      !activeTransport.connected ||
-      !ctx ||
-      !agentId ||
-      !service ||
-      currentSessionFile !== activeTransport.sessionFile
-    )
-      return undefined;
-    return {
-      version: 1 as const,
-      socketPath: foregroundTasksSocketPath(activeTransport.pipePath),
-      capability: activeTransport.foregroundTasksCapability,
-      agentId,
-      sessionId: ctx.sessionManager.getSessionId(),
-      runtimeEpoch: activeTransport.operatorEpoch,
-      serviceEpoch: service.epoch,
-    };
-  }
-
-  function publishForegroundTasksDescriptor(): void {
-    const descriptor = activeForegroundTasksDescriptor();
-    if (!descriptor) {
-      revokeForegroundTasksDescriptor();
-      return;
-    }
-    try {
-      writeForegroundTasksDescriptor(path.join(os.homedir(), ".pi", "paseo-bridge"), descriptor);
-    } catch {
-      revokeForegroundTasksDescriptor();
-    }
-  }
-
-  function revokeForegroundTasksDescriptor(): void {
-    if (transport && currentAgentId)
-      removeForegroundTasksDescriptor(
-        path.join(os.homedir(), ".pi", "paseo-bridge"),
-        currentAgentId,
-        transport.operatorEpoch,
-      );
-  }
 
   function activeWorkflowsService() {
     const service = (globalThis as any).__paeWorkflowsV1;
@@ -2201,42 +2128,6 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
         assertCurrent();
         return result;
       },
-      foregroundTasksIdentity() {
-        const descriptor = activeForegroundTasksDescriptor();
-        const service = activeForegroundTasksService();
-        if (!descriptor || !service) return undefined;
-        return { ...descriptor, service };
-      },
-      async foregroundTasks(request: any) {
-        const service = activeForegroundTasksService();
-        const identity = activeForegroundTasksDescriptor();
-        const activeTransport = transport;
-        const ctx = latestCtx;
-        if (
-          !service ||
-          !identity ||
-          !activeTransport ||
-          !ctx ||
-          request?.sessionId !== service.sessionId ||
-          request?.epoch !== service.epoch
-        ) {
-          throw new Error("Foreground-task service unavailable or stale");
-        }
-        const result = await service.execute(request);
-        if (
-          transport !== activeTransport ||
-          latestCtx !== ctx ||
-          activeForegroundTasksService() !== service ||
-          !activeTransport.connected ||
-          currentAgentId !== identity.agentId ||
-          currentSessionFile !== activeTransport.sessionFile ||
-          ctx.sessionManager.getSessionId() !== identity.sessionId ||
-          activeTransport.operatorEpoch !== identity.runtimeEpoch
-        ) {
-          throw new Error("Foreground-task identity changed during request");
-        }
-        return result;
-      },
       permissionGateOperator() {
         const descriptor = activePermissionGateOperatorDescriptor();
         const activeTransport = transport;
@@ -2293,7 +2184,6 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
         lastBackgroundWorkAvailability = undefined;
         publishPermissionGateOperatorDescriptor();
         publishHarnessReadOnlyDescriptor();
-        publishForegroundTasksDescriptor();
         publishAccountControlsDescriptor();
         providerReconnect.connected();
         debugLog("client connected");
@@ -2307,7 +2197,6 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
         backgroundWorkPublisher.stop();
         revokePermissionGateOperatorDescriptor();
         revokeHarnessReadOnlyDescriptor();
-        revokeForegroundTasksDescriptor();
         revokeAccountControlsDescriptor();
         revokeBtwDescriptor();
         revokeWorkflowsDescriptor();
@@ -2333,7 +2222,6 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
     backgroundWorkPublisher.stop();
     revokePermissionGateOperatorDescriptor();
     revokeHarnessReadOnlyDescriptor();
-    revokeForegroundTasksDescriptor();
     revokeAccountControlsDescriptor();
     revokeBtwDescriptor();
     revokeWorkflowsDescriptor();
@@ -2911,7 +2799,6 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
         publishPermissionGateOperatorDescriptor();
         publishSecurityModeChangeHint();
         publishHarnessReadOnlyDescriptor();
-        publishForegroundTasksDescriptor();
         publishAccountControlsDescriptor();
         startCanonicalNameSync();
         if (!placement.infrastructure && !currentAgentId)
@@ -2954,7 +2841,6 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
     if (event.reason === "reload" && transport) {
       revokePermissionGateOperatorDescriptor();
       revokeHarnessReadOnlyDescriptor();
-      revokeForegroundTasksDescriptor();
       revokeAccountControlsDescriptor();
       revokeBtwDescriptor();
       revokeWorkflowsDescriptor();
