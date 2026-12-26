@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Pressable, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { Icon, ScrollView, TextInput } from "@getpaseo/plugin/client/react-native";
 import { SettingsSelect, Modal } from "@getpaseo/plugin/client/ui";
 import { useRpc, type PluginAgentPanelProps } from "@getpaseo/plugin/client";
@@ -195,10 +195,14 @@ function WorkflowsView({
 
   function renderWorktrees(current: WorkflowSnapshot) {
     const count = visibleWorktrees.length;
-    const partial =
-      /^Still loading some worktrees|^Worktree (?:discovery|inventory) timed out/.test(
-        current.worktreeError ?? "",
+    const partial = (current.worktreeError ?? "")
+      .split("\n")
+      .some((line) =>
+        /^(Still loading some worktrees|Worktree (?:discovery|inventory) timed out)/.test(line),
       );
+    const warningSummary = current.worktreeError
+      ? worktreeWarningSummary(current.worktreeError)
+      : null;
     const noRepositories = current.worktreeContainer && !current.worktreeRepositoryCount;
     return (
       <View
@@ -213,6 +217,9 @@ function WorkflowsView({
                 ? `${partial ? "At least " : ""}${count} ${count === 1 ? "worktree" : "worktrees"}`
                 : ""}
           </Metadata>
+          {current.worktreeLoading || partial ? (
+            <ActivityIndicator size="small" color={colors.foregroundMuted} />
+          ) : null}
           {!current.worktreeLoading ? (
             <WorktreeScope
               colors={colors}
@@ -224,10 +231,10 @@ function WorkflowsView({
             />
           ) : null}
         </View>
-        {current.worktreeError ? (
+        {current.worktreeError && warningSummary ? (
           <QuietWarning
             colors={colors}
-            summary={worktreeWarningSummary(current.worktreeError)}
+            summary={warningSummary}
             detail={worktreeWarningDetail(current.worktreeError)}
           />
         ) : null}
