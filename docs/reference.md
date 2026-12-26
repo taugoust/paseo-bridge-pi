@@ -117,10 +117,8 @@ built-in commands.
 ## Paseo controls for Pi sessions
 
 The optional [Paseo plugin](../plugin/README.md) adds a **Prompts · On/Off** control,
-read-only **Jobs** and **Pi subagents** panels, a **Codex** account and usage section, and an interactive **Foreground**
-composer popover for directly owned helper tasks. The temporary popover can stream
-conversation, send user messages, answer individual pending interactions, and stop
-a helper; closing it only hides the view. These controls use private bridge APIs
+read-only **Jobs** and **Pi subagents** panels, and a **Codex** account and usage section. These
+controls use private bridge APIs
 rather than slash commands, so they do not interrupt the parent chat or turn.
 The plugin requires Paseo 0.11.4 or newer and a matching bridge runtime. Install the plugin on
 the daemon host, as the same user running Pi:
@@ -133,9 +131,7 @@ No custom desktop/mobile app build is needed. The backend currently targets
 Unix daemon hosts. Only live, bridged, guard-only Permission Gate sessions are
 controllable through the permission toggle; other Pi sessions show an unavailable
 state there. The Jobs/Subagents read-only API is separate and does not require
-guard-only authority, but requires matching updated `pi-agent-extensions` APIs. Foreground control
-requires its protocol-1 foreground-task service and uses a separate authenticated
-socket; no task-control mutation is added to those dashboards. Unsupported task
+guard-only authority, but requires matching updated `pi-agent-extensions` APIs. Unsupported task
 backends are labeled explicitly. Viewing output never consumes completion
 notifications. Command enumeration does not guarantee remote execution support; see the stock-Pi limitations below.
 

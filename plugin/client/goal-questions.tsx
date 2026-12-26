@@ -8,7 +8,7 @@ import { TextInput } from "@getpaseo/plugin/client/react-native";
 import type { z } from "zod";
 import type { goalQuestionSchema, goalQuestionHistoryEventSchema } from "../shared/workflows";
 import { GoalQuestionHistory } from "./goal-question-history";
-import type { questionnaireAnswerSchema } from "../shared/foreground-tasks";
+import type { questionnaireAnswerSchema } from "../shared/questionnaire";
 import { Metadata, type PresentationColors } from "./presentation";
 import { GoalButton as NativeButton, useGoalText } from "./goal-language";
 import { PressableRow, goalWorkingColor } from "./goal-ticket-ui";

@@ -1,8 +1,6 @@
 export const PI_BACKGROUND_WORK_PREFIX = "PI_BACKGROUND_WORK_V1:";
-export const MAX_BACKGROUND_WORK_ITEMS = 20_100;
+export const MAX_BACKGROUND_WORK_ITEMS = 20_000;
 export const MAX_BACKGROUND_WORK_MESSAGE_BYTES = 100 * 1024 * 1024;
-const MAX_BACKGROUND_JOBS = 20_000;
-const MAX_FOREGROUND_TASKS = 100;
 const JOB_PAGE_SIZE = 50;
 
 type JobService = {
@@ -13,19 +11,6 @@ type JobService = {
     sessionId: string;
     items: Array<{ jobId: string; status: string; name?: string }>;
     nextCursor?: string;
-  }>;
-};
-
-type ForegroundTaskService = {
-  protocol: number;
-  sessionId: string;
-  epoch: string;
-  execute(input: { operation: "list"; sessionId: string; epoch: string }): Promise<{
-    protocol: number;
-    sessionId: string;
-    epoch: string;
-    state: string;
-    tasks?: Array<{ taskId: string; attempt: number; title: string; status: string }>;
   }>;
 };
 
@@ -40,17 +25,14 @@ export type PiBackgroundWorkSnapshot = {
   runtimeEpoch: string;
   items: PiBackgroundWorkItem[];
   jobsAvailable: boolean;
-  foregroundAvailable: boolean;
 };
 
 export function capturePiBackgroundWorkServices(input: {
   sessionId: string;
   readHarnessRegistry(): unknown;
-  readForegroundService(): unknown;
   isBaseCurrent(): boolean;
 }): {
   jobs?: JobService;
-  foreground?: ForegroundTaskService;
   isCurrent(): boolean;
 } {
   const registry = input.readHarnessRegistry() as
@@ -69,29 +51,8 @@ export function capturePiBackgroundWorkServices(input: {
       ? (rawJobs as JobService)
       : undefined;
 
-  const rawForeground = input.readForegroundService() as
-    | {
-        protocol?: unknown;
-        sessionId?: unknown;
-        epoch?: unknown;
-        execute?: unknown;
-      }
-    | undefined;
-  const foregroundProtocol = rawForeground?.protocol;
-  const foregroundSessionId = rawForeground?.sessionId;
-  const foregroundEpoch = rawForeground?.epoch;
-  const foregroundExecute = rawForeground?.execute;
-  const foreground =
-    foregroundProtocol === 1 &&
-    foregroundSessionId === input.sessionId &&
-    typeof foregroundEpoch === "string" &&
-    typeof foregroundExecute === "function"
-      ? (rawForeground as ForegroundTaskService)
-      : undefined;
-
   return {
     jobs,
-    foreground,
     isCurrent: () =>
       input.isBaseCurrent() &&
       input.readHarnessRegistry() === registry &&
@@ -99,12 +60,7 @@ export function capturePiBackgroundWorkServices(input: {
       registry?.jobs === rawJobs &&
       rawJobs?.protocol === jobsProtocol &&
       rawJobs?.sessionId === jobsSessionId &&
-      rawJobs?.list === jobsList &&
-      input.readForegroundService() === rawForeground &&
-      rawForeground?.protocol === foregroundProtocol &&
-      rawForeground?.sessionId === foregroundSessionId &&
-      rawForeground?.epoch === foregroundEpoch &&
-      rawForeground?.execute === foregroundExecute,
+      rawJobs?.list === jobsList,
   };
 }
 
@@ -147,7 +103,7 @@ async function readJobs(
           return { available: false, items: [] };
         jobs.set(job.jobId, job);
       }
-      if (jobs.size > MAX_BACKGROUND_JOBS) return { available: false, items: [] };
+      if (jobs.size > MAX_BACKGROUND_WORK_ITEMS) return { available: false, items: [] };
       cursor = page.nextCursor;
       if (cursor !== undefined) {
         if (
@@ -174,107 +130,27 @@ async function readJobs(
   }
 }
 
-async function readForegroundTasks(
-  service: ForegroundTaskService | undefined,
-  sessionId: string,
-  current: () => boolean,
-): Promise<{ available: boolean; items: PiBackgroundWorkItem[] }> {
-  if (
-    service?.protocol !== 1 ||
-    service.sessionId !== sessionId ||
-    typeof service.epoch !== "string" ||
-    !service.execute
-  )
-    return { available: false, items: [] };
-  const serviceEpoch = service.epoch;
-  try {
-    if (!current()) throw new StaleBackgroundWorkSnapshot();
-    const response = await service.execute({
-      operation: "list",
-      sessionId,
-      epoch: serviceEpoch,
-    });
-    if (!current()) throw new StaleBackgroundWorkSnapshot();
-    if (
-      response?.protocol !== 1 ||
-      response.sessionId !== sessionId ||
-      response.epoch !== serviceEpoch ||
-      response.state !== "available" ||
-      !Array.isArray(response.tasks) ||
-      response.tasks.length > MAX_FOREGROUND_TASKS
-    )
-      return { available: false, items: [] };
-    const items: PiBackgroundWorkItem[] = [];
-    for (const task of response.tasks) {
-      if (
-        typeof task?.taskId !== "string" ||
-        !task.taskId ||
-        task.taskId.length > 256 ||
-        !Number.isSafeInteger(task.attempt) ||
-        task.attempt < 1 ||
-        typeof task.title !== "string" ||
-        typeof task.status !== "string"
-      )
-        return { available: false, items: [] };
-      if (
-        ![
-          "starting",
-          "launching",
-          "pending",
-          "running",
-          "waiting-input",
-          "waiting-permission",
-        ].includes(task.status)
-      )
-        continue;
-      const waitReason =
-        task.status === "waiting-input"
-          ? " (waiting for input)"
-          : task.status === "waiting-permission"
-            ? " (waiting for permission)"
-            : "";
-      items.push({
-        id: `pi-foreground-task:${task.taskId}:${task.attempt}`,
-        kind: "foreground_task",
-        description: `${task.title.slice(0, 1000)}${waitReason}`,
-      });
-    }
-    return { available: true, items };
-  } catch (error) {
-    if (error instanceof StaleBackgroundWorkSnapshot) throw error;
-    return { available: false, items: [] };
-  }
-}
-
 export async function collectPiBackgroundWork(input: {
   sessionId: string;
   runtimeEpoch: string;
   jobs?: JobService;
-  foreground?: ForegroundTaskService;
   isCurrent(): boolean;
 }): Promise<PiBackgroundWorkSnapshot | undefined> {
   const current = input.isCurrent;
   if (!current()) return undefined;
   let jobs: Awaited<ReturnType<typeof readJobs>>;
-  let foreground: Awaited<ReturnType<typeof readForegroundTasks>>;
   try {
-    [jobs, foreground] = await Promise.all([
-      readJobs(input.jobs, input.sessionId, current),
-      readForegroundTasks(input.foreground, input.sessionId, current),
-    ]);
+    jobs = await readJobs(input.jobs, input.sessionId, current);
   } catch (error) {
     if (!current() || error instanceof StaleBackgroundWorkSnapshot) return undefined;
     throw error;
   }
   if (!current()) return undefined;
-  const items = [...jobs.items, ...foreground.items];
-  if (items.length > MAX_BACKGROUND_WORK_ITEMS) return undefined;
   return {
     sessionId: input.sessionId,
     runtimeEpoch: input.runtimeEpoch,
-    items,
+    items: jobs.items,
     jobsAvailable: jobs.available,
-    foregroundAvailable: foreground.available,
   };
 }
 

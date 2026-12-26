@@ -167,7 +167,6 @@ test("Work retains Agents rows across pagination and a failed refresh", async (t
             nextCursor: "next",
           };
     }
-    if (contract.name === "foreground_tasks_status") return { available: true, tasks: [] };
     return {};
   };
   const load = (name) => {

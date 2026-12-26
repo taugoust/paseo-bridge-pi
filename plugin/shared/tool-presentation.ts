@@ -114,7 +114,6 @@ const schemas = {
     complete: b,
     timed_out: b,
     tasks: [overview],
-    foreground_tasks: [overview],
   },
   task_outcome: { task_outcome: outcome },
   goal_manage: { presentation: { version: n, tool: s, objective: s } },

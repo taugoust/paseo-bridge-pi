@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { foregroundTranscriptMessages } from "../shared/transcript-tools.ts";
 import {
   mergeLiveToolEvents,
   preferredToolPresentation,
@@ -72,55 +71,5 @@ test("matching live end keeps start arguments and safe projection but uses end p
     restarted[0].result,
     undefined,
     "a new authoritative start cannot retain old completion data",
-  );
-});
-
-test("foreground history collapses only exact unambiguous call/result identity", () => {
-  const call = {
-    role: "tool",
-    toolName: "read",
-    toolCallId: "call",
-    toolPhase: "call" as const,
-    text: "original argument text",
-  };
-  const result = {
-    role: "tool",
-    toolName: "read",
-    toolCallId: "call",
-    toolPhase: "result" as const,
-    text: "original result text",
-    arguments: { path: "/visible" },
-  };
-  assert.deepEqual(foregroundTranscriptMessages([call, result]), [result]);
-  assert.equal(call.text, "original argument text");
-  assert.equal(result.text, "original result text");
-  assert.deepEqual(foregroundTranscriptMessages([call, { ...result, toolName: "write" }]), [
-    call,
-    { ...result, toolName: "write" },
-  ]);
-  assert.equal(
-    foregroundTranscriptMessages([call, { ...call }, result]).length,
-    3,
-    "ambiguous duplicate IDs remain visible",
-  );
-  assert.equal(
-    foregroundTranscriptMessages([call, result, { ...result }]).length,
-    3,
-    "ambiguous result IDs remain visible",
-  );
-  assert.equal(
-    foregroundTranscriptMessages([call, { ...result, arguments: undefined }]).length,
-    2,
-    "opaque legacy/unknown argument text is not discarded",
-  );
-  const legacy = {
-    role: "tool",
-    toolName: "read",
-    text: '{"content":[{"type":"text","text":"literal JSON"}]}',
-  };
-  assert.deepEqual(
-    foregroundTranscriptMessages([legacy]),
-    [legacy],
-    "old snapshots are not parsed or reclassified from text",
   );
 });

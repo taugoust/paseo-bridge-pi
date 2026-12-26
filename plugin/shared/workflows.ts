@@ -1,7 +1,7 @@
 import { defineRpc } from "@getpaseo/plugin";
 import { z } from "zod";
 import { goalManagementSchema } from "./goal-management";
-import { questionnaireInputSchema, questionnaireAnswerSchema } from "./foreground-tasks";
+import { questionnaireInputSchema, questionnaireAnswerSchema } from "./questionnaire";
 const id = z.string().min(1).max(256);
 const continuationLimitsSchema = z
   .object({
