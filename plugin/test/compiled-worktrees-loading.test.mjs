@@ -12,7 +12,7 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 const require = createRequire(compilerPath ? resolve(compilerPath) : import.meta.url);
 
 test(
-  "compiled Worktrees view shows loading separately and keeps repository errors as warnings",
+  "compiled Worktrees view loads only while empty and keeps repository errors as warnings",
   { skip: !compilerPath },
   async (t) => {
     const { compilePlugin } = await import(pathToFileURL(resolve(compilerPath)));
@@ -28,6 +28,7 @@ test(
     const jsx = (type, props) => (typeof type === "function" ? type(props) : { type, props });
     let statusResult,
       options,
+      pending = true,
       stateIndex = 0;
     const slots = [];
     const load = (name) => {
@@ -65,7 +66,7 @@ test(
         return {
           useQuery: (value) => {
             options = value;
-            return { isError: false };
+            return { isError: false, isPending: pending };
           },
         };
       return require(name);
@@ -116,17 +117,45 @@ test(
         busy: false,
       },
     };
-    render();
+    const assertLoading = (tree) => {
+      const spinners = tree.filter((node) => node.type === "ActivityIndicator");
+      assert.equal(spinners.length, 1);
+      assert.equal(spinners[0].props.size, "large");
+      assert.ok(
+        tree.some(
+          (node) =>
+            node.props?.children === spinners[0] &&
+            node.props?.style?.alignItems === "center" &&
+            node.props?.style?.justifyContent === "center",
+        ),
+      );
+    };
+    assertLoading(render());
+    pending = false;
     await options.queryFn();
     let tree = render();
-    assert.ok(
-      tree.some((node) => node.type === "ActivityIndicator"),
-      "loading renders a spinner",
-    );
+    assertLoading(tree);
     assert.ok(
       !tree.some((node) => node.type === "Icon" && node.props?.name === "TriangleAlert"),
       "loading alone does not render a warning",
     );
+
+    statusResult.snapshot.worktrees = [
+      {
+        path: "/repo/worker",
+        branch: "worker",
+        createdInSession: true,
+        changedFiles: 0,
+      },
+    ];
+    for (const worktreeLoading of [true, false]) {
+      statusResult.snapshot.worktreeLoading = worktreeLoading;
+      await options.queryFn();
+      tree = render();
+      assert.ok(tree.some((node) => node.props?.accessibilityLabel === "worker"));
+      assert.ok(!tree.some((node) => node.type === "ActivityIndicator"));
+      assert.ok(!tree.some((node) => node.type === "Icon" && node.props?.name === "TriangleAlert"));
+    }
 
     statusResult = {
       ...statusResult,
@@ -144,9 +173,9 @@ test(
       tree.some((node) => node.type === "Icon" && node.props?.name === "TriangleAlert"),
       "a repository read failure remains a warning",
     );
-    assert.ok(
-      tree.some((node) => node.type === "ActivityIndicator"),
-      "a loading notice on a later error line still shows progress",
-    );
+    assert.ok(!tree.some((node) => node.type === "ActivityIndicator"));
+    statusResult.snapshot.worktrees = [];
+    await options.queryFn();
+    assertLoading(render());
   },
 );
