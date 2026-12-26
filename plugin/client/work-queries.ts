@@ -19,6 +19,15 @@ type AgentsCall = (
   input: RpcInput<typeof harnessSubagentsListRpc>,
 ) => Promise<RpcOutput<typeof harnessSubagentsListRpc>>;
 const staleTime = 5000;
+type AgentSnapshot = RpcOutput<typeof harnessSubagentsListRpc> & {
+  rootPartial: boolean;
+  loadingMore: boolean;
+};
+const isFreshRootSnapshot = (snapshot: AgentSnapshot | undefined) =>
+  snapshot?.state === "available" &&
+  snapshot.stale !== true &&
+  snapshot.rootPartial !== true &&
+  snapshot.loadingMore !== true;
 
 export function workStatusQuery(scope: Scope, call: StatusCall) {
   const { agentId, workspaceId, host } = scope;
@@ -51,14 +60,16 @@ export function workAgentsQuery(
   session: string,
   epoch: string,
   call: AgentsCall,
-  cache: Pick<QueryClient, "setQueryData">,
+  cache: Pick<QueryClient, "getQueryData" | "setQueryData">,
 ) {
   const { agentId, workspaceId, host } = scope;
   const queryKey = ["harness-list", "subagents", agentId, workspaceId, session, epoch, host.id];
   return {
     queryKey,
-    queryFn: (context?: { signal: AbortSignal }) =>
-      readSubagents(
+    queryFn: async (context?: { signal: AbortSignal }) => {
+      const previous = cache.getQueryData<AgentSnapshot>(queryKey);
+      const retained = previous?.state === "available" ? previous : undefined;
+      const result = await readSubagents(
         async (cursor) => {
           const page = await call({
             agentId,
@@ -74,9 +85,11 @@ export function workAgentsQuery(
         },
         3500,
         (page) => {
-          if (!context?.signal.aborted) cache.setQueryData(queryKey, page);
+          if (!context?.signal.aborted && !retained) cache.setQueryData(queryKey, page);
         },
-      ),
+      );
+      return retained && !isFreshRootSnapshot(result) ? retained : result;
+    },
     staleTime,
   };
 }
