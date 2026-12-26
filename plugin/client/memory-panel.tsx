@@ -237,7 +237,7 @@ export function MemoryPanel({ theme, layout, workspaceId }: PluginWorkspacePanel
       <View style={styles.header}>
         <View style={styles.headerBody}>
           <Text style={styles.headerTitle} numberOfLines={1}>
-            Pi memory
+            Session memory
           </Text>
           <Text style={styles.meta}>Pending changes, facts and lessons</Text>
         </View>
