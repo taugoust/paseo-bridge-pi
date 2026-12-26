@@ -1,15 +1,32 @@
 // Layout shared by the Work sections: one centred column, calm empty states and a heading for
 // completed work, so Jobs, Agents, Worktrees and Goals read as one tool.
 import { useState, type ReactNode } from "react";
-import { Pressable, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { Icon } from "@getpaseo/plugin/client/react-native";
 import { Metadata, nativeText, type PresentationColors } from "./presentation";
 
 /** The column every section sits in. One width for all sections, so the tabs never move. */
-export function WorkColumn({ children }: { children: ReactNode }) {
+export function WorkColumn({ children, fill = false }: { children: ReactNode; fill?: boolean }) {
   return (
-    <View style={{ width: "100%", maxWidth: 960, alignSelf: "center", paddingHorizontal: 16 }}>
+    <View
+      style={{
+        width: "100%",
+        maxWidth: 960,
+        alignSelf: "center",
+        paddingHorizontal: 16,
+        flexGrow: fill ? 1 : undefined,
+      }}
+    >
       {children}
+    </View>
+  );
+}
+
+/** Initial loading only; a refresh must leave existing rows undisturbed. */
+export function WorkLoading({ colors }: { colors: PresentationColors }) {
+  return (
+    <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
+      <ActivityIndicator size="large" color={colors.foregroundMuted} />
     </View>
   );
 }

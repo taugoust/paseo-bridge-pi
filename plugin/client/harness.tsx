@@ -103,6 +103,7 @@ import { TabStrip } from "./goal-ticket-ui";
 import {
   WorkColumn,
   WorkEmpty,
+  WorkLoading,
   CompletedHeading,
   ListDivider,
   OutcomeIcon,
@@ -698,6 +699,7 @@ function useWorkSummary(
     foreground: count(foregroundRows),
     foregroundIds,
     hierarchyMessage: agents.data?.hierarchyMessage,
+    agentsPartial: agents.data?.rootPartial || agents.data?.loadingMore,
     agents: count(
       ready && !agents.isError && agents.data?.state === "available"
         ? [...groupSubagentAttempts(agents.data.items).values()]
@@ -840,7 +842,7 @@ function WorkOverview(
           }))
         }
       >
-        <WorkColumn>
+        <WorkColumn fill>
           {section === "jobs" ? (
             <JobsOverview {...props} {...completedView} />
           ) : section === "agents" ? (
@@ -893,6 +895,7 @@ function WorkScroll({
     <ScrollView
       ref={scroll}
       style={{ flex: 1, minWidth: 0 }}
+      contentContainerStyle={{ flexGrow: 1 }}
       contentOffset={{ x: 0, y: offset.current }}
       scrollEventThrottle={16}
       onLayout={(event) => {
@@ -991,9 +994,10 @@ function AgentsOverview(
   const summary = useWorkSummary(props);
   const active = summary.agents.active;
   const done = summary.agents.total - active;
+  const pending = !summary.agents.available || (!done && summary.agentsPartial);
   return (
-    <View style={{ width: "100%", gap: 16 }}>
-      {active > 0 ? (
+    <View style={{ flex: 1, width: "100%", gap: 16 }}>
+      {active > 0 || pending ? (
         <HarnessPanel
           key="active"
           {...props}
@@ -1004,17 +1008,13 @@ function AgentsOverview(
           embedded
         />
       ) : null}
-      {!active ? (
-        summary.agents.available ? (
-          <WorkEmpty
-            colors={props.theme.colors}
-            icon="Bot"
-            title="No agents running"
-            hint="Workers and coordinators this chat starts show up here."
-          />
-        ) : (
-          <Metadata colors={props.theme.colors}>Loading agent status…</Metadata>
-        )
+      {!active && !pending ? (
+        <WorkEmpty
+          colors={props.theme.colors}
+          icon="Bot"
+          title="No agents running"
+          hint="Workers and coordinators this chat starts show up here."
+        />
       ) : null}
       {done > 0 ? (
         <View style={{ gap: 8 }}>
@@ -1483,9 +1483,17 @@ function HarnessPanel({
     }),
   );
   const connectors = treeConnectors(connectorRows, connectorAnchors);
+  const loadingAgents =
+    kind === "subagents" &&
+    !rows.length &&
+    !identity.isError &&
+    !list.isError &&
+    (identity.isPending ||
+      (ready &&
+        (list.isPending || (list.data && "rootPartial" in list.data && list.data.rootPartial))));
   const content = (
-    <View style={{ padding: embedded ? 0 : 12, gap: 8 }}>
-      {!embedded || (kind === "jobs" && viewMode !== "completed") ? (
+    <View style={{ flex: loadingAgents ? 1 : undefined, padding: embedded ? 0 : 12, gap: 8 }}>
+      {!loadingAgents && (!embedded || (kind === "jobs" && viewMode !== "completed")) ? (
         <Text
           accessibilityRole="header"
           style={{ color: muted, fontSize: 12, lineHeight: 18, paddingHorizontal: 4 }}
@@ -1493,7 +1501,8 @@ function HarnessPanel({
           {kind === "jobs" ? "Background" : "Subagents"}
         </Text>
       ) : null}
-      {identity.isPending ? (
+      {loadingAgents ? <WorkLoading colors={theme.colors} /> : null}
+      {kind === "jobs" && identity.isPending ? (
         <Text style={{ color: muted }}>Connecting to this Pi session…</Text>
       ) : null}
       {identity.isError ? (
@@ -1505,14 +1514,20 @@ function HarnessPanel({
             "Read-only harness data unavailable. The Pi extensions and bridge may need reloading."}
         </Text>
       ) : null}
-      {ready && list.isPending ? <Text style={{ color: muted }}>Loading…</Text> : null}
+      {kind === "jobs" && ready && list.isPending ? (
+        <Text style={{ color: muted }}>Loading…</Text>
+      ) : null}
       {ready && list.isError ? (
         <Text style={{ color: danger }}>This view is unavailable. Retrying automatically.</Text>
       ) : null}
       {ready && (list.data?.state !== "available" || (kind === "jobs" && list.data?.message)) ? (
         <Text style={{ color: muted }}>{list.data?.message}</Text>
       ) : null}
-      {ready && !list.isError && list.data?.state === "available" && !rows.length ? (
+      {ready &&
+      !loadingAgents &&
+      !list.isError &&
+      list.data?.state === "available" &&
+      !rows.length ? (
         <Text style={{ color: muted }}>
           No{" "}
           {kind === "jobs"
@@ -1712,7 +1727,13 @@ function HarnessPanel({
       ) : null}
     </View>
   );
-  return embedded ? content : <ScrollView style={{ flex: 1 }}>{content}</ScrollView>;
+  return embedded ? (
+    content
+  ) : (
+    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1 }}>
+      {content}
+    </ScrollView>
+  );
 }
 
 function AttemptHistory<

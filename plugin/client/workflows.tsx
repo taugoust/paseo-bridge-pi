@@ -1,10 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ActivityIndicator, Pressable, Text, View } from "react-native";
+import { Pressable, Text, View } from "react-native";
 import { Icon, ScrollView, TextInput } from "@getpaseo/plugin/client/react-native";
 import { SettingsSelect, Modal } from "@getpaseo/plugin/client/ui";
 import { useRpc, type PluginAgentPanelProps } from "@getpaseo/plugin/client";
-import { QuietWarning, WorkEmpty } from "./work-layout";
+import { QuietWarning, WorkEmpty, WorkLoading } from "./work-layout";
 import { worktreeWarningDetail, worktreeWarningSummary } from "./worktree-warnings";
 import { goalWorkingColor } from "./goal-ticket-ui";
 import { Metadata, NativeButton, NativeRow } from "./presentation";
@@ -204,23 +204,24 @@ function WorkflowsView({
       ? worktreeWarningSummary(current.worktreeError)
       : null;
     const noRepositories = current.worktreeContainer && !current.worktreeRepositoryCount;
+    const loading = !count && (current.worktreeLoading || partial);
     return (
       <View
         onLayout={(event) => setListWidth(event.nativeEvent.layout.width)}
-        style={{ gap: 20, width: "100%", maxWidth: 960, alignSelf: "center", minWidth: 0 }}
+        style={{
+          flex: loading ? 1 : undefined,
+          gap: 20,
+          width: "100%",
+          maxWidth: 960,
+          alignSelf: "center",
+          minWidth: 0,
+        }}
       >
-        <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 12 }}>
-          <Metadata colors={colors} style={{ flex: 1, paddingHorizontal: 4 }}>
-            {current.worktreeLoading
-              ? "Loading worktrees…"
-              : count
-                ? `${partial ? "At least " : ""}${count} ${count === 1 ? "worktree" : "worktrees"}`
-                : ""}
-          </Metadata>
-          {current.worktreeLoading || partial ? (
-            <ActivityIndicator size="small" color={colors.foregroundMuted} />
-          ) : null}
-          {!current.worktreeLoading ? (
+        {!loading ? (
+          <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 12 }}>
+            <Metadata colors={colors} style={{ flex: 1, paddingHorizontal: 4 }}>
+              {count ? `${count} ${count === 1 ? "worktree" : "worktrees"}` : ""}
+            </Metadata>
             <WorktreeScope
               colors={colors}
               value={saved.worktreeView}
@@ -229,8 +230,8 @@ function WorkflowsView({
                 redraw();
               }}
             />
-          ) : null}
-        </View>
+          </View>
+        ) : null}
         {current.worktreeError && warningSummary ? (
           <QuietWarning
             colors={colors}
@@ -238,7 +239,8 @@ function WorkflowsView({
             detail={worktreeWarningDetail(current.worktreeError)}
           />
         ) : null}
-        {!current.worktreeLoading && !current.worktreeError && !count ? (
+        {loading ? <WorkLoading colors={colors} /> : null}
+        {!loading && !current.worktreeError && !count ? (
           noRepositories ? (
             <WorkEmpty
               colors={colors}
@@ -494,15 +496,20 @@ function WorkflowsView({
               padding: selectedGoalId || section === "worktrees" ? 0 : 8,
               gap: 8,
               minWidth: 0,
+              flex: section === "worktrees" ? 1 : undefined,
             },
           }
         : {
             style: { flex: 1, backgroundColor: colors.surface0, minWidth: 0 },
-            contentContainerStyle: { padding: 12, gap: 12 },
+            contentContainerStyle: { padding: 12, gap: 12, flexGrow: 1 },
           })}
     >
       {query.isPending && !lastGoodData.value ? (
-        <Metadata colors={colors}>Connecting to Pi…</Metadata>
+        section === "worktrees" ? (
+          <WorkLoading colors={colors} />
+        ) : (
+          <Metadata colors={colors}>Connecting to Pi…</Metadata>
+        )
       ) : null}
       {lastGoodData.showConnectionError ? (
         <Text style={{ color: colors.statusWarning }}>

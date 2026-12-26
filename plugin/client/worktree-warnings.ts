@@ -10,13 +10,15 @@ const summaries: [RegExp, string][] = [
   [/^Showing the first 100 worktrees/, "Showing the first 100 worktrees."],
 ];
 
+const loadingWarning = /^(Still loading some worktrees|Worktree (discovery|inventory) timed out)/;
+
 export function worktreeWarningSummary(error: string): string | null {
   const found: string[] = [];
   for (const line of error
     .split("\n")
     .map((line) => line.trim())
     .filter(Boolean)) {
-    if (/^(Still loading some worktrees|Worktree (discovery|inventory) timed out)/.test(line)) {
+    if (loadingWarning.test(line)) {
       continue;
     }
     const summary =
@@ -36,6 +38,9 @@ export function worktreeWarningDetail(error: string): string {
   return error
     .split("\n")
     .map((line) => line.trim())
-    .filter((line) => line && !covered.some((pattern) => pattern.test(line)))
+    .filter(
+      (line) =>
+        line && !loadingWarning.test(line) && !covered.some((pattern) => pattern.test(line)),
+    )
     .join("\n");
 }
