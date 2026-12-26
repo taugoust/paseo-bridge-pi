@@ -2,10 +2,6 @@
 // warning lines; each kind gets its own plain summary instead of one generic text.
 const summaries: [RegExp, string][] = [
   [
-    /^(Still loading some worktrees|Worktree (discovery|inventory) timed out)/,
-    "Still loading some worktrees. Showing what was found so far.",
-  ],
-  [
     /^Some Goal worktree ancestry is unavailable/,
     "Some worktrees couldn't be matched to their goal.",
   ],
@@ -14,18 +10,21 @@ const summaries: [RegExp, string][] = [
   [/^Showing the first 100 worktrees/, "Showing the first 100 worktrees."],
 ];
 
-export function worktreeWarningSummary(error: string): string {
+export function worktreeWarningSummary(error: string): string | null {
   const found: string[] = [];
   for (const line of error
     .split("\n")
     .map((line) => line.trim())
     .filter(Boolean)) {
+    if (/^(Still loading some worktrees|Worktree (discovery|inventory) timed out)/.test(line)) {
+      continue;
+    }
     const summary =
       summaries.find(([pattern]) => pattern.test(line))?.[1] ??
       "Some worktrees couldn't be listed.";
     if (!found.includes(summary)) found.push(summary);
   }
-  return found.join(" ") || "Some worktrees couldn't be listed.";
+  return found.join(" ") || null;
 }
 
 // Only lines the summary doesn't already say (paths, unknown warnings) are
