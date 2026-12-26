@@ -75,7 +75,7 @@ const drain = async () => {
   for (let i = 0; i < 10; i++) await new Promise(setImmediate);
 };
 
-test("chat focus prewarms exact Work keys once; first-page rows render while page 2 and a status refresh are pending", async (t) => {
+test("Work retains Agents rows across pagination and a failed refresh", async (t) => {
   const compiler = process.env.PASEO_PLUGIN_COMPILER;
   assert.ok(compiler);
   const require = createRequire(compiler);
@@ -121,6 +121,7 @@ test("chat focus prewarms exact Work keys once; first-page rows render while pag
     subtreePartial: true,
   });
   let statusPending = false,
+    agentsMode = "initial",
     focused = true;
   const rpc = (contract) => async (input) => {
     calls.push({ name: contract.name, input });
@@ -131,7 +132,32 @@ test("chat focus prewarms exact Work keys once; first-page rows render while pag
         sessionId: "session",
         items: [{ jobId: "build", title: "Cached build", status: "running" }],
       };
-    if (contract.name === "harness_subagents_list")
+    if (contract.name === "harness_subagents_list") {
+      if (agentsMode === "error") throw new Error("refresh unavailable");
+      if (agentsMode === "stale-empty")
+        return {
+          state: "available",
+          sessionId: "session",
+          stale: true,
+          items: [],
+          ...(input.cursor ? {} : { nextCursor: "stale-next" }),
+        };
+      if (agentsMode === "empty-complete")
+        return {
+          state: "available",
+          sessionId: "session",
+          stale: false,
+          hierarchyPartial: true,
+          items: [],
+        };
+      if (agentsMode === "recovery")
+        return {
+          state: "available",
+          sessionId: "session",
+          stale: false,
+          hierarchyPartial: true,
+          items: [row("Recovered worker")],
+        };
       return input.cursor
         ? next.promise
         : {
@@ -140,6 +166,7 @@ test("chat focus prewarms exact Work keys once; first-page rows render while pag
             items: [row("First worker")],
             nextCursor: "next",
           };
+    }
     if (contract.name === "foreground_tasks_status") return { available: true, tasks: [] };
     return {};
   };
@@ -271,7 +298,13 @@ test("chat focus prewarms exact Work keys once; first-page rows render while pag
     ]).rootPartial,
     true,
   );
-  next.resolve({ state: "available", sessionId: "session", items: [row("Second worker")] });
+  next.resolve({
+    state: "available",
+    sessionId: "session",
+    hierarchyPartial: true,
+    hierarchyMessage: "Historical descendant unavailable",
+    items: [row("Second worker")],
+  });
   await drain();
   assert.match(text(ui.render(agentsPanel, props)), /First worker.*Second worker/);
   const jobsPanel = panels.find((panel) => panel.id === "harness-jobs").Component;
@@ -295,4 +328,43 @@ test("chat focus prewarms exact Work keys once; first-page rows render while pag
   ui.render(prewarm, { ...props, layout: { isCompact: false } });
   await drain();
   assert.equal(calls.length, before, "returning to a chat respects staleTime and adds no polling");
+  const agentsQuery = queries.find((query) => query.queryKey[1] === "subagents");
+  assert.ok(agentsQuery);
+  const partialBaseline = cache.getQueryData(agentsQuery.queryKey);
+  cache.setQueryData(agentsQuery.queryKey, { ...partialBaseline, rootPartial: true });
+  assert.match(text(ui.render(agentsPanel, props)), /First worker.*Second worker/);
+  const refreshAgents = async () => {
+    const observer = new QueryObserver(cache, { ...agentsQuery, retry: false });
+    const result = await observer.refetch();
+    observer.destroy();
+    return result;
+  };
+  agentsMode = "stale-empty";
+  const staleRefresh = await refreshAgents();
+  assert.equal(staleRefresh.isError, false);
+  assert.match(
+    text(ui.render(agentsPanel, props)),
+    /First worker.*Second worker/,
+    "successful stale/partial empty pages retain the last complete rows",
+  );
+  agentsMode = "empty-complete";
+  const emptied = await refreshAgents();
+  assert.equal(emptied.isError, false);
+  const emptyText = text(ui.render(agentsPanel, props));
+  assert.match(emptyText, /No\s+retained agents\s+in this session/);
+  assert.doesNotMatch(emptyText, /First worker|Second worker/);
+  agentsMode = "recovery";
+  const recovered = await refreshAgents();
+  assert.equal(recovered.isError, false);
+  const recoveredText = text(ui.render(agentsPanel, props));
+  assert.match(recoveredText, /Recovered worker/);
+  assert.doesNotMatch(recoveredText, /First worker|Second worker/);
+  agentsMode = "error";
+  const failedRefresh = await refreshAgents();
+  assert.match(failedRefresh.error?.message ?? "", /refresh unavailable/);
+  assert.match(
+    text(ui.render(agentsPanel, props)),
+    /Recovered worker/,
+    "a failed Agents refresh retains the last rendered rows",
+  );
 });

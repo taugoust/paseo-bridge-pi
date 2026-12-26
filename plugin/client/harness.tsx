@@ -1300,7 +1300,7 @@ function HarnessPanel({
       for (const key of ancestors) retained.add(key);
   }
   const rows =
-    ready && !list.isError && list.data?.state === "available"
+    list.data?.state === "available"
       ? (kind === "subagents" ? tree.map((entry) => entry.row) : primaryItems).filter(
           (row) =>
             (kind !== "subagents" || !("kind" in row) || row.kind !== "foreground") &&

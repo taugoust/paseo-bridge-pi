@@ -4,6 +4,7 @@ type Page = {
   nextCursor?: string;
   sessionId: string;
   state: string;
+  stale?: boolean;
   hierarchyPartial?: boolean;
   hierarchyMessage?: string;
 };
@@ -34,7 +35,8 @@ export async function readSubagents<T extends Page>(
     items = [...first.items];
   let cursor = first.nextCursor,
     hierarchyPartial = first.hierarchyPartial,
-    hierarchyMessage = first.hierarchyMessage;
+    hierarchyMessage = first.hierarchyMessage,
+    stale = first.stale === true;
   const seen = new Set<string>();
   let rootPartial = false;
   const incomplete = () => {
@@ -49,6 +51,7 @@ export async function readSubagents<T extends Page>(
     nextCursor: undefined,
     hierarchyPartial,
     hierarchyMessage,
+    stale,
     rootPartial: rootPartial || loadingMore,
     loadingMore,
   });
@@ -77,6 +80,7 @@ export async function readSubagents<T extends Page>(
       hierarchyPartial = true;
       hierarchyMessage = page.hierarchyMessage;
     }
+    stale ||= page.stale === true;
     items.push(...page.items);
     cursor = page.nextCursor;
     if (cursor) onProgress?.(snapshot(true));
