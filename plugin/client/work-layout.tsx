@@ -26,7 +26,13 @@ export function WorkColumn({ children, fill = false }: { children: ReactNode; fi
 export function WorkLoading({ colors }: { colors: PresentationColors }) {
   return (
     <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
-      <ActivityIndicator size="large" color={colors.foregroundMuted} />
+      {/* Matches Paseo's ui/loading-spinner.tsx; the sidebar uses 14px. */}
+      <ActivityIndicator
+        size={28}
+        color={colors.foregroundMuted}
+        accessibilityRole="progressbar"
+        accessibilityLabel="Loading"
+      />
     </View>
   );
 }

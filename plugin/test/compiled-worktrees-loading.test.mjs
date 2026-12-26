@@ -120,7 +120,9 @@ test(
     const assertLoading = (tree) => {
       const spinners = tree.filter((node) => node.type === "ActivityIndicator");
       assert.equal(spinners.length, 1);
-      assert.equal(spinners[0].props.size, "large");
+      assert.equal(spinners[0].props.size, 28);
+      assert.equal(spinners[0].props.color, colors.foregroundMuted);
+      assert.equal(spinners[0].props.accessibilityRole, "progressbar");
       assert.ok(
         tree.some(
           (node) =>
