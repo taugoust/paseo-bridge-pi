@@ -22,22 +22,27 @@ test(
       await cp(resolve(root, directory), resolve(fixture, directory), { recursive: true });
     await writeFile(
       resolve(fixture, "index.client.tsx"),
-      'export { WorktreesSection } from "./client/workflows";',
+      'export { WorktreesSection, WorkflowsSection } from "./client/workflows";',
     );
     const { clientBundle } = await compilePlugin({ client: resolve(fixture, "index.client.tsx") });
     const jsx = (type, props) => (typeof type === "function" ? type(props) : { type, props });
     let statusResult,
       options,
-      pending = true,
-      stateIndex = 0;
-    const slots = [];
+      poll,
+      pending = true;
+    const calls = [];
     const load = (name) => {
       if (name === "@getpaseo/plugin") return { defineRpc: (contract) => contract };
       if (name === "@getpaseo/plugin/client")
         return {
           ...translationApi,
           useRpc: (contract) =>
-            contract.name === "workflows_status" ? async () => statusResult : async () => ({}),
+            contract.name === "workflows_status"
+              ? async (input) => {
+                  calls.push(input);
+                  return statusResult;
+                }
+              : async () => ({}),
         };
       if (name === "@getpaseo/plugin/client/ui")
         return { SettingsSelect: "SettingsSelect", Modal: "Modal" };
@@ -54,24 +59,22 @@ test(
         return {
           useEffect() {},
           useRef: (initial) => ({ current: initial }),
-          useState: (initial) => {
-            const index = stateIndex++;
-            if (!(index in slots))
-              slots[index] = typeof initial === "function" ? initial() : initial;
-            return [slots[index], (value) => (slots[index] = value)];
-          },
+          useState: (initial) => [typeof initial === "function" ? initial() : initial, () => {}],
         };
       if (name === "react/jsx-runtime") return { jsx, jsxs: jsx };
       if (name === "@tanstack/react-query")
         return {
           useQuery: (value) => {
             options = value;
+            poll = value.refetchInterval?.({ state: { data: statusResult } })
+              ? value.queryFn
+              : undefined;
             return { isError: false, isPending: pending };
           },
         };
       return require(name);
     };
-    const { WorktreesSection } = (0, eval)(clientBundle)(load);
+    const { WorktreesSection, WorkflowsSection } = (0, eval)(clientBundle)(load);
     const colors = {
       foreground: "#fff",
       foregroundMuted: "#aaa",
@@ -96,10 +99,7 @@ test(
       !node || typeof node !== "object"
         ? []
         : [node, ...[node.props?.children].flat(Infinity).flatMap(nodes)];
-    const render = () => {
-      stateIndex = 0;
-      return nodes(WorktreesSection(props));
-    };
+    const render = () => nodes(WorktreesSection(props));
     statusResult = {
       available: true,
       sessionId: "session",
@@ -132,9 +132,13 @@ test(
         ),
       );
     };
+    WorkflowsSection(props);
+    await options.queryFn();
+    assert.equal(calls.at(-1).includeWorktrees, false);
     assertLoading(render());
     pending = false;
     await options.queryFn();
+    assert.equal(calls.at(-1).includeWorktrees, true);
     let tree = render();
     assertLoading(tree);
     assert.ok(
@@ -152,7 +156,9 @@ test(
     ];
     for (const worktreeLoading of [true, false]) {
       statusResult.snapshot.worktreeLoading = worktreeLoading;
-      await options.queryFn();
+      const starts = calls.length;
+      await poll();
+      assert.equal(calls.length, starts + 1);
       tree = render();
       assert.ok(tree.some((node) => node.props?.accessibilityLabel === "worker"));
       assert.ok(!tree.some((node) => node.type === "ActivityIndicator"));

@@ -18,7 +18,6 @@ test(
       tree = join(dir, "tree"),
       alias = join(dir, "alias");
     await mkdir(tree);
-    await mkdir(join(tree, "sub"));
     await symlink(tree, alias);
     try {
       const plugin = join(dir, "plugin");
@@ -85,12 +84,16 @@ test(
         limits: { automaticTurns: 3, noProgressTurns: 2 },
       };
       let mutations = 0,
-        otherCwd = join(alias, "sub"),
-        incomplete = false,
+        diffStats = 0,
+        rejectSnapshot = false,
         removalRequest;
+      const requests = [];
+      const target = { agentId: "agent", workspaceId: "workspace", includeWorktrees: true };
       const handlers = createWorkflowsHandlers(
         async () => descriptor,
         async (_d, r) => {
+          requests.push(r);
+          if (rejectSnapshot) throw Error("Snapshot unavailable");
           if (r.operation !== "snapshot") {
             mutations++;
             if (r.operation === "send") {
@@ -103,24 +106,19 @@ test(
       );
       const context = {
         paseo: {
+          workspaces: {
+            ref: () => ({
+              refresh: async () => {
+                diffStats++;
+                return null;
+              },
+            }),
+          },
           agents: {
             ref: () => ({
               refresh: async () => ({
                 agent: { id: "agent", workspaceId: "workspace", provider: "pi" },
               }),
-            }),
-            list: async () => ({
-              entries: [
-                {
-                  agent: {
-                    id: "other",
-                    cwd: otherCwd,
-                    provider: "claude",
-                    archivedAt: null,
-                  },
-                },
-              ],
-              pageInfo: { hasMore: incomplete, nextCursor: null },
             }),
           },
         },
@@ -138,8 +136,19 @@ test(
         ownerTitle: "RAW TASK MUST NOT BECOME A CANONICAL NAME",
       };
       state.worktrees = [legacyTree];
-      let status = await handlers.status({ agentId: "agent", workspaceId: "workspace" }, context);
+      let status = await handlers.status({ ...target, includeWorktrees: false }, context);
+      assert.deepEqual(status.snapshot.worktrees, []);
+      assert.equal(requests.at(-1).includeWorktrees, false);
+      assert.equal(diffStats, 0);
+      status = await handlers.status(target, context);
+      assert.equal(requests.at(-1).includeWorktrees, true);
+      assert.equal(diffStats, 1);
       assert.equal(status.snapshot.worktrees[0].recordedOwner, undefined);
+      rejectSnapshot = true;
+      const count = requests.length;
+      await assert.rejects(handlers.status(target, context));
+      assert.equal(requests.length, count + 1);
+      rejectSnapshot = false;
       const recordedOwner = {
         ownerSessionId: "session",
         taskId: `subagent-task-${"a".repeat(24)}`,
@@ -147,13 +156,13 @@ test(
         canonicalDisplayName: "Stock Pi Bridge",
       };
       state.worktrees = [{ ...legacyTree, recordedOwner }];
-      status = await handlers.status({ agentId: "agent", workspaceId: "workspace" }, context);
+      status = await handlers.status(target, context);
       assert.deepEqual(status.snapshot.worktrees[0].recordedOwner, recordedOwner);
       const worktreeGoal = { sessionId: "session", id: "goal-a", text: "Authoritative Goal" };
       state.worktrees = [
         { ...legacyTree, recordedOwner, goalScopeSessionId: "session", worktreeGoal },
       ];
-      status = await handlers.status({ agentId: "agent", workspaceId: "workspace" }, context);
+      status = await handlers.status(target, context);
       assert.equal(status.snapshot.worktrees[0].goalScopeSessionId, "session");
       assert.deepEqual(
         status.snapshot.worktrees[0].worktreeGoal,
@@ -163,7 +172,7 @@ test(
       state.worktrees = [
         { ...legacyTree, recordedOwner: { ...recordedOwner, canonicalDisplayName: undefined } },
       ];
-      status = await handlers.status({ agentId: "agent", workspaceId: "workspace" }, context);
+      status = await handlers.status(target, context);
       assert.equal(
         status.snapshot.worktrees[0].recordedOwner.canonicalDisplayName,
         undefined,
@@ -188,7 +197,7 @@ test(
         },
       ];
       state.worktreeCompletionError = null;
-      status = await handlers.status({ agentId: "agent", workspaceId: "workspace" }, context);
+      status = await handlers.status(target, context);
       assert.equal(status.snapshot.worktreeCompletions, undefined);
       assert.deepEqual(status.snapshot.capabilities, { delegatedGoals: true });
       state.unrecognizedFutureField = true;

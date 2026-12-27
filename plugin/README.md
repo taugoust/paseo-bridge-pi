@@ -96,8 +96,10 @@ pi-auto. The pi-auto value is a stored preference only. It does not change Goal 
 approval behavior yet. Creation stays paused. A separately authorized start can wait for dependencies or dates,
 and the view distinguishes that queued start from a claimed run. Native controls are unchanged
 apart from brief editing. Older Pi runtimes retain their existing fields and controls. The bridge
-probes the capability with a read-only request and falls back without sending mutation fields an
-older producer cannot understand. Pi returns new snapshot fields only to an advertising client.
+advertises the capability with each read-only snapshot request; failed reads are not retried as
+legacy combined requests. Pi returns new snapshot fields only to an advertising client.
+Worktrees explicitly requests inventory; Goal views read only Goals and share the owner's control
+lock without sharing Worktrees' query or last-good inventory.
 
 The selected goal uses the adapted Progress ticket presentation: **Write-up**, **Timeline**, **Activity**, and **Questions**, plus its verified agent link and existing lifecycle/limit controls. The segmented bar counts equal checklist tasks, not time or estimated percentages: completed is green, in-progress blue, explicitly blocked coral, pending muted. Timeline and activity use recorded producer events; questions resolve real goal-bound questionnaires through exact revision/worker checks, never chat-text inference or permission approval. When provided by Pi, **Questions** also shows persisted questionnaire, guidance and legacy-notification events read-only: question/answer text, asking/answering actor identities, destinations/escalation links and timestamps. Older events expand on demand; missing attribution stays unknown. This history never creates answer controls or inbox attention. Existing path-1 questionnaires remain inline and actionable as before. Legacy goals show empty history rather than fabricated events. See [source attribution](../docs/goals-progress-provenance.md).
 
