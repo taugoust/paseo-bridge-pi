@@ -91,6 +91,7 @@ function useHostGoalOwners(
               })
             : status(target),
         ),
+      false,
     ),
   );
   const queries = useQueries({
@@ -130,7 +131,7 @@ function useHostGoalOwners(
       query = queries[i];
     const error = hostGoalOwnerFailure(
       view.knownGoals,
-      query.isError || controllers[i].saved.refreshUnavailable,
+      query.isError || controllers[i].presentation.refreshUnavailable,
     );
     return {
       owner,

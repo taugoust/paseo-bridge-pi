@@ -57,7 +57,6 @@ test("compiled delegated controls cross the real private bridge with session/run
     delegatedGoals: { version: 1, revision: 0, entries: [] },
   };
   const received = [];
-  let understandsManagement = false;
   const endpoint = createBtwEndpoint(
     join(dir, "bridge"),
     () => ({
@@ -69,10 +68,7 @@ test("compiled delegated controls cross the real private bridge with session/run
           request.serviceEpoch !== identity.serviceEpoch
         )
           throw Error("Stale fixture service identity");
-        if (request.operation === "snapshot") {
-          if (request.clientCapabilities && !understandsManagement) throw Error("Legacy fields");
-          return snapshot;
-        }
+        if (request.operation === "snapshot") return snapshot;
         if (request.operation === "review")
           return {
             sessionId: identity.sessionId,
@@ -154,6 +150,8 @@ test("compiled delegated controls cross the real private bridge with session/run
     const target = { agentId: identity.agentId, workspaceId: "isolated-workspace" };
     const before = await invoke("workflows_status", target);
     assert.equal(before.snapshot.idle, false);
+    assert.equal(received.at(-1).includeWorktrees, false);
+    assert.equal(received.at(-1).clientCapabilities.goalManagementV1, true);
     const input = {
       ...target,
       expectedRuntimeEpoch: identity.runtimeEpoch,
@@ -264,7 +262,6 @@ test("compiled delegated controls cross the real private bridge with session/run
     await assert.rejects(
       invoke("workflows_review", { ...reviewInput, serviceEpoch: randomUUID() }),
     );
-    understandsManagement = true;
     snapshot.capabilities.goalManagementV1 = true;
     snapshot.goalBackend = "taskwarrior";
     await invoke("workflows_status", target);

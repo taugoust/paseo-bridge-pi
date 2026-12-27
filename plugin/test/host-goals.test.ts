@@ -272,31 +272,57 @@ test("owner refresh failure, removal and binding replacement invalidate already-
   assert.equal(await post(fields), false);
   assert.equal(writes, 0);
 });
-test("workflow caches and query keys remain host-scoped, never a cross-host portfolio", async () => {
-  const one = workflowOwnerQuery(
-    { hostId: "one", agentId: "same-owner", workspaceId: "same-workspace" },
-    async () => ({
-      available: true,
-      sessionId: "one",
-      runtimeEpoch: "r1",
-      snapshot: snapshot("one", [goal("one-goal")]),
-    }),
-  );
-  const two = workflowOwnerQuery(
-    { hostId: "two", agentId: "same-owner", workspaceId: "same-workspace" },
-    async () => ({
-      available: true,
-      sessionId: "two",
-      runtimeEpoch: "r2",
-      snapshot: snapshot("two", [goal("two-goal")]),
-    }),
-  );
-  await one.options.queryFn();
-  await two.options.queryFn();
-  assert.notDeepEqual(one.options.queryKey, two.options.queryKey);
-  assert.notEqual(one.saved, two.saved);
-  assert.equal(workflowOwnerView(one, { isError: false }).snapshot?.sessionId, "one");
-  assert.equal(workflowOwnerView(two, { isError: false }).snapshot?.sessionId, "two");
+test("Work and Goals retain independent concurrent reads but share the owner control lock", async () => {
+  for (const order of [
+    [0, 1],
+    [1, 0],
+  ]) {
+    const source = { hostId: String(order), agentId: "same-owner", workspaceId: "workspace" };
+    const calls: any[] = [];
+    const status = (target: unknown) =>
+      new Promise<any>((resolve) => calls.push({ target, resolve }));
+    const views = [workflowOwnerQuery(source, status, true), workflowOwnerQuery(source, status)];
+    const otherHost = workflowOwnerQuery({ ...source, hostId: `other-${order}` }, status);
+    assert.notDeepEqual(views[1].options.queryKey, otherHost.options.queryKey);
+    assert.notDeepEqual(views[0].options.queryKey, views[1].options.queryKey);
+    const snapshots = [snapshot("session", [goal("work")]), snapshot("session", [goal("goals")])];
+    const reads = views.map((view) => view.options.queryFn());
+    assert.deepEqual(
+      calls.map(({ target }) => target.includeWorktrees),
+      [true, false],
+    );
+    for (const i of order) {
+      calls[i].resolve({
+        available: true,
+        sessionId: "session",
+        runtimeEpoch: "r",
+        snapshot: snapshots[i],
+      });
+      await reads[i];
+      assert.equal(workflowOwnerView(views[i], { isError: false }).snapshot, snapshots[i]);
+    }
+    let writes = 0;
+    const done = Promise.withResolvers<any>();
+    const posts = views.map((view) =>
+      workflowOwnerPost(view, workflowOwnerView(view, { isError: false }), {
+        isCurrent: () => true,
+        redraw() {},
+        refetch: async () => {},
+        control: () => {
+          writes++;
+          return done.promise;
+        },
+      }),
+    );
+    const first = posts[0]({ operation: "start", action: "worktree.open" });
+    assert.equal(await posts[1]({ operation: "start", action: "goals.pause" }), false);
+    assert.equal(writes, 1);
+    done.resolve({ snapshot: snapshots[0], openedWorkspaceId: null });
+    await first;
+    views.forEach((view, i) =>
+      assert.equal(workflowOwnerView(view, { isError: false }).snapshot, snapshots[i]),
+    );
+  }
 });
 test("host discovery limits concurrent owner reads and releases queued work", async () => {
   const limit = limitOwnerReads(2),

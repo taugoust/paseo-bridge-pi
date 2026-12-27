@@ -115,8 +115,12 @@ function WorkflowsView({
   const status = useRpc(workflowsStatusRpc),
     control = useRpc(workflowsControlRpc),
     review = useRpc(workflowsReviewRpc);
-  const owner = workflowOwnerQuery({ hostId: host.id, agentId, workspaceId }, status);
-  const { sourceKey, saved } = owner;
+  const owner = workflowOwnerQuery(
+    { hostId: host.id, agentId, workspaceId },
+    status,
+    section === "worktrees",
+  );
+  const { sourceKey, saved, presentation } = owner;
   const [, update] = useState(0),
     mounted = useRef(true),
     currentSourceKey = useRef(sourceKey);
@@ -516,7 +520,7 @@ function WorkflowsView({
           Workflow connection unavailable. Retrying automatically.
         </Text>
       ) : null}
-      {!query.isPending && !lastGoodData.value && !query.isError && saved.unavailable ? (
+      {!query.isPending && !lastGoodData.value && !query.isError && presentation.unavailable ? (
         <View
           style={{
             flexDirection: "row",
@@ -560,7 +564,7 @@ function WorkflowsView({
                 latestStatus.sessionId &&
                 latestStatus.runtimeEpoch
               ) {
-                saved.lastGood = {
+                presentation.lastGood = {
                   sourceKey,
                   binding: incomingBinding,
                   value: {
@@ -569,8 +573,8 @@ function WorkflowsView({
                     snapshot: latestStatus.snapshot,
                   },
                 };
-                saved.refreshUnavailable = false;
-                saved.unavailable = false;
+                presentation.refreshUnavailable = false;
+                presentation.unavailable = false;
               }
               redraw();
               void query.refetch();
