@@ -1,5 +1,5 @@
-/** Current producers may include explicit completion/cleanup metadata and a poll
- * revision. This UI does not use them. Discard only those known additive fields;
+/** Current producers may include explicit completion/cleanup metadata. This UI
+ * does not implement that lifecycle. Discard only those known additive fields;
  * all remaining data still goes through the existing strict workflow schema.
  * In particular, completion is never treated as merge evidence/removal consent.
  */
@@ -8,7 +8,6 @@ export function workflowUiPayload(value: unknown): unknown {
   const {
     worktreeCompletions: _completions,
     worktreeCompletionError: _error,
-    revision: _revision,
     ...snapshot
   } = value as Record<string, unknown>;
   if (
