@@ -24,6 +24,7 @@ import { GoalAgent } from "./goal-agent";
 import { GoalReview } from "./goal-review";
 import { GoalQuestionAttachments } from "./goal-question-attachments";
 import { workflowOwnerQuery, workflowOwnerView, workflowOwnerPost } from "./workflow-controller";
+import { hostGoalRefetchInterval } from "./host-goals-model";
 import {
   workflowsStatusRpc,
   workflowsControlRpc,
@@ -134,7 +135,13 @@ function WorkflowsView({
       mounted.current = false;
     };
   }, []);
-  const query = useQuery(owner.options);
+  const query = useQuery({
+    ...owner.options,
+    refetchInterval:
+      section === "worktrees"
+        ? (query) => hostGoalRefetchInterval(query.state.data, true, saved.hasSavedGoals === true)
+        : undefined,
+  });
   const view = workflowOwnerView(owner, query);
   const { lastGoodData, data, snapshot, binding, current, incomingBinding } = view;
   const locked = view.locked || ownerLocked;

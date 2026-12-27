@@ -28,6 +28,7 @@ test(
     const jsx = (type, props) => (typeof type === "function" ? type(props) : { type, props });
     let statusResult,
       options,
+      poll,
       pending = true;
     const calls = [];
     const load = (name) => {
@@ -65,6 +66,9 @@ test(
         return {
           useQuery: (value) => {
             options = value;
+            poll = value.refetchInterval?.({ state: { data: statusResult } })
+              ? value.queryFn
+              : undefined;
             return { isError: false, isPending: pending };
           },
         };
@@ -152,7 +156,9 @@ test(
     ];
     for (const worktreeLoading of [true, false]) {
       statusResult.snapshot.worktreeLoading = worktreeLoading;
-      await options.queryFn();
+      const starts = calls.length;
+      await poll();
+      assert.equal(calls.length, starts + 1);
       tree = render();
       assert.ok(tree.some((node) => node.props?.accessibilityLabel === "worker"));
       assert.ok(!tree.some((node) => node.type === "ActivityIndicator"));
