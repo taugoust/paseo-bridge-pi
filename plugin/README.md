@@ -149,7 +149,7 @@ Native context usage refreshes while mounted; provider quota retains its own cac
 
 ## Jobs
 
-The **Jobs** section in **Work** lists active background jobs, or shows `No jobs running`. A bottom `Completed` button switches to retained, non-active jobs. Status refreshes automatically, and output refreshes only while its card is expanded. Jobs use the same compact name/status headers and disclosure affordance as Agents; expanding a header keeps the output and available actions inside that card without hiding sibling jobs. Background output is selectable and scroll-bounded, with an explicit Copy action. Merely refreshing status does not retrieve output or change its retention. Pi subagents, including foreground ones, run as tmux workers and appear under **Agents**.
+The **Jobs** section in **Work** lists active background jobs, or shows `No jobs running`. A bottom `Completed` button switches to retained, non-active jobs. Status refreshes automatically, and output refreshes only while its card is expanded. Jobs use the same compact name/status headers and disclosure affordance as Agents; expanding a header keeps the output and available actions inside that card without hiding sibling jobs. Background output is selectable and scroll-bounded, with an explicit Copy action. Merely refreshing status does not retrieve output or change its retention. Pi subagents run as background tmux workers and appear under **Agents**.
 
 ## Read-only Jobs and Pi subagents
 
