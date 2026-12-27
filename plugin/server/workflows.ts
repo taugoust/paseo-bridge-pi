@@ -61,20 +61,20 @@ export function createWorkflowsHandlers(read = readWorkflowsDescriptor, call = c
       : request;
   // A new binding (session, service or reconnected runtime) starts with a full snapshot.
   const snapshots = new Map<string, { binding: string; revision: string; result: any }>();
-  async function snapshotRequest(d: AccountControlsDescriptor) {
-    const entry = snapshots.get(d.agentId);
+  async function snapshotRequest(d: AccountControlsDescriptor, includeWorktrees = false) {
+    const key = JSON.stringify([d.agentId, includeWorktrees]);
+    const entry = snapshots.get(key);
     const last = entry?.binding === binding(d) ? entry : undefined;
-    const request = { operation: "snapshot", sessionId: d.sessionId, serviceEpoch: d.serviceEpoch };
-    let result: any;
-    try {
-      const previousRevision = last?.revision;
-      const clientCapabilities = { goalManagementV1: true };
-      result = await call(d, { ...request, previousRevision, clientCapabilities });
-    } catch {
-      result = await call(d, request);
-    }
+    const result = await call(d, {
+      operation: "snapshot",
+      sessionId: d.sessionId,
+      serviceEpoch: d.serviceEpoch,
+      includeWorktrees,
+      previousRevision: last?.revision,
+      clientCapabilities: { goalManagementV1: true },
+    });
     if (result.unchanged) return last!.result;
-    snapshots.set(d.agentId, { binding: binding(d), revision: result.revision, result });
+    snapshots.set(key, { binding: binding(d), revision: result.revision, result });
     understood.set(binding(d), result?.capabilities?.goalManagementV1 === true);
     return result;
   }
@@ -145,10 +145,21 @@ export function createWorkflowsHandlers(read = readWorkflowsDescriptor, call = c
           snapshot: null,
         };
       let snapshot = archiveLegacyClearedGoal(
-        workflowSnapshotSchema.parse(workflowUiPayload(await snapshotRequest(d))),
+        workflowSnapshotSchema.parse(
+          workflowUiPayload(await snapshotRequest(d, input.includeWorktrees === true)),
+        ),
         input.agentId,
       );
-      if (snapshot.worktrees.length)
+      if (input.includeWorktrees !== true)
+        snapshot = {
+          ...snapshot,
+          worktrees: [],
+          worktreeError: null,
+          worktreeLoading: false,
+          worktreeRepositoryCount: 0,
+          worktreeContainer: false,
+        };
+      else if (snapshot.worktrees.length)
         snapshot = await attachWorktreeDiffStats(snapshot, input.workspaceId, context);
       await recheck(input, context, d);
       if (snapshot.sessionId !== d.sessionId || snapshot.serviceEpoch !== d.serviceEpoch)
@@ -171,15 +182,7 @@ export function createWorkflowsHandlers(read = readWorkflowsDescriptor, call = c
       )
         throw new Error("Workflow target changed. No request sent");
       if (input.request.operation === "send" && input.request.value === true) {
-        const state = workflowSnapshotSchema.parse(
-          workflowUiPayload(
-            await call(d, {
-              operation: "snapshot",
-              sessionId: d.sessionId,
-              serviceEpoch: d.serviceEpoch,
-            }),
-          ),
-        );
+        const state = workflowSnapshotSchema.parse(workflowUiPayload(await snapshotRequest(d)));
         if (state.sessionId !== d.sessionId || state.serviceEpoch !== d.serviceEpoch)
           throw new Error("Workflow identity mismatch");
         if (state.operationAction === "worktree.remove") {

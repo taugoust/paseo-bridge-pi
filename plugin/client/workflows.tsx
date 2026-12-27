@@ -24,6 +24,7 @@ import { GoalAgent } from "./goal-agent";
 import { GoalReview } from "./goal-review";
 import { GoalQuestionAttachments } from "./goal-question-attachments";
 import { workflowOwnerQuery, workflowOwnerView, workflowOwnerPost } from "./workflow-controller";
+import { hostGoalRefetchInterval } from "./host-goals-model";
 import {
   workflowsStatusRpc,
   workflowsControlRpc,
@@ -115,8 +116,12 @@ function WorkflowsView({
   const status = useRpc(workflowsStatusRpc),
     control = useRpc(workflowsControlRpc),
     review = useRpc(workflowsReviewRpc);
-  const owner = workflowOwnerQuery({ hostId: host.id, agentId, workspaceId }, status);
-  const { sourceKey, saved } = owner;
+  const owner = workflowOwnerQuery(
+    { hostId: host.id, agentId, workspaceId },
+    status,
+    section === "worktrees",
+  );
+  const { sourceKey, saved, presentation } = owner;
   const [, update] = useState(0),
     mounted = useRef(true),
     currentSourceKey = useRef(sourceKey);
@@ -130,9 +135,15 @@ function WorkflowsView({
       mounted.current = false;
     };
   }, []);
-  const query = useQuery(owner.options);
+  const query = useQuery({
+    ...owner.options,
+    refetchInterval:
+      section === "worktrees"
+        ? (query) => hostGoalRefetchInterval(query.state.data, true, saved.hasSavedGoals === true)
+        : undefined,
+  });
   const view = workflowOwnerView(owner, query);
-  const { lastGoodData, data, snapshot, binding, current, latestStatus, incomingBinding } = view;
+  const { lastGoodData, data, snapshot, binding, current, incomingBinding } = view;
   const locked = view.locked || ownerLocked;
   const completedGoals = snapshot?.completedGoals ?? [],
     goal = snapshot?.goal,
@@ -516,7 +527,7 @@ function WorkflowsView({
           Workflow connection unavailable. Retrying automatically.
         </Text>
       ) : null}
-      {!query.isPending && !lastGoodData.value && !query.isError && saved.unavailable ? (
+      {!query.isPending && !lastGoodData.value && !query.isError && presentation.unavailable ? (
         <View
           style={{
             flexDirection: "row",
@@ -551,27 +562,7 @@ function WorkflowsView({
           {button(
             "Connect current session",
             () => {
-              saved.binding = incomingBinding;
-              saved.error = undefined;
-              saved.answers = {};
-              if (
-                latestStatus?.available &&
-                latestStatus.snapshot &&
-                latestStatus.sessionId &&
-                latestStatus.runtimeEpoch
-              ) {
-                saved.lastGood = {
-                  sourceKey,
-                  binding: incomingBinding,
-                  value: {
-                    sessionId: latestStatus.sessionId,
-                    runtimeEpoch: latestStatus.runtimeEpoch,
-                    snapshot: latestStatus.snapshot,
-                  },
-                };
-                saved.refreshUnavailable = false;
-                saved.unavailable = false;
-              }
+              owner.reconnect();
               redraw();
               void query.refetch();
             },
