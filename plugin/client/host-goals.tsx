@@ -129,10 +129,7 @@ function useHostGoalOwners(
   const rows = owners.map((owner, i) => {
     const view = views[i],
       query = queries[i];
-    const error = hostGoalOwnerFailure(
-      view.knownGoals,
-      query.isError || controllers[i].presentation.refreshUnavailable,
-    );
+    const error = hostGoalOwnerFailure(view.knownGoals, view.refreshUnavailable);
     return {
       owner,
       snapshot: view.snapshot,

@@ -15,7 +15,6 @@ type Presentation = {
     runtimeEpoch: string;
     snapshot: WorkflowSnapshot;
   }>;
-  latestStatus?: { sourceKey: string; result: WorkflowStatusResult };
   unavailable?: boolean;
   refreshUnavailable?: boolean;
   refreshed: number;
@@ -23,7 +22,7 @@ type Presentation = {
 };
 type Memory = {
   binding?: string;
-  latestStatus?: Presentation["latestStatus"];
+  incomingBinding?: string;
   presentations: [Presentation, Presentation];
   hasSavedGoals?: boolean;
   answers: Record<string, string>;
@@ -72,6 +71,13 @@ export function workflowOwnerQuery(
     sourceKey,
     saved: memory,
     presentation,
+    reconnect() {
+      if (memory.incomingBinding && !memory.pending) {
+        memory.binding = memory.incomingBinding;
+        memory.error = undefined;
+        memory.answers = {};
+      }
+    },
     options: {
       queryKey: ["pi-workflows", hostId, workspaceId, agentId, includeWorktrees],
       queryFn: async () => {
@@ -80,14 +86,13 @@ export function workflowOwnerQuery(
         try {
           const result = await status({ agentId, workspaceId, includeWorktrees });
           if (sequence !== presentation.sequence) return result;
-          presentation.latestStatus = { sourceKey, result };
-          if (sequence === memory.sequence) memory.latestStatus = presentation.latestStatus;
           if (result.available && result.snapshot && result.sessionId && result.runtimeEpoch) {
             const next = JSON.stringify([
               result.sessionId,
               result.runtimeEpoch,
               result.snapshot.serviceEpoch,
             ]);
+            if (sequence === memory.sequence) memory.incomingBinding = next;
             if (sequence === memory.sequence && memory.binding && memory.binding !== next) {
               if (JSON.parse(memory.binding)[0] !== result.sessionId) {
                 memory.hasSavedGoals = false;
@@ -116,6 +121,7 @@ export function workflowOwnerQuery(
               presentation.refreshed = sequence;
             } else presentation.refreshUnavailable = true;
           } else {
+            if (sequence === memory.sequence) memory.incomingBinding = undefined;
             presentation.unavailable = !result.available;
             presentation.refreshUnavailable = !!presentation.lastGood;
           }
@@ -125,7 +131,7 @@ export function workflowOwnerQuery(
             presentation.refreshUnavailable = true;
             presentation.unavailable = !presentation.lastGood;
           }
-          if (sequence === memory.sequence) memory.latestStatus = undefined;
+          if (sequence === memory.sequence) memory.incomingBinding = undefined;
           throw error;
         }
       },
@@ -139,40 +145,29 @@ export type WorkflowOwner = ReturnType<typeof workflowOwnerQuery>;
 export function workflowOwnerView(owner: WorkflowOwner, query: { isError: boolean }) {
   const { saved, presentation, sourceKey } = owner;
   const lastGood = presentation.lastGood;
+  const refreshUnavailable =
+    query.isError ||
+    presentation.refreshUnavailable === true ||
+    saved.binding !== saved.incomingBinding;
   const lastGoodData = workflowStatusView({
     sourceKey,
     binding: saved.binding,
     lastGood,
-    refreshFailed: query.isError || presentation.refreshUnavailable === true,
+    refreshFailed: refreshUnavailable,
     pending: saved.pending,
     actionFailed: saved.failedAt > 0 && presentation.refreshed <= saved.failedAt,
   });
   const data = lastGoodData.value,
     snapshot = data?.snapshot;
   const binding = data ? lastGood?.binding : undefined;
-  const latestStatus =
-    presentation.latestStatus?.sourceKey === sourceKey
-      ? presentation.latestStatus.result
-      : undefined;
-  const incomingBinding =
-    latestStatus?.available &&
-    latestStatus.snapshot &&
-    latestStatus.sessionId &&
-    latestStatus.runtimeEpoch
-      ? JSON.stringify([
-          latestStatus.sessionId,
-          latestStatus.runtimeEpoch,
-          latestStatus.snapshot.serviceEpoch,
-        ])
-      : undefined;
   return {
     lastGoodData,
     data,
     snapshot,
     binding,
-    latestStatus,
+    refreshUnavailable,
     knownGoals: saved.hasSavedGoals === true,
-    incomingBinding,
+    incomingBinding: saved.incomingBinding,
     current: !!binding && binding === saved.binding,
     locked: lastGoodData.locked,
   };
@@ -194,26 +189,13 @@ export function workflowOwnerPost(
     openWorkspace?(id: string): void;
   },
 ) {
-  const { saved, presentation, sourceKey, source } = owner;
+  const { saved, presentation, source } = owner;
   const { binding, snapshot, data, locked } = view;
-  const liveSourceBindingMatches = () => {
-    const latest = saved.latestStatus;
-    if (
-      !options.isCurrent() ||
-      latest?.sourceKey !== sourceKey ||
-      latest.result.available !== true ||
-      !latest.result.sessionId ||
-      !latest.result.runtimeEpoch ||
-      !latest.result.snapshot
-    )
-      return false;
-    const latestBinding = JSON.stringify([
-      latest.result.sessionId,
-      latest.result.runtimeEpoch,
-      latest.result.snapshot.serviceEpoch,
-    ]);
-    return !!saved.binding && saved.binding === latestBinding && saved.binding === binding;
-  };
+  const liveSourceBindingMatches = () =>
+    options.isCurrent() &&
+    !!binding &&
+    saved.incomingBinding === binding &&
+    saved.binding === binding;
   return async (
     fields: Record<string, unknown>,
   ): Promise<false | { snapshot: WorkflowSnapshot }> => {

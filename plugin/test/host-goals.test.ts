@@ -58,6 +58,12 @@ const snapshot = (sessionId: string, entries: DelegatedGoal[]): WorkflowSnapshot
   capabilities: { delegatedGoals: true, delegatedGoalExecution: true },
   delegatedGoals: { version: 1, revision: 1, entries },
 });
+const result = (snapshot: WorkflowSnapshot, runtimeEpoch = "r") => ({
+  available: true,
+  sessionId: snapshot.sessionId,
+  runtimeEpoch,
+  snapshot,
+});
 
 test("host discovery includes eligible Pi owners but never archived or workspace-less conversations", () => {
   const agents = [
@@ -159,21 +165,11 @@ test("Start/Pause/question payloads route to their owning conversation with that
     sb = snapshot("session-b", [goal("action-b")]);
   const qa = workflowOwnerQuery(
     { hostId: "routing-host", agentId: a.agentId, workspaceId: a.workspaceId! },
-    async () => ({
-      available: true,
-      sessionId: sa.sessionId,
-      runtimeEpoch: "runtime-a",
-      snapshot: sa,
-    }),
+    async () => result(sa, "runtime-a"),
   );
   const qb = workflowOwnerQuery(
     { hostId: "routing-host", agentId: b.agentId, workspaceId: b.workspaceId! },
-    async () => ({
-      available: true,
-      sessionId: sb.sessionId,
-      runtimeEpoch: "runtime-b",
-      snapshot: sb,
-    }),
+    async () => result(sb, "runtime-b"),
   );
   await qa.options.queryFn();
   await qb.options.queryFn();
@@ -225,23 +221,31 @@ test("Start/Pause/question payloads route to their owning conversation with that
 });
 test("owner refresh failure, removal and binding replacement invalidate already-rendered action callbacks", async () => {
   const original = snapshot("guard-session", [goal("guard-goal")]);
-  let fails = false,
+  let fails = true,
     epoch = "runtime-1",
     current = true,
     writes = 0;
+  const ready = Promise.withResolvers<void>();
+  const read = async () => {
+    if (fails) throw Error("offline");
+    return result(original, epoch);
+  };
   const query = workflowOwnerQuery(
     { hostId: "guard-host", agentId: "guard-owner", workspaceId: "guard-workspace" },
     async () => {
-      if (fails) throw Error("offline");
-      return {
-        available: true,
-        sessionId: original.sessionId,
-        runtimeEpoch: epoch,
-        snapshot: original,
-      };
+      await ready.promise;
+      return read();
     },
   );
-  await query.options.queryFn();
+  const work = workflowOwnerQuery(query.source, read, true);
+  const first = query.options.queryFn();
+  await assert.rejects(work.options.queryFn());
+  fails = false;
+  ready.resolve();
+  await first;
+  assert.equal(workflowOwnerView(query, { isError: false }).locked, true);
+  await work.options.queryFn();
+  assert.equal(workflowOwnerView(query, { isError: false }).locked, false);
   assert.equal(workflowOwnerView(query, { isError: false }).knownGoals, true);
   const post = workflowOwnerPost(query, workflowOwnerView(query, { isError: false }), {
     isCurrent: () => current,
@@ -266,6 +270,11 @@ test("owner refresh failure, removal and binding replacement invalidate already-
   epoch = "runtime-2";
   await query.options.queryFn();
   assert.equal(await post(fields), false);
+  original.operationId = "active-operation";
+  await query.options.queryFn();
+  work.reconnect();
+  assert.equal(workflowOwnerView(query, { isError: false }).data?.runtimeEpoch, "runtime-2");
+  original.operationId = null;
   epoch = "runtime-1";
   await query.options.queryFn();
   current = false;
@@ -278,29 +287,28 @@ test("Work and Goals retain independent concurrent reads but share the owner con
     [1, 0],
   ]) {
     const source = { hostId: String(order), agentId: "same-owner", workspaceId: "workspace" };
-    const calls: any[] = [];
-    const status = (target: unknown) =>
-      new Promise<any>((resolve) => calls.push({ target, resolve }));
-    const views = [workflowOwnerQuery(source, status, true), workflowOwnerQuery(source, status)];
-    const otherHost = workflowOwnerQuery({ ...source, hostId: `other-${order}` }, status);
+    const replies = [
+      Promise.withResolvers<ReturnType<typeof result>>(),
+      Promise.withResolvers<ReturnType<typeof result>>(),
+    ];
+    const views = replies.map((reply, i) =>
+      workflowOwnerQuery(source, () => reply.promise, i === 0),
+    );
+    const otherSnapshot = snapshot("other-session", [goal("other-goal")]);
+    const otherHost = workflowOwnerQuery({ ...source, hostId: `other-${order}` }, async () =>
+      result(otherSnapshot),
+    );
     assert.notDeepEqual(views[1].options.queryKey, otherHost.options.queryKey);
     assert.notDeepEqual(views[0].options.queryKey, views[1].options.queryKey);
     const snapshots = [snapshot("session", [goal("work")]), snapshot("session", [goal("goals")])];
     const reads = views.map((view) => view.options.queryFn());
-    assert.deepEqual(
-      calls.map(({ target }) => target.includeWorktrees),
-      [true, false],
-    );
     for (const i of order) {
-      calls[i].resolve({
-        available: true,
-        sessionId: "session",
-        runtimeEpoch: "r",
-        snapshot: snapshots[i],
-      });
+      replies[i].resolve(result(snapshots[i]));
       await reads[i];
       assert.equal(workflowOwnerView(views[i], { isError: false }).snapshot, snapshots[i]);
     }
+    await otherHost.options.queryFn();
+    assert.equal(workflowOwnerView(otherHost, { isError: false }).snapshot, otherSnapshot);
     let writes = 0;
     const done = Promise.withResolvers<any>();
     const posts = views.map((view) =>

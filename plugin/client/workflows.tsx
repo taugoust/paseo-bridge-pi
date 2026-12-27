@@ -136,7 +136,7 @@ function WorkflowsView({
   }, []);
   const query = useQuery(owner.options);
   const view = workflowOwnerView(owner, query);
-  const { lastGoodData, data, snapshot, binding, current, latestStatus, incomingBinding } = view;
+  const { lastGoodData, data, snapshot, binding, current, incomingBinding } = view;
   const locked = view.locked || ownerLocked;
   const completedGoals = snapshot?.completedGoals ?? [],
     goal = snapshot?.goal,
@@ -555,27 +555,7 @@ function WorkflowsView({
           {button(
             "Connect current session",
             () => {
-              saved.binding = incomingBinding;
-              saved.error = undefined;
-              saved.answers = {};
-              if (
-                latestStatus?.available &&
-                latestStatus.snapshot &&
-                latestStatus.sessionId &&
-                latestStatus.runtimeEpoch
-              ) {
-                presentation.lastGood = {
-                  sourceKey,
-                  binding: incomingBinding,
-                  value: {
-                    sessionId: latestStatus.sessionId,
-                    runtimeEpoch: latestStatus.runtimeEpoch,
-                    snapshot: latestStatus.snapshot,
-                  },
-                };
-                presentation.refreshUnavailable = false;
-                presentation.unavailable = false;
-              }
+              owner.reconnect();
               redraw();
               void query.refetch();
             },
