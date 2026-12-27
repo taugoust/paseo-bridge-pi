@@ -32,5 +32,5 @@ Reload/reattach bridge providers and hydrate their history so already-loaded
 legacy descriptors are hidden too. A stale provider must not be accepted as
 migration evidence merely because new launches are clean.
 
-Projection tests retain error and outcome coverage. Deployment and live Work list/conversation checks are owned by
+Deployment and live Work list/conversation checks are owned by
 the coordinating agent; no deployment is performed by this change.
