@@ -2764,7 +2764,7 @@ test("compiled host view merges owners, filters cards, binds details/actions to 
     );
     offlineOwners.add("owner-failed");
     const failedQuery = [...queries.values()].find(
-      (query) => query.queryKey[0] === "pi-workflows" && query.queryKey.at(-1) === "owner-failed",
+      (query) => query.queryKey[0] === "pi-workflows" && query.queryKey[3] === "owner-failed",
     );
     await failedQuery.queryFn();
     nodes = h.drawComponent(Screen, props);
