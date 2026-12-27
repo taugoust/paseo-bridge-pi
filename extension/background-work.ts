@@ -6,7 +6,15 @@ const JOB_PAGE_SIZE = 50;
 type JobService = {
   protocol: number;
   sessionId: string;
-  list(input: { sessionId: string; limit: number; cursor?: string }): Promise<{
+  list(input: {
+    sessionId: string;
+    limit: number;
+    cursor?: string;
+    previousRevision?: string;
+  }): Promise<{
+    /** Only the first page answers an unchanged inventory, with no other fields. */
+    unchanged?: true;
+    revision?: string;
     state: string;
     sessionId: string;
     items: Array<{ jobId: string; status: string; name?: string }>;
@@ -25,6 +33,8 @@ export type PiBackgroundWorkSnapshot = {
   runtimeEpoch: string;
   items: PiBackgroundWorkItem[];
   jobsAvailable: boolean;
+  /** The job inventory's revision when it was read in full. */
+  jobsRevision?: string;
 };
 
 export function capturePiBackgroundWorkServices(input: {
@@ -70,21 +80,25 @@ async function readJobs(
   service: JobService | undefined,
   sessionId: string,
   current: () => boolean,
-): Promise<{ available: boolean; items: PiBackgroundWorkItem[] }> {
+  previousRevision: string | undefined,
+): Promise<"unchanged" | { available: boolean; items: PiBackgroundWorkItem[]; revision?: string }> {
   if (service?.protocol !== 1 || service.sessionId !== sessionId || !service.list)
     return { available: false, items: [] };
   try {
     const jobs = new Map<string, { jobId: string; status: string; name?: string }>();
     const seen = new Set<string>();
     let cursor: string | undefined;
+    let revision: string | undefined;
     do {
       if (!current()) throw new StaleBackgroundWorkSnapshot();
       const page = await service.list({
         sessionId,
         limit: JOB_PAGE_SIZE,
-        ...(cursor ? { cursor } : {}),
+        ...(cursor ? { cursor } : { previousRevision }),
       });
       if (!current()) throw new StaleBackgroundWorkSnapshot();
+      if (page.unchanged) return "unchanged";
+      revision ??= page.revision;
       if (
         page?.state !== "available" ||
         page.sessionId !== sessionId ||
@@ -123,7 +137,7 @@ async function readJobs(
         kind: "background_job",
         description: typeof job.name === "string" ? job.name : null,
       }));
-    return { available: true, items };
+    return { available: true, items, revision };
   } catch (error) {
     if (error instanceof StaleBackgroundWorkSnapshot) throw error;
     return { available: false, items: [] };
@@ -135,22 +149,25 @@ export async function collectPiBackgroundWork(input: {
   runtimeEpoch: string;
   jobs?: JobService;
   isCurrent(): boolean;
-}): Promise<PiBackgroundWorkSnapshot | undefined> {
+  previousRevision?: string;
+}): Promise<PiBackgroundWorkSnapshot | "unchanged" | undefined> {
   const current = input.isCurrent;
   if (!current()) return undefined;
   let jobs: Awaited<ReturnType<typeof readJobs>>;
   try {
-    jobs = await readJobs(input.jobs, input.sessionId, current);
+    jobs = await readJobs(input.jobs, input.sessionId, current, input.previousRevision);
   } catch (error) {
     if (!current() || error instanceof StaleBackgroundWorkSnapshot) return undefined;
     throw error;
   }
   if (!current()) return undefined;
+  if (jobs === "unchanged") return jobs;
   return {
     sessionId: input.sessionId,
     runtimeEpoch: input.runtimeEpoch,
     items: jobs.items,
     jobsAvailable: jobs.available,
+    jobsRevision: jobs.revision,
   };
 }
 
@@ -164,7 +181,9 @@ export function createPiBackgroundWorkRequest(message: string, id: string) {
 }
 
 export function createPiBackgroundWorkPublisher(input: {
-  load(): Promise<PiBackgroundWorkSnapshot | undefined>;
+  load(
+    previousRevision: string | undefined,
+  ): Promise<PiBackgroundWorkSnapshot | "unchanged" | undefined>;
   isCurrent?(snapshot: PiBackgroundWorkSnapshot): boolean;
   send(request: ReturnType<typeof createPiBackgroundWorkRequest>): void;
   requestId(): string;
@@ -183,6 +202,7 @@ export function createPiBackgroundWorkPublisher(input: {
   let generation = 0;
   let cancelTimer: (() => void) | undefined;
   let lastMessage: string | undefined;
+  let lastRevision: string | undefined;
   let flight: { generation: number; promise: Promise<void> } | undefined;
 
   const refresh = async (): Promise<void> => {
@@ -190,11 +210,12 @@ export function createPiBackgroundWorkPublisher(input: {
     const currentGeneration = generation;
     if (flight?.generation === currentGeneration) return flight.promise;
     const current = async () => {
-      const snapshot = await input.load();
+      const snapshot = await input.load(lastRevision);
       if (
         !active ||
         generation !== currentGeneration ||
         !snapshot ||
+        snapshot === "unchanged" ||
         (input.isCurrent && !input.isCurrent(snapshot))
       )
         return;
@@ -205,11 +226,13 @@ export function createPiBackgroundWorkPublisher(input: {
         );
         return;
       }
-      if (message === lastMessage) return;
-      if (!active || generation !== currentGeneration || input.isCurrent?.(snapshot) === false)
-        return;
-      input.send(createPiBackgroundWorkRequest(message, input.requestId()));
-      lastMessage = message;
+      if (message !== lastMessage) {
+        if (!active || generation !== currentGeneration || input.isCurrent?.(snapshot) === false)
+          return;
+        input.send(createPiBackgroundWorkRequest(message, input.requestId()));
+        lastMessage = message;
+      }
+      lastRevision = snapshot.jobsRevision;
     };
     const promise = current();
     const owned = { generation: currentGeneration, promise };
@@ -229,6 +252,7 @@ export function createPiBackgroundWorkPublisher(input: {
       active = true;
       generation++;
       lastMessage = undefined;
+      lastRevision = undefined;
       cancelTimer = schedule(() => void refresh(), intervalMs);
       return refresh();
     },
@@ -237,6 +261,7 @@ export function createPiBackgroundWorkPublisher(input: {
       active = false;
       generation++;
       lastMessage = undefined;
+      lastRevision = undefined;
       cancelTimer?.();
       cancelTimer = undefined;
     },

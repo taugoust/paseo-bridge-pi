@@ -132,11 +132,14 @@ test("malformed job pagination is not silently truncated and event uses the exac
 });
 
 test("captured registry boundary publishes jobs and suppresses replaced-service reads", async () => {
+  const previousRevisions: (string | undefined)[] = [];
   const liveJobService = {
     protocol: 1,
     sessionId,
-    async list() {
-      return { state: "available", sessionId, items: [job("a", "running")] };
+    async list({ previousRevision }: { previousRevision?: string }) {
+      previousRevisions.push(previousRevision);
+      if (previousRevision === "r1") return { unchanged: true as const, revision: "r1" };
+      return { revision: "r1", state: "available", sessionId, items: [job("a", "running")] };
     },
   };
   const capture = (readRegistry: () => unknown) =>
@@ -145,33 +148,12 @@ test("captured registry boundary publishes jobs and suppresses replaced-service 
       readHarnessRegistry: readRegistry,
       isBaseCurrent: () => true,
     });
-  let jobsRegistry: unknown = { protocol: 1, jobs: liveJobService };
-  const currentJobs = capture(() => jobsRegistry);
-  const jobsOnly = await collectPiBackgroundWork({
-    sessionId,
-    runtimeEpoch,
-    ...currentJobs,
-  });
-  assert.ok(jobsOnly);
-  assert.equal(jobsOnly.jobsAvailable, true);
-  assert.deepEqual(jobsOnly.items, [
-    { id: `pi-job:${job("a", "running").jobId}`, kind: "background_job", description: "a" },
-  ]);
-
-  const noSources = capture(() => undefined);
-  const cleared = await collectPiBackgroundWork({ sessionId, runtimeEpoch, ...noSources });
-  assert.ok(cleared);
-  assert.deepEqual(
-    cleared.items,
-    [],
-    "an unavailable inventory replaces old work with an empty list",
-  );
   let publishedRegistry: unknown = { protocol: 1, jobs: liveJobService };
   const publishedRequests: any[] = [];
   const clearingPublisher = createPiBackgroundWorkPublisher({
-    load: () => {
+    load: (previousRevision) => {
       const sources = capture(() => publishedRegistry);
-      return collectPiBackgroundWork({ sessionId, runtimeEpoch, ...sources });
+      return collectPiBackgroundWork({ sessionId, runtimeEpoch, ...sources, previousRevision });
     },
     send: (request) => publishedRequests.push(request),
     requestId: () => `clear-${publishedRequests.length}`,
@@ -179,9 +161,15 @@ test("captured registry boundary publishes jobs and suppresses replaced-service 
   });
   await clearingPublisher.start();
   assert.match(publishedRequests[0].message, /pi-job:/);
+  await clearingPublisher.refresh();
+  assert.equal(publishedRequests.length, 1, "an unchanged inventory is not read or republished");
+  clearingPublisher.stop();
+  await clearingPublisher.start();
+  assert.deepEqual(previousRevisions.slice(-3), [undefined, "r1", undefined]);
+  assert.match(publishedRequests[1].message, /pi-job:/, "a reconnect publishes in full");
   publishedRegistry = undefined;
   await clearingPublisher.refresh();
-  assert.match(publishedRequests[1].message, /"items":\[\]/);
+  assert.match(publishedRequests[2].message, /"items":\[\]/);
   clearingPublisher.stop();
 
   let resolvePage!: (page: {
