@@ -433,9 +433,6 @@ These integrations use existing Paseo client components. No client changes or ap
   (use Fork instead).
 - Paseo's MCP tool injection (`pi-mcp-adapter`) does not apply to adopted
   sessions.
-- Bridge-projected subagents use Paseo's existing structured task cards rather
-  than its native provider-subagent track. Populating that track would require
-  a separate provider integration; populating it is not part of this bridge's contract.
 - Relay / pairing-URL daemon setups (`PASEO_HOST` with a URL) skip the WS
   state sync; import still works via the CLI.
 - If the TUI exits and Paseo later resumes the session itself, do not start a
