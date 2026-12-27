@@ -59,14 +59,22 @@ export function createWorkflowsHandlers(read = readWorkflowsDescriptor, call = c
     understood.get(binding(d))
       ? { ...request, clientCapabilities: { goalManagementV1: true } }
       : request;
+  // A new binding (session, service or reconnected runtime) starts with a full snapshot.
+  const snapshots = new Map<string, { binding: string; revision: string; result: any }>();
   async function snapshotRequest(d: AccountControlsDescriptor) {
+    const entry = snapshots.get(d.agentId);
+    const last = entry?.binding === binding(d) ? entry : undefined;
     const request = { operation: "snapshot", sessionId: d.sessionId, serviceEpoch: d.serviceEpoch };
     let result: any;
     try {
-      result = await call(d, { ...request, clientCapabilities: { goalManagementV1: true } });
+      const previousRevision = last?.revision;
+      const clientCapabilities = { goalManagementV1: true };
+      result = await call(d, { ...request, previousRevision, clientCapabilities });
     } catch {
       result = await call(d, request);
     }
+    if (result.unchanged) return last!.result;
+    snapshots.set(d.agentId, { binding: binding(d), revision: result.revision, result });
     understood.set(binding(d), result?.capabilities?.goalManagementV1 === true);
     return result;
   }

@@ -98,7 +98,9 @@ test(
               state.worktreeRemovalPreview.lossFingerprint = "fingerprint-2";
             }
           }
-          return state;
+          return r.previousRevision && r.previousRevision === state.revision
+            ? { unchanged: true, revision: state.revision }
+            : structuredClone(state);
         },
       );
       const context = {
@@ -188,10 +190,17 @@ test(
         },
       ];
       state.worktreeCompletionError = null;
+      state.revision = "r1";
       status = await handlers.status({ agentId: "agent", workspaceId: "workspace" }, context);
       assert.equal(status.snapshot.worktreeCompletions, undefined);
       assert.deepEqual(status.snapshot.capabilities, { delegatedGoals: true });
-      state.unrecognizedFutureField = true;
+      state.notice = "Not read while the revision is unchanged";
+      assert.deepEqual(
+        await handlers.status({ agentId: "agent", workspaceId: "workspace" }, context),
+        status,
+        "an unchanged revision replays the last full snapshot",
+      );
+      Object.assign(state, { revision: "r2", notice: null, unrecognizedFutureField: true });
       await assert.rejects(
         handlers.status({ agentId: "agent", workspaceId: "workspace" }, context),
         /Unrecognized key/,

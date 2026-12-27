@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { AgentSession } from "@earendil-works/pi-coding-agent";
-import { buildSessionStats } from "../extension/session-stats.ts";
+import { createSessionStats } from "../extension/session-stats.ts";
 
 const usage = {
   input: 10,
@@ -13,11 +13,11 @@ const usage = {
   totalTokens: 999,
   cost: { input: 0.1, output: 0.2, cacheRead: 0.3, cacheWrite: 0.4, total: 1 },
 };
-function context(entries: any[] = [], contextUsage: any = undefined) {
+function context(entries: any[] = [], contextUsage: any = undefined, sessionId = "session-id") {
   return {
     sessionManager: {
       getEntries: () => entries,
-      getSessionId: () => "session-id",
+      getSessionId: () => sessionId,
       getSessionFile: () => "/session.jsonl",
       getBranch: () => {
         throw new Error("Accounting must not use the active branch");
@@ -27,7 +27,7 @@ function context(entries: any[] = [], contextUsage: any = undefined) {
       },
     },
     getContextUsage: () => contextUsage,
-  } as Parameters<typeof buildSessionStats>[0];
+  } as Parameters<ReturnType<typeof createSessionStats>>[0];
 }
 const assistant = (id: string, parentId: string | null = null, stopReason = "stop") => ({
   type: "message",
@@ -43,7 +43,7 @@ const assistant = (id: string, parentId: string | null = null, stopReason = "sto
 
 test("empty and not-yet-started sessions return zero totals", () => {
   for (const ctx of [null, context()]) {
-    const stats = buildSessionStats(ctx);
+    const stats = createSessionStats()(ctx);
     assert.deepEqual(stats.tokens, { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 });
     assert.equal(stats.cost, 0);
     assert.equal(stats.totalMessages, 0);
@@ -73,6 +73,7 @@ test("matches full-session accounting across branches, compaction, edits and nes
   ];
   const contextUsage = { tokens: null, percent: null, contextWindow: 200000 };
   const ctx = context(entries, contextUsage);
+  const buildSessionStats = createSessionStats();
   const stats = buildSessionStats(ctx);
   assert.deepEqual(stats, {
     sessionFile: "/session.jsonl",
@@ -95,18 +96,23 @@ test("matches full-session accounting across branches, compaction, edits and nes
   } as unknown as AgentSession);
   assert.deepEqual(stats, nativeStats, "must match the pinned Pi RPC implementation");
   assert.deepEqual(buildSessionStats(ctx), stats, "polling must not accumulate totals twice");
+  // Counted entries are not read again: only the appended tail adds usage.
+  entries[1].message.usage = { ...usage, input: 1e6 };
   entries.push(assistant("next"));
   assert.equal(buildSessionStats(ctx).tokens.total, 900);
+  entries.splice(-1, 1, assistant("replaced"));
+  assert.equal(buildSessionStats(ctx).tokens.input, 1e6 + 80, "a changed tail is recounted");
   assert.equal(
-    buildSessionStats(context()).cost,
+    buildSessionStats(context([], undefined, "next-session")).cost,
     0,
     "session switches must not retain prior totals",
   );
 });
 
-test("context usage is passed through independently of cumulative usage", () => {
+test("context usage stays fresh while counted totals are reused", () => {
+  const entries = [assistant("one")];
+  const stats = createSessionStats();
+  stats(context(entries, { tokens: 1, percent: 0, contextWindow: 200000 }));
   const contextUsage = { tokens: 1234, percent: 0.617, contextWindow: 200000 };
-  const stats = buildSessionStats(context([assistant("one")], contextUsage));
-  assert.equal(stats.contextUsage, contextUsage);
-  assert.equal(stats.tokens.total, 100);
+  assert.equal(stats(context(entries, contextUsage)).contextUsage, contextUsage);
 });

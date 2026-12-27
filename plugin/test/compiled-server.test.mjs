@@ -14,6 +14,9 @@ import {
   writeHarnessReadOnlyDescriptor,
 } from "../../extension/permission-gate-operator.js";
 import { validateHarnessReadOnlyDescriptor } from "../server/harness-readonly-transport.ts";
+import { readJobs } from "../client/jobs-pages.ts";
+import { readSubagents } from "../client/subagent-pages.ts";
+import { createJobsListing } from "../../extension/jobs-listing.ts";
 
 const compilerPath = process.env.PASEO_PLUGIN_COMPILER;
 const pluginRoot = fileURLToPath(new URL("../", import.meta.url));
@@ -41,6 +44,50 @@ test(
     let registryScans = 0;
     const errors = [];
     const handlers = new Map();
+    const lists = {
+      revision: "r0",
+      calls: [],
+      "jobs.list": ["direct", "grandchild"].map((name, index) => ({
+        jobId: "job-" + `${index + 1}`.repeat(24),
+        status: "completed",
+        name: `${name} fixture`,
+        createdAt: "2026-01-01",
+        updatedAt: null,
+        observationOnly: false,
+        ...(index && { fromSubagent: true }),
+      })),
+      "subagents.list": [
+        {
+          taskId: "subagent-task-111111111111111111111111",
+          childId: "subagent-child-222222222222222222222222",
+          groupId: "subagent-job-333333333333333333333333",
+          runtimeId: "runtime-exact",
+          attempt: 1,
+          status: "waiting",
+          title: "child",
+          lastUpdated: null,
+          stale: false,
+        },
+      ],
+    };
+    const tabs = new Map();
+    const jobsListing = createJobsListing((jobId) => tabs.get(jobId));
+    const listPage = ({ method, payload: { cursor, previousRevision } }) => {
+      lists.calls.push(cursor ?? method);
+      if (!cursor && previousRevision === lists.revision)
+        return { unchanged: true, revision: lists.revision };
+      const next = Number(cursor ?? 0) + 50;
+      return {
+        protocol: 1,
+        revision: lists.revision,
+        state: "available",
+        sessionId: "session",
+        items: lists[method].slice(next - 50, next),
+        ...(next < lists[method].length ? { nextCursor: String(next) } : {}),
+        lastUpdated: null,
+        stale: false,
+      };
+    };
     const load = (name) => {
       if (name === "@getpaseo/plugin")
         return { defineRpc: (contract) => contract, defineSettings: (contract) => contract };
@@ -110,33 +157,10 @@ test(
                 ...readDescriptor,
                 runtimeEpoch: "00000000-0000-4000-8000-000000000002",
               });
-            return {
-              protocol: 1,
-              state: "available",
-              sessionId: "session",
-              items: [
-                {
-                  jobId: "job-" + "1".repeat(24),
-                  status: "completed",
-                  name: "direct fixture",
-                  createdAt: "2026-01-01",
-                  updatedAt: null,
-                  observationOnly: false,
-                },
-                {
-                  jobId: "job-" + "2".repeat(24),
-                  status: "completed",
-                  name: "grandchild fixture",
-                  createdAt: "2026-01-01",
-                  updatedAt: null,
-                  observationOnly: false,
-                  fromSubagent: true,
-                },
-              ],
-              nextCursor: "opaque-page",
-              lastUpdated: null,
-              stale: false,
-            };
+            const { payload } = request;
+            return jobsListing(lists, payload, (previousRevision) =>
+              listPage({ ...request, payload: { ...payload, previousRevision } }),
+            );
           }
           if (request.method === "jobs.output")
             return {
@@ -167,15 +191,13 @@ test(
               ...(descendantMode === "cursor-cycle" ? { nextCursor: "repeated" } : {}),
               items: [
                 {
+                  ...lists["subagents.list"][0],
                   taskId: "subagent-task-" + "4".repeat(24),
                   childId: "subagent-child-" + "5".repeat(24),
                   groupId: "subagent-job-" + "6".repeat(24),
                   runtimeId: "grandchild-runtime",
-                  attempt: 1,
                   status: "running",
                   title: "descendant",
-                  lastUpdated: null,
-                  stale: false,
                   source: {
                     agentId: "forged",
                     workspaceId: "forged",
@@ -188,27 +210,7 @@ test(
               lastUpdated: null,
               stale: descendantMode === "stale",
             };
-          if (request.method === "subagents.list")
-            return {
-              protocol: 1,
-              state: "available",
-              sessionId: "session",
-              items: [
-                {
-                  taskId: "subagent-task-111111111111111111111111",
-                  childId: "subagent-child-222222222222222222222222",
-                  groupId: "subagent-job-333333333333333333333333",
-                  runtimeId: "runtime-exact",
-                  attempt: 1,
-                  status: "waiting",
-                  title: "child",
-                  lastUpdated: null,
-                  stale: false,
-                },
-              ],
-              lastUpdated: null,
-              stale: false,
-            };
+          if (request.method === "subagents.list") return listPage(request);
           throw new Error("unexpected read-only method");
         },
       });
@@ -225,12 +227,9 @@ test(
       await once(client, "connect");
       writePermissionGateOperatorDescriptor(join(root, ".pi", "paseo-bridge"), descriptor);
       const readDescriptor = {
-        version: 1,
+        ...descriptor,
         socketPath: transport.harnessReadOnlySocketPath,
         capability: transport.harnessReadOnlyCapability,
-        agentId: "agent",
-        sessionId: "session",
-        runtimeEpoch: transport.operatorEpoch,
       };
       writeHarnessReadOnlyDescriptor(join(root, ".pi", "paseo-bridge"), readDescriptor);
       assert.equal(validateHarnessReadOnlyDescriptor(readDescriptor, "agent"), true);
@@ -350,7 +349,7 @@ test(
         const beforeOtherPage = childReadCalls;
         await Promise.all([
           invoke("harness_subagents_list", treeInput),
-          invoke("harness_subagents_list", { ...treeInput, cursor: "other-page" }),
+          invoke("harness_subagents_list", { ...treeInput, cursor: "0" }),
         ]);
         assert.equal(
           childReadCalls - beforeOtherPage,
@@ -451,7 +450,6 @@ test(
         true,
         "compiled server preserves descendant partition",
       );
-      assert.equal(jobs.nextCursor, "opaque-page");
       assert.equal(
         (await invoke("harness_jobs_output", { ...readTarget, jobId: jobs.items[1].jobId })).item
           .text,
@@ -488,6 +486,59 @@ test(
         "root read and final registry attribution are revalidated without per-child catalog snapshots",
       );
       await putRecord(liveRecord);
+      const rows = (fixture, key, prefix, length) =>
+        Array.from({ length }, (_, i) => ({
+          ...fixture,
+          [key]: prefix + `${i}`.padStart(24, "0"),
+        }));
+      lists["jobs.list"] = rows(lists["jobs.list"][0], "jobId", "job-", 120);
+      lists["subagents.list"] = rows(lists["subagents.list"][0], "taskId", "subagent-task-", 60);
+      lists.revision = "r1";
+      const running = lists["jobs.list"][119];
+      running.status = "running";
+      tabs.set(running.jobId, "trm_tmux_" + "a".repeat(24));
+      const readInventory = () => {
+        lists.calls = [];
+        const pages = (name) => (cursor) => invoke(name, { ...readTarget, limit: 50, cursor });
+        return Promise.all([
+          readJobs(pages("harness_jobs_list")),
+          readSubagents(pages("harness_subagents_list")),
+        ]);
+      };
+      const full = await readInventory();
+      assert.deepEqual([full[0].items.length, full[1].items.length], [120, 60]);
+      assert.deepEqual(await readInventory(), full);
+      assert.deepEqual(lists.calls.sort(), ["jobs.list", "subagents.list"], "no page is read");
+      // A second cold reader of the same view shares its token instead of starting a new one.
+      const reader = (previousRevision, held) =>
+        jobsListing(lists, { limit: 50, previousRevision }, async (revision) => {
+          await held;
+          return listPage({ method: "jobs.list", payload: { previousRevision: revision } });
+        });
+      const other = await reader();
+      assert.equal((await reader(other.revision)).unchanged, true);
+      await readInventory();
+      assert.deepEqual(lists.calls.sort(), ["jobs.list", "subagents.list"], "tokens stay stable");
+      tabs.set(running.jobId, "trm_tmux_" + "b".repeat(24));
+      const retabbed = await readInventory();
+      assert.equal(retabbed[0].items[119].terminalId, tabs.get(running.jobId));
+      assert.equal(lists.calls.length, 4, "a changed later-page tab reads every jobs page again");
+      // Two concurrent readers of one view both get the full page when either sees a tab change.
+      const { revision } = await reader();
+      let release;
+      const held = new Promise((resolve) => (release = resolve));
+      const both = Promise.all([reader(revision, held), reader(revision, held)]);
+      tabs.set(running.jobId, "trm_tmux_" + "c".repeat(24));
+      release();
+      assert.deepEqual(
+        (await both).map((page) => "items" in page),
+        [true, true],
+        "both read again",
+      );
+      lists.revision = "r2";
+      lists["jobs.list"][119] = { ...lists["jobs.list"][119], status: "failed" };
+      assert.equal((await readInventory())[0].items[119].status, "failed");
+      assert.equal(lists.calls.length, 5, "a change reads every page again");
       const status = await invoke("permission_gate_status", target);
       assert.equal(status.available, true);
       assert.equal(status.enabled, true);
@@ -536,11 +587,9 @@ test(
         }),
       });
       writeHarnessReadOnlyDescriptor(join(root, ".pi", "paseo-bridge"), {
-        version: 1,
+        ...readDescriptor,
         socketPath: transport.harnessReadOnlySocketPath,
         capability: transport.harnessReadOnlyCapability,
-        agentId: "agent",
-        sessionId: "session",
         runtimeEpoch: transport.operatorEpoch,
       });
       const noGateStatus = await invoke("harness_status", target);

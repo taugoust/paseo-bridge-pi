@@ -36,6 +36,7 @@ import {
 } from "./import-placement.js";
 import { completeWithSessionModel } from "./session-model-request.ts";
 import { jobTerminalId } from "./job-terminal.ts";
+import { createJobsListing } from "./jobs-listing.ts";
 import {
   capturePiBackgroundWorkServices,
   collectPiBackgroundWork,
@@ -108,7 +109,7 @@ import {
 import { coordinateMirroredSelect } from "./mirrored-select.js";
 import { createProviderReconnectLoop } from "./provider-reconnect.js";
 import { unknownRpcCommandError } from "./rpc-compat.js";
-import { buildSessionStats } from "./session-stats.js";
+import { createSessionStats } from "./session-stats.js";
 import { compactWithResult } from "./compaction-command.js";
 import { buildProjectedHistory, projectedUserCaptures } from "./session-projection.js";
 import { resolveForkEntryId } from "./fork-entry-identity.js";
@@ -390,6 +391,7 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
   let transport: BridgeTransport | null = null;
   let currentSessionFile: string | null = null;
   let reloadRequested = false;
+  const sessionStats = createSessionStats();
   let reloadExecuting = false;
   let commandsInFlight = 0;
   const pendingCommandReplies = new Map<symbol, (reason: string) => void>();
@@ -1296,7 +1298,7 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
           send(success(id, type));
           return;
         case "get_session_stats":
-          send(success(id, type, buildSessionStats(latestCtx)));
+          send(success(id, type, sessionStats(latestCtx)));
           return;
         case "get_commands":
           send(
@@ -1497,8 +1499,9 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
   }
 
   const backgroundWorkSnapshotGuards = new WeakMap<object, () => boolean>();
+  const jobsListing = createJobsListing(jobTerminalId);
 
-  async function readBackgroundWorkSnapshot() {
+  async function readBackgroundWorkSnapshot(previousRevision: string | undefined) {
     if (lifecycleClosed || reapedRuntime) return undefined;
     const activeTransport = transport;
     const ctx = latestCtx;
@@ -1533,8 +1536,10 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
       runtimeEpoch,
       jobs: services.jobs,
       isCurrent: services.isCurrent,
+      previousRevision,
     });
-    if (!snapshot || !services.isCurrent()) return undefined;
+    if (!services.isCurrent()) return undefined;
+    if (!snapshot || snapshot === "unchanged") return snapshot;
     backgroundWorkSnapshotGuards.set(snapshot, services.isCurrent);
     if (lastBackgroundWorkAvailability !== snapshot.jobsAvailable) {
       lastBackgroundWorkAvailability = snapshot.jobsAvailable;
@@ -1863,9 +1868,9 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
         if (!service || service.protocol !== 1 || service.sessionId !== request.sessionId)
           throw new Error("Read-only service unavailable for this session");
         if (method === "jobs.list" || method === "subagents.list") {
-          if (!exactKeys(["sessionId"], ["limit", "cursor"]))
+          if (!exactKeys(["sessionId"], ["limit", "cursor", "previousRevision"]))
             throw new Error("Unexpected list payload fields");
-          const { sessionId, limit, cursor } = payload;
+          const { sessionId, limit, cursor, previousRevision } = payload;
           if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 1 || limit > 50))
             throw new Error("Invalid page limit");
           if (
@@ -1873,21 +1878,19 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
             (typeof cursor !== "string" || Buffer.byteLength(cursor) > 1024)
           )
             throw new Error("Invalid page cursor");
-          const page = await service.list({
-            sessionId,
-            ...(limit === undefined ? {} : { limit }),
-            ...(cursor === undefined ? {} : { cursor }),
-          });
-          assertCurrent();
+          const read = (previousRevision?: string) =>
+            service.list({
+              sessionId,
+              ...(limit === undefined ? {} : { limit }),
+              ...(cursor === undefined ? {} : { cursor }),
+              previousRevision,
+            });
           // Running jobs get the ID of their Paseo terminal tab, so the Work tab can open it.
-          if (method === "jobs.list" && Array.isArray(page?.items)) {
-            for (const item of page.items) {
-              if (["starting", "running"].includes(item?.status)) {
-                const terminalId = jobTerminalId(item.jobId);
-                if (terminalId) item.terminalId = terminalId;
-              }
-            }
-          }
+          const page =
+            method === "jobs.list"
+              ? await jobsListing(service, payload, read)
+              : await read(previousRevision);
+          assertCurrent();
           // Resolve a child chat only when its detail is opened. Scanning the
           // runtime registry once per list row is expensive on shared homes.
           return page;

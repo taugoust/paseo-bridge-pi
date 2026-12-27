@@ -63,6 +63,10 @@ export async function readHarnessDescriptor(agentId: string): Promise<unknown> {
 }
 
 export function createHarnessReadOnlyHandlers(readDescriptor = readHarnessDescriptor) {
+  const lists = new Map<
+    string,
+    { binding: string; revision: string; pages: Map<string | undefined, unknown> }
+  >();
   async function validateTarget(
     input: { agentId: string; workspaceId: string },
     context: PluginHandlerContext,
@@ -97,14 +101,36 @@ export function createHarnessReadOnlyHandlers(readDescriptor = readHarnessDescri
       descriptor.runtimeEpoch !== input.expectedRuntimeEpoch
     )
       throw new Error("The active Pi session changed. Refresh before requesting harness data.");
-    const raw = await run(() =>
-      callHarnessReadOnly(
-        descriptor,
-        method,
-        { ...payload, sessionId: descriptor.sessionId },
-        budget?.remaining() ?? 5000,
-      ),
-    );
+    // Pages of the current revision of each listing. Pi answers an unchanged first page without
+    // reading, and the rest of that revision's pages are replayed without asking Pi again.
+    const listKey = method.endsWith(".list")
+      ? JSON.stringify([input.agentId, method, payload.limit])
+      : "";
+    const binding = `${descriptor.sessionId}/${descriptor.runtimeEpoch}`;
+    const entry = lists.get(listKey);
+    const listed = entry?.binding === binding ? entry : undefined;
+    const cursor = payload.cursor as string | undefined;
+    let raw = cursor === undefined ? undefined : listed?.pages.get(cursor);
+    if (!raw) {
+      const previousRevision = cursor === undefined ? listed?.revision : undefined;
+      const reply: any = await run(() =>
+        callHarnessReadOnly(
+          descriptor,
+          method,
+          { ...payload, sessionId: descriptor.sessionId, previousRevision },
+          budget?.remaining() ?? 5000,
+        ),
+      );
+      raw = reply.unchanged ? listed!.pages.get(undefined) : reply;
+      if (listKey && cursor === undefined && !reply.unchanged)
+        lists.set(listKey, {
+          binding,
+          revision: reply.revision,
+          pages: new Map([[cursor, reply]]),
+        });
+      else if (listed && cursor !== undefined && reply.revision === listed.revision)
+        listed.pages.set(cursor, reply);
+    }
     const result = project ? await project(raw) : raw;
     await run(() => validateTarget(input, context));
     const currentDescriptor = await run(() => readDescriptor(input.agentId));
