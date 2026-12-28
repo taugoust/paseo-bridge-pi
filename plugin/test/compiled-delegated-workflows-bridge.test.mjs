@@ -201,14 +201,14 @@ test("compiled delegated controls cross the real private bridge with session/run
       action: "goals.limits",
       objective: undefined,
       expectedGoalId: result.snapshot.delegatedGoals.entries[0].id,
-      expectedPolicyRevision: 1,
+      expectedEntryRevision: 1,
       tokenBudget: null,
       continuationLimits: { automaticTurns: 2, noProgressTurns: null },
     };
     const updated = await invoke("workflows_control", { ...input, request: limits });
     assert.equal(updated.snapshot.capabilities.goalLimitEditing, true);
     assert.equal(received.at(-1).action, "goals.limits");
-    assert.equal(received.at(-1).expectedPolicyRevision, 1);
+    assert.equal(received.at(-1).expectedEntryRevision, 1);
     assert.equal(received.at(-1).tokenBudget, null);
     snapshot.goal = {
       id: "assigned-contract",
@@ -223,7 +223,7 @@ test("compiled delegated controls cross the real private bridge with session/run
       noProgressTurns: 3,
       safetyPauseCause: null,
       summary: null,
-      policyRevision: 7,
+      revision: 7,
       continuationLimits: { automaticTurns: 10 },
       effectiveLimits: { automaticTurns: 10, noProgressTurns: 2 },
     };
@@ -235,12 +235,13 @@ test("compiled delegated controls cross the real private bridge with session/run
         action: "goal.limits",
         expectedGoalId: "assigned-contract",
         expectedActivationId: "activation-1",
-        expectedPolicyRevision: 7,
+        expectedEntryRevision: undefined,
       },
     });
-    assert.equal(assigned.snapshot.goal.policyRevision, 7);
+    assert.equal(assigned.snapshot.goal.revision, 7);
     assert.equal(received.at(-1).action, "goal.limits");
-    assert.equal(received.at(-1).expectedPolicyRevision, 7);
+    assert.equal(Object.hasOwn(received.at(-1), "expectedEntryRevision"), false);
+    assert.equal(Object.hasOwn(received.at(-1), "expectedGoalRevision"), false);
     const reviewInput = {
       ...target,
       expectedRuntimeEpoch: identity.runtimeEpoch,

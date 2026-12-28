@@ -274,7 +274,6 @@ export const delegatedGoalEntrySchema = z
       })
       .strict()
       .optional(),
-    policyRevision: z.number().int().positive().optional(),
     id: z.string().uuid(),
     revision: z.number().int().positive(),
     text: z.string().min(1).max(4000),
@@ -481,7 +480,6 @@ export const workflowSnapshotSchema = z
         id,
         activationId: id.optional(),
         revision: z.number().int().nonnegative().optional(),
-        policyRevision: z.number().int().positive().optional(),
         continuationLimits: continuationLimitsSchema.optional(),
         effectiveLimits: continuationLimitsSchema.optional(),
         text: z.string().max(4000),
@@ -622,7 +620,6 @@ export const workflowRequestSchema = z
         ]),
         expectedGoalId: id.nullable(),
         expectedEntryRevision: z.number().int().positive().optional(),
-        expectedPolicyRevision: z.number().int().positive().optional(),
         expectedActivationId: id.optional(),
         expectedGoalRevision: z.number().int().nonnegative().optional(),
         questionId: z.string().min(1).max(128).optional(),
@@ -753,16 +750,14 @@ export const workflowRequestSchema = z
         });
     }
     if (
-      ["goal.limits", "goals.limits"].includes(request.action)
-        ? request.expectedPolicyRevision === undefined ||
-          request.expectedEntryRevision !== undefined ||
-          request.expectedRegistryRevision !== undefined
-        : request.expectedPolicyRevision !== undefined
+      request.action === "goal.limits" &&
+      (request.expectedEntryRevision !== undefined ||
+        request.expectedGoalRevision !== undefined ||
+        request.expectedRegistryRevision !== undefined)
     )
       context.addIssue({
         code: "custom",
-        path: ["expectedPolicyRevision"],
-        message: "Limit edits require an exact policy revision",
+        message: "Current-goal limit edits are gated by goal and activation identity only",
       });
     if (request.action.startsWith("goal.") && request.expectedGoalId !== null) {
       if (
@@ -782,7 +777,6 @@ export const workflowRequestSchema = z
         message: "Activation fields belong to assigned goal mutations",
       });
     }
-    if (request.action === "goals.limits") return;
     if (!request.action.startsWith("goals.")) return;
     if (request.action === "goals.create") {
       if (request.expectedGoalId !== null || request.expectedEntryRevision !== undefined)
