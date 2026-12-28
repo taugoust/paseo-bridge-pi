@@ -1645,7 +1645,7 @@ for (const assigned of [false, true])
         noProgressTurns: 3,
         continuationLimits: { automaticTurns: 10, noProgressTurns: 5 },
         effectiveLimits: { automaticTurns: 10, noProgressTurns: 5 },
-        policyRevision: 7,
+        revision: 7,
         tasks: [{ id: "keep", text: "Keep checklist", status: "in_progress" }],
       });
       const props = {
@@ -1705,8 +1705,7 @@ for (const assigned of [false, true])
         operation: "start",
         action: assigned ? "goal.limits" : "goals.limits",
         expectedGoalId: g.id,
-        expectedPolicyRevision: 7,
-        ...(assigned ? { expectedActivationId: "activation-1" } : {}),
+        ...(assigned ? { expectedActivationId: "activation-1" } : { expectedEntryRevision: 7 }),
         tokenBudget: 50,
         continuationLimits: { automaticTurns: 2, noProgressTurns: null },
       });
@@ -1714,7 +1713,6 @@ for (const assigned of [false, true])
       assert.equal(g.automaticTurns, 8);
       assert.equal(g.noProgressTurns, 3);
       assert.equal(g.tasks.length, 1);
-      g.revision++;
       g.tokensUsed++;
       nodes = h.draw(props);
       assert.equal(
@@ -1722,12 +1720,15 @@ for (const assigned of [false, true])
         false,
         "accounting must not stale limit editor",
       );
-      g.policyRevision++;
+      g.revision++;
       nodes = h.draw(props);
-      assert.equal(button(nodes, "Save changes").props.disabled, true);
-      button(nodes, "Save changes").props.onPress();
-      await tick();
-      assert.equal(calls.length, 1);
+      // Saved Goals are gated by entry revision; the current goal only by identity.
+      assert.equal(button(nodes, "Save changes").props.disabled, !assigned);
+      if (!assigned) {
+        button(nodes, "Save changes").props.onPress();
+        await tick();
+        assert.equal(calls.length, 1);
+      }
     });
 
 test("stopped questionnaires stay readable but cannot submit or cancel a dead waiter", async () => {
@@ -2190,7 +2191,7 @@ test("question attachment controls use exact registered scope and discard late p
   assert.equal(calls.length, 1);
 });
 
-test("limit RPC schemas require exact policy routing and explicit nullable limits", () => {
+test("limit RPC schemas gate saved goals by entry revision and current goals by identity", () => {
   const base = {
     operation: "start",
     action: "goal.limits",
@@ -2199,42 +2200,25 @@ test("limit RPC schemas require exact policy routing and explicit nullable limit
     requestId: "22222222-2222-4222-8222-222222222222",
     expectedGoalId: "assigned",
     expectedActivationId: "activation-1",
-    expectedPolicyRevision: 1,
     tokenBudget: null,
     continuationLimits: { automaticTurns: null, noProgressTurns: null },
   };
-  assert.equal(schemas.workflowRequestSchema.safeParse(base).success, true);
-  for (const field of [
-    "expectedActivationId",
-    "expectedPolicyRevision",
-    "tokenBudget",
-    "continuationLimits",
-  ]) {
+  const parse = (request) => schemas.workflowRequestSchema.safeParse(request).success;
+  assert.equal(parse(base), true);
+  for (const field of ["expectedActivationId", "tokenBudget", "continuationLimits"]) {
     const invalid = { ...base };
     delete invalid[field];
-    assert.equal(schemas.workflowRequestSchema.safeParse(invalid).success, false, field);
+    assert.equal(parse(invalid), false, field);
   }
-  assert.equal(
-    schemas.workflowRequestSchema.safeParse({ ...base, objective: "forbidden" }).success,
-    false,
-  );
-  assert.equal(
-    schemas.workflowRequestSchema.safeParse({ ...base, action: "goals.limits" }).success,
-    false,
-  );
+  assert.equal(parse({ ...base, objective: "forbidden" }), false);
+  for (const field of ["expectedEntryRevision", "expectedGoalRevision", "expectedPolicyRevision"])
+    assert.equal(parse({ ...base, [field]: 1 }), false, field);
+  assert.equal(parse({ ...base, action: "goals.limits" }), false);
   const { expectedActivationId, ...delegated } = base;
-  assert.equal(
-    schemas.workflowRequestSchema.safeParse({ ...delegated, action: "goals.limits" }).success,
-    true,
-  );
-  assert.equal(
-    schemas.workflowRequestSchema.safeParse({
-      ...delegated,
-      action: "goals.limits",
-      expectedEntryRevision: 2,
-    }).success,
-    false,
-  );
+  const saved = { ...delegated, action: "goals.limits", expectedEntryRevision: 2 };
+  assert.equal(parse(saved), true);
+  assert.equal(parse({ ...delegated, action: "goals.limits" }), false, "entry revision required");
+  assert.equal(parse({ ...saved, expectedPolicyRevision: 2 }), false);
 });
 
 test("a goal shows the pull requests its coordinator reported", async () => {

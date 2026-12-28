@@ -22,7 +22,6 @@ export type AssignedTicket = Pick<DelegatedGoal, "text" | "status" | "summary"> 
   lastWake?: NonNullable<Snapshot["goal"]>["lastWake"];
   lastBlocker?: NonNullable<Snapshot["goal"]>["lastBlocker"];
   sourceGoalId?: string;
-  policyRevision?: number;
   continuationLimits?: DelegatedGoal["continuationLimits"];
   effectiveLimits?: DelegatedGoal["continuationLimits"];
   waiting?: string | null;

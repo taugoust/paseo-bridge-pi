@@ -133,8 +133,9 @@ function useViewState<T>(identity: string, name: string, initial: T) {
     },
   ] as const;
 }
+// Current-goal limit edits are gated by goal and activation identity, not by revision.
 const editRevision = (goal: Ticket | undefined, limitsOnly: boolean) =>
-  limitsOnly ? goal?.policyRevision : goal?.revision;
+  limitsOnly && goal?.assigned ? undefined : goal?.revision;
 function GoalForm({
   colors,
   draftKey,
@@ -616,7 +617,7 @@ function DelegatedGoalsDocument({
       operation: "start",
       action: `goals.${name}`,
       expectedGoalId: goal?.id ?? null,
-      ...(name === "limits" ? {} : { expectedEntryRevision: goal?.revision }),
+      expectedEntryRevision: goal?.revision,
       ...fields,
     }));
   }
@@ -1338,12 +1339,11 @@ function DelegatedGoalsDocument({
                   action: "goal.limits",
                   expectedGoalId: goal.sourceGoalId,
                   expectedActivationId: goal.activationId,
-                  expectedPolicyRevision: openedRevision,
                   tokenBudget: tokenBudget ?? null,
                   continuationLimits,
                 }))
               : await action("limits", {
-                  expectedPolicyRevision: openedRevision,
+                  expectedEntryRevision: openedRevision,
                   tokenBudget: tokenBudget ?? null,
                   continuationLimits,
                 });
@@ -1587,8 +1587,7 @@ function DelegatedGoalsDocument({
                     disabled ||
                       editingLimits ||
                       !limitsEditable ||
-                      goal.policyRevision === undefined ||
-                      (goal.assigned && !goal.activationId),
+                      (goal.assigned ? !goal.activationId : goal.revision === undefined),
                   )
                 : null}
             </View>
