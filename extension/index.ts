@@ -2700,7 +2700,7 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
           sessionFile,
           cwd,
           host: process.env.PASEO_HOST,
-          topology: process.platform === "linux" && process.env.PASEO_TMUX_TOPOLOGY === "1",
+          topology: process.env.PASEO_TERMINAL_TOPOLOGY === "1",
           placement,
         });
       } catch (error) {
@@ -2714,8 +2714,7 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
         if (code !== 0) {
           void adoptExistingSession();
           if (
-            process.platform === "linux" &&
-            (placement.projected || process.env.PASEO_TMUX_TOPOLOGY === "1") &&
+            process.env.PASEO_TERMINAL_TOPOLOGY === "1" &&
             retryableWorkspaceImportFailure(code, output)
           )
             retryImport();

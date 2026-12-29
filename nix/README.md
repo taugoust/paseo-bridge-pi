@@ -216,7 +216,7 @@ is lazy on the corresponding wrapper outputs, not the constructor attrset.
 | `paseoPackage`                              | Pins `PASEO_CLI` used by extension and shim CLI requests                                                                                                   |
 | `host`                                      | `PASEO_HOST` selects native CLI import/inspect and connection endpoint                                                                                     |
 | `passwordFile`                              | Existing `readPaseoPassword()` reads runtime secret, after native inline-env precedence                                                                    |
-| `topology.enable`                           | Existing `PASEO_TMUX_TOPOLOGY` selects native topology import and shim root handling                                                                       |
+| `topology.enable`                           | `PASEO_TERMINAL_TOPOLOGY` gates native projection and workspace imports for tmux, Herdr and hc                                                             |
 | `rootTrustMode`                             | `PI_PASEO_ROOT_TUI_KIND`; constructor enforces explicit unsafe topology root                                                                               |
 | `supervisedLauncher` / `unsafeLauncher`     | `PI_PASEO_TUI_BIN` / `PI_PASEO_UNSAFE_TUI_BIN` select trust-matched fork executable paths                                                                  |
 | `startTimeoutMs`                            | `PI_PASEO_FORK_START_TIMEOUT_MS` consumed by fork startup wait                                                                                             |

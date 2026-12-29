@@ -273,7 +273,7 @@ for development only — the supported install is the pi package flow above.
 | `PI_PASEO_BRIDGE_FORCE=1`        | Activate even when pi is not in TUI mode (testing only).                                                                                                                    |
 | `PASEO_CLI`                      | Path to the paseo CLI used for registration.                                                                                                                                |
 | `PASEO_HOST`                     | Forwarded to `paseo import --host`.                                                                                                                                         |
-| `PASEO_TMUX_TOPOLOGY=1`          | Linux: import into the deterministic workspace for the current native tmux window using `--workspace-id`.                                                                   |
+| `PASEO_TERMINAL_TOPOLOGY=1`      | Linux: project tmux, Herdr and hc terminals and import into their native workspace using `--workspace-id`.                                                                  |
 | `PI_REAL_BIN`                    | Shim: path to the real pi binary (or its `cli.js`).                                                                                                                         |
 | `PI_PASEO_TUI_BIN`               | Supervised interactive `pi` launcher used for forks whose source session is supervised.                                                                                     |
 | `PI_PASEO_UNSAFE_TUI_BIN`        | Interactive `pi-unsafe` launcher used for forks whose source session is unsafe. When neither TUI launcher is configured, Paseo keeps its native text-history fork behavior. |
@@ -314,9 +314,10 @@ the existing TUI automatically, and moving the pane refreshes its native IDs.
 Staging launchers must not set `PI_PASEO_BRIDGE_NO_IMPORT`, which remains an
 unconditional operator override.
 
-On Linux with `PASEO_TMUX_TOPOLOGY=1`, and always for Herdr panes and hc
-terminals, every import resolves the live pane's canonical socket path, server
-incarnation, and window or tab ID and sends `--workspace-id wks_<backend>_<hash>`.
+On Linux with `PASEO_TERMINAL_TOPOLOGY=1`, every tmux, Herdr and hc import
+resolves the live pane's canonical socket path, server incarnation, and window or
+tab ID and sends `--workspace-id wks_<backend>_<hash>`. Without it, imports do not
+name a projected workspace.
 The hash is the first 24 hex characters of SHA-256 over
 `JSON.stringify([socket, serverId, windowId])`, matching the server. A Herdr
 server's identity is its socket inode.

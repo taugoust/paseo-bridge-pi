@@ -42,7 +42,7 @@ let
     ) "passwordFile must reference a runtime secret outside the Nix store";
     {
       PASEO_CLI = "${paseoPackage}/bin/paseo";
-      PASEO_TMUX_TOPOLOGY = flag topology;
+      PASEO_TERMINAL_TOPOLOGY = flag topology;
       PI_PASEO_BRIDGE_DEFAULT_AUTO_CONNECT = flag autoConnect;
       PI_PASEO_BRIDGE_IMPORT_SESSIONS = flag importSessions;
       PI_PASEO_BRIDGE_GENERATE_TITLES = flag generateTitles;

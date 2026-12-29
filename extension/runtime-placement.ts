@@ -44,6 +44,7 @@ export async function resolveRuntimePlacement(
     }
   } else ref = environmentPaneRef(env);
   if (!ref) return {};
+  const projected = env.PASEO_TERMINAL_TOPOLOGY === "1";
   if (ref.backend !== "hc") {
     let pane;
     try {
@@ -54,7 +55,6 @@ export async function resolveRuntimePlacement(
       return {};
     }
     if (!pane) return {};
-    const projected = ref.backend !== "tmux" || env.PASEO_TMUX_TOPOLOGY === "1";
     const id = (kind: string, part: string) =>
       terminalTopologyId(kind, ref.backend, pane.presentation.socketPath, pane.serverId, part);
     return {
@@ -93,7 +93,9 @@ export async function resolveRuntimePlacement(
   }
   return {
     presentation: { backend: "hc", socketPath, address, ...(herdr ? { herdr } : {}) },
-    projected: true,
-    ...(herdr ? { projectId: herdrProjectId(herdr), workspaceId: herdrWorkspaceId(herdr) } : {}),
+    projected,
+    ...(projected && herdr
+      ? { projectId: herdrProjectId(herdr), workspaceId: herdrWorkspaceId(herdr) }
+      : {}),
   };
 }

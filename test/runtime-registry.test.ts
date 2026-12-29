@@ -84,9 +84,13 @@ test("real canonical placement and atomic owner tuple publication/release", asyn
   await privateTmux(async ({ root, socket, pane }) => {
     const alias = path.join(root, "alias");
     fs.symlinkSync(socket, alias);
-    const env = { TMUX: `${alias},1,0`, TMUX_PANE: pane.paneId, PASEO_TMUX_TOPOLOGY: "1" };
+    const env = { TMUX: `${alias},1,0`, TMUX_PANE: pane.paneId, PASEO_TERMINAL_TOPOLOGY: "1" };
     const placement = await resolveRuntimePlacement(env);
     assert.deepEqual(placement.presentation, pane.presentation);
+    assert.deepEqual(await resolveRuntimePlacement({ ...env, PASEO_TERMINAL_TOPOLOGY: "0" }), {
+      presentation: pane.presentation,
+      projected: false,
+    });
     const legacyId = (kind: string, id: string) =>
       `${kind}_tmux_${createHash("sha256")
         .update(JSON.stringify([socket, pane.serverId, id]))

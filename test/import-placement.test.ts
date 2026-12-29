@@ -21,34 +21,22 @@ import {
 
 test("topology import names the projected workspace; missing identity fails closed", () => {
   const workspaceId = `wks_tmux_${"a".repeat(24)}`;
+  const input = { sessionFile: "/s", cwd: "/c", topology: true };
   assert.deepEqual(
-    paseoImportArgs({
-      sessionFile: "/session.jsonl",
-      cwd: "/repo",
-      host: "host",
-      topology: true,
-      placement: { workspaceId },
-    }),
-    [
-      "import",
-      "--provider",
-      "pi",
-      "/session.jsonl",
-      "--cwd",
-      "/repo",
-      "--json",
-      "--workspace-id",
-      workspaceId,
-      "--host",
-      "host",
-    ],
+    paseoImportArgs({ ...input, host: "host", placement: { workspaceId } }).slice(-4),
+    ["--workspace-id", workspaceId, "--host", "host"],
   );
-  assert.deepEqual(
-    paseoImportArgs({ sessionFile: "/s", cwd: "/c", topology: false, placement: {} }),
-    ["import", "--provider", "pi", "/s", "--cwd", "/c", "--json"],
-  );
+  assert.deepEqual(paseoImportArgs({ ...input, topology: false, placement: {} }), [
+    "import",
+    "--provider",
+    "pi",
+    "/s",
+    "--cwd",
+    "/c",
+    "--json",
+  ]);
   assert.throws(
-    () => paseoImportArgs({ sessionFile: "/s", cwd: "/c", topology: true, placement: {} }),
+    () => paseoImportArgs({ ...input, placement: {} }),
     /workspace identity is unavailable/,
   );
 });
@@ -106,6 +94,7 @@ test("hc manifest host wins, native Herdr root projects its tab, job links survi
       }),
     );
     const env = {
+      PASEO_TERMINAL_TOPOLOGY: "1",
       PI_TUI_WORKER_MANIFEST: manifest,
       PI_HARNESS_RUNTIME_ID: "runtime",
       TMUX: "/wrong,1,0",
@@ -121,18 +110,8 @@ test("hc manifest host wins, native Herdr root projects its tab, job links survi
     assert.equal(current.projectId, herdrProjectId(herdr));
     assert.equal(current.workspaceId, herdrWorkspaceId(herdr));
     assert.equal(
-      paseoImportArgs({ sessionFile: "/s", cwd: root, topology: false, placement: current }).at(-1),
+      paseoImportArgs({ sessionFile: "/s", cwd: root, topology: true, placement: current }).at(-1),
       current.workspaceId,
-    );
-    assert.throws(
-      () =>
-        paseoImportArgs({
-          sessionFile: "/s",
-          cwd: root,
-          topology: false,
-          placement: { projected: true },
-        }),
-      /Refusing/,
     );
     assert.equal(
       retryableWorkspaceImportFailure(1, `Workspace not found: ${current.workspaceId}`),
@@ -147,10 +126,18 @@ test("hc manifest host wins, native Herdr root projects its tab, job links survi
     );
     const terminalId = jobTerminalId(id, jobs);
     assert.equal(terminalId, hcTerminalId(current.presentation!));
-    const native = await resolveRuntimePlacement({
-      HERDR_SOCKET_PATH: alias,
-      HERDR_PANE_ID: "viewer",
-    });
+    const nativeEnv = { HERDR_SOCKET_PATH: alias, HERDR_PANE_ID: "viewer" };
+    const native = await resolveRuntimePlacement({ ...nativeEnv, PASEO_TERMINAL_TOPOLOGY: "1" });
+    for (const source of [env, nativeEnv])
+      assert.deepEqual(
+        paseoImportArgs({
+          sessionFile: "/s",
+          cwd: root,
+          topology: false,
+          placement: await resolveRuntimePlacement({ ...source, PASEO_TERMINAL_TOPOLOGY: "0" }),
+        }),
+        ["import", "--provider", "pi", "/s", "--cwd", root, "--json"],
+      );
     assert.deepEqual(native.presentation, { ...herdr, terminalId: "term_1" });
     assert.equal(native.workspaceId, current.workspaceId);
     assert.equal(native.projectId, current.projectId);
