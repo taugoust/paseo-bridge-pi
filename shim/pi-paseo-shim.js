@@ -240,7 +240,6 @@ function ephemeralPassthrough() {
   if (!real) throw new Error("Could not locate real Pi for an internal RPC helper");
   const child = spawn(real.command, [...real.prefix, ...args], {
     stdio: ["pipe", "pipe", "pipe"],
-    env: { ...process.env, PASEO_TMUX_TOPOLOGY: "0" },
   });
   let stopping = false;
   let killTimer;

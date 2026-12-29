@@ -15,7 +15,6 @@
   importSessions ? true,
   generateTitles ? true,
   debug ? false,
-  topology ? false,
   rootTrustMode,
   supervisedLauncher,
   unsafeLauncher,
@@ -35,14 +34,10 @@ let
   # of those launchers (and of the RPC extension list).
   environment =
     assert lib.assertMsg (
-      !topology || pkgs.stdenv.hostPlatform.isLinux
-    ) "Topology is supported only on Linux";
-    assert lib.assertMsg (
       passwordFile == null || (absolute passwordFile && !lib.hasPrefix "/nix/store/" passwordFile)
     ) "passwordFile must reference a runtime secret outside the Nix store";
     {
       PASEO_CLI = "${paseoPackage}/bin/paseo";
-      PASEO_TMUX_TOPOLOGY = flag topology;
       PI_PASEO_BRIDGE_DEFAULT_AUTO_CONNECT = flag autoConnect;
       PI_PASEO_BRIDGE_IMPORT_SESSIONS = flag importSessions;
       PI_PASEO_BRIDGE_GENERATE_TITLES = flag generateTitles;
@@ -55,8 +50,6 @@ let
       "supervised"
       "unsafe"
     ]) "rootTrustMode must be supervised or unsafe";
-    assert lib.assertMsg (!topology || rootTrustMode == "unsafe")
-      "Topology roots currently require explicit unsafe trust; supervised forks retain their source trust";
     assert lib.assertMsg (lib.all absolute [
       supervisedLauncher
       unsafeLauncher

@@ -19,5 +19,4 @@ import ./mk-bridge.nix {
     permissionGateExtension
     rpcExtensions
     ;
-  topology = cfg.topology.enable;
 }

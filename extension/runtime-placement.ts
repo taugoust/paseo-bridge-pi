@@ -54,15 +54,13 @@ export async function resolveRuntimePlacement(
       return {};
     }
     if (!pane) return {};
-    const projected = ref.backend !== "tmux" || env.PASEO_TMUX_TOPOLOGY === "1";
     const id = (kind: string, part: string) =>
       terminalTopologyId(kind, ref.backend, pane.presentation.socketPath, pane.serverId, part);
     return {
       presentation: pane.presentation,
-      projected,
-      ...(projected
-        ? { projectId: id("prj", pane.sessionId), workspaceId: id("wks", pane.containerId) }
-        : {}),
+      projected: true,
+      projectId: id("prj", pane.sessionId),
+      workspaceId: id("wks", pane.containerId),
       ...(pane.tags["@pi_infrastructure"] === "1" ? { infrastructure: true } : {}),
     };
   }

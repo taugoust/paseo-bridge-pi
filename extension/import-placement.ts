@@ -16,7 +16,6 @@ export function paseoImportArgs(input: {
   sessionFile: string;
   cwd: string;
   host?: string;
-  topology: boolean;
   placement: Placement;
 }): string[] {
   return [
@@ -27,7 +26,7 @@ export function paseoImportArgs(input: {
     "--cwd",
     input.cwd,
     "--json",
-    ...(input.topology || input.placement.projected
+    ...(input.placement.projected
       ? ["--workspace-id", workspaceIdForPlacement(input.placement)]
       : []),
     ...(input.host ? ["--host", input.host] : []),

@@ -54,11 +54,6 @@ in
     type = types.bool;
     default = false;
   };
-  topology.enable = mkOption {
-    type = types.bool;
-    default = false;
-    description = "Use native Linux tmux topology. Requires an explicitly unsafe root launcher.";
-  };
   rootTrustMode = mkOption {
     type = types.enum [
       "supervised"
