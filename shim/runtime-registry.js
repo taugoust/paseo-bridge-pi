@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
+import { terminal } from "./terminal.js";
 import crypto from "node:crypto";
 import { tmuxServerIdentity } from "./tmux-target.js";
 
@@ -88,6 +88,7 @@ export function harnessRuntimeMetadata(env = process.env) {
 
 function validPaneOwner(placement, agentId, identity) {
   return (
+    placement.backend !== "hc" &&
     placement.tmuxSocket &&
     /^%\d+$/.test(placement.tmuxPane ?? "") &&
     (agentId == null || /^[a-zA-Z0-9_-]+$/.test(agentId)) &&
@@ -98,69 +99,54 @@ function validPaneOwner(placement, agentId, identity) {
   );
 }
 
-export function markPaseoAgentPane(
+function paneOwnerTags(agentId, identity) {
+  return {
+    "@paseo_agent_id": agentId,
+    "@paseo_pi_agent_pid": String(identity.pid),
+    "@paseo_pi_agent_start_token": identity.startToken,
+  };
+}
+
+export async function markPaseoAgentPane(
   placement,
   agentId,
-  run = spawnSync,
+  backend = terminal,
   identity = { pid: process.pid, startToken: processStartToken() },
 ) {
   if (!validPaneOwner(placement, agentId, identity)) return false;
-  const pane = placement.tmuxPane;
-  // Publish the complete owner tuple in one server command queue, not detached
-  // children that can outlive Pi and overwrite a successor's pane tags.
-  const result = run(
-    "tmux",
-    [
-      "-S",
+  try {
+    return await backend.setPaneTags(
       placement.tmuxSocket,
-      "set-option",
-      "-p",
-      "-t",
-      pane,
-      "@paseo_pi_agent_pid",
-      String(identity.pid),
-      ";",
-      "set-option",
-      "-p",
-      "-t",
-      pane,
-      "@paseo_pi_agent_start_token",
-      identity.startToken,
-      ";",
-      ...(agentId == null
-        ? ["set-option", "-p", "-u", "-t", pane, "@paseo_agent_id"]
-        : ["set-option", "-p", "-t", pane, "@paseo_agent_id", agentId]),
-    ],
-    { encoding: "utf8", timeout: 5000 },
-  );
-  return result.status === 0;
+      placement.tmuxPane,
+      paneOwnerTags(agentId, identity),
+    );
+  } catch {
+    return false;
+  }
 }
 
-export function clearPaseoAgentPane(
+export async function clearPaseoAgentPane(
   placement,
   agentId,
-  run = spawnSync,
+  backend = terminal,
   identity = { pid: process.pid, startToken: processStartToken() },
 ) {
   if (!validPaneOwner(placement, agentId, identity)) return false;
-  const pane = placement.tmuxPane;
-  const condition = `#{&&:#{==:#{@paseo_agent_id},${agentId ?? ""}},#{&&:#{==:#{@paseo_pi_agent_pid},${identity.pid}},#{==:#{@paseo_pi_agent_start_token},${identity.startToken}}}}`;
-  const clear = ["@paseo_agent_id", "@paseo_pi_agent_pid", "@paseo_pi_agent_start_token"]
-    .map((tag) => `set-option -p -u -t ${pane} ${tag}`)
-    .join(" ; ");
-  // Evaluate ownership and enqueue cleanup on the tmux server. Never inspect
-  // locally then unconditionally clear: that races a new Pi claiming the pane.
-  const result = run(
-    "tmux",
-    ["-S", placement.tmuxSocket, "if-shell", "-F", "-t", pane, condition, clear],
-    { encoding: "utf8", timeout: 5000 },
-  );
-  return result.status === 0;
+  try {
+    return await backend.setPaneTags(
+      placement.tmuxSocket,
+      placement.tmuxPane,
+      { "@paseo_agent_id": null, "@paseo_pi_agent_pid": null, "@paseo_pi_agent_start_token": null },
+      { tags: paneOwnerTags(agentId ?? "", identity) },
+    );
+  } catch {
+    return false;
+  }
 }
 
-export function resolveTmuxIdentity(
+export async function resolveTmuxIdentity(
   env = process.env,
-  run = spawnSync,
+  backend = terminal,
   realpath = fs.realpathSync,
 ) {
   let socket = env.TMUX?.split(",", 1)[0]?.trim();
@@ -171,24 +157,19 @@ export function resolveTmuxIdentity(
   } catch {
     return {};
   }
-  const result = run(
-    "tmux",
-    [
-      "-S",
-      socket,
-      "display-message",
-      "-p",
-      "-t",
-      pane,
-      "#{session_id}\t#{window_id}\t#{pane_id}\t#{@pi_infrastructure}\t#{pid}",
-    ],
-    { encoding: "utf8", timeout: 5000 },
-  );
-  if (result.status !== 0) return {};
-  const [sessionId, windowId, paneId, infrastructure, serverPid] = result.stdout.trim().split("\t");
+  let details;
+  try {
+    details = await backend.inspectPaneDetails(socket, pane, ["@pi_infrastructure"]);
+  } catch {
+    return {};
+  }
+  if (!details) return {};
+  const [sessionId, windowId] = details.containerPath;
+  const { paneId, serverProcessId: serverPid } = details;
+  const infrastructure = details.tags["@pi_infrastructure"];
   if (!/^\$[0-9]+$/.test(sessionId) || !/^@[0-9]+$/.test(windowId) || paneId !== pane) return {};
   let serverId;
-  if (/^\d+$/.test(serverPid ?? "")) {
+  if (Number.isSafeInteger(serverPid) && serverPid > 0) {
     try {
       serverId = tmuxServerIdentity(Number(serverPid), socket);
     } catch {

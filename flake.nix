@@ -8,7 +8,7 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
     pi-agent-extensions = {
-      url = "github:taugoust/pi-agent-extensions/46e88ac70ced11596de3ddf03b04a4dffabe2596";
+      url = "github:taugoust/pi-agent-extensions/6f6c8a629cfb86ccba8e49f6f0e6c439b98bbefc";
       flake = false;
     };
     paseo.url = "github:taugoust/paseo/pi-integration";
@@ -89,6 +89,22 @@
             inherit pkgs pi-agent-extensions;
             src = self;
             package = self.packages.${system}.default;
+          };
+        }
+      );
+      devShells = nixpkgs.lib.genAttrs systems (
+        system:
+        let
+          pkgs = import nixpkgs { inherit system; };
+          piTerminal = pkgs.callPackage (pi-agent-extensions + "/terminal/package.nix") { };
+        in
+        {
+          default = pkgs.mkShell {
+            packages = [
+              pkgs.nodejs_24
+              piTerminal
+            ];
+            shellHook = "linkPiTerminal";
           };
         }
       );

@@ -4,8 +4,7 @@
   src,
 }:
 let
-  # Only explicit pure-helper suites: no installed providers, accounts, tmux,
-  # live sessions, network, daemon or service manager is used by this check.
+  # Explicit helper suites plus disposable, explicitly addressed private tmux fixtures.
   nodejs = pkgs.nodejs_24;
   peer = pkgs.writeShellScript "bridge-config-rpc-peer" ''
     exec ${nodejs}/bin/node ${src}/test/fixtures/config-rpc-peer.mjs "$@"
@@ -51,7 +50,11 @@ in
 assert valid;
 pkgs.runCommand "paseo-bridge-pi-pure-helpers"
   {
-    nativeBuildInputs = [ nodejs ];
+    nativeBuildInputs = [
+      nodejs
+      pkgs.tmux
+      package.piTerminal
+    ];
   }
   ''
     export HOME="$TMPDIR/home"
@@ -59,6 +62,7 @@ pkgs.runCommand "paseo-bridge-pi-pure-helpers"
     cp -r ${src} source
     chmod -R u+w source
     cd source
+    linkPiTerminal
     export BRIDGE_CHECK_PACKAGE=${package}
     export BRIDGE_CHECK_RPC=${bridge.rpcPackage}/bin/pi-paseo
     node --experimental-strip-types --test --test-timeout=30000 \
@@ -69,6 +73,7 @@ pkgs.runCommand "paseo-bridge-pi-pure-helpers"
       test/session-projection.test.ts test/prompt-admission.test.ts \
       test/prompt-dispatch.test.ts \
       test/session-model-request.test.ts test/import-placement.test.ts \
+      test/tmux-fork.test.ts test/tmux-target.test.ts test/runtime-registry.test.ts test/fork-lifecycle.test.ts \
       test/subagent-task-projection.test.ts \
       plugin/test/jobs-pages.test.ts plugin/test/agent-directory.test.ts \
       plugin/test/subagent-pages.test.ts plugin/test/subagent-descendants.test.ts plugin/test/child-runtime-registry.test.ts \

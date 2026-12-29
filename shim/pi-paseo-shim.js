@@ -345,7 +345,7 @@ function forkAwarePassthrough() {
   const switchToFork = async (command) => {
     const plan = resolveForkPlan({ command, targetAgentId });
     if (!plan) return false;
-    const sourcePane = findSourcePane(plan.sourceSessionFile);
+    const sourcePane = await findSourcePane(plan.sourceSessionFile);
     const tuiBin = selectForkTuiBin(sourcePane, {
       supervised: supervisedTuiBin,
       unsafe: unsafeTuiBin,
@@ -359,7 +359,7 @@ function forkAwarePassthrough() {
       plan.sourceEntryId,
       plan.sourceSnapshot,
     );
-    const launched = launchForkTui({
+    const launched = await launchForkTui({
       placement: plan.placement,
       sourcePane,
       sourceSessionFile: plan.sourceSessionFile,
@@ -373,7 +373,7 @@ function forkAwarePassthrough() {
     try {
       socket = await waitForSocket(launched.socketPath);
     } catch (error) {
-      killTmuxPane(launched.paneId, { socketPath: launched.tmuxSocket });
+      await killTmuxPane(launched.paneId, { socketPath: launched.tmuxSocket });
       throw error;
     }
 

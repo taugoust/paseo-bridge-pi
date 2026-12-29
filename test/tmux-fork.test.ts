@@ -3,233 +3,75 @@ import test from "node:test";
 import {
   buildTuiArgs,
   findSourcePane,
-  isPaseoGeneratedIntegrationExtension,
   killForkPaneForAgent,
   launchForkTui,
-  parseTmuxPanes,
   selectForkTuiBin,
 } from "../shim/tmux-fork.js";
+import { terminal } from "../shim/terminal.js";
+import { privateTmux } from "./fixtures/private-tmux.ts";
 
-test("buildTuiArgs replaces RPC state and removes only Paseo's generated integration", () => {
-  assert.equal(
-    isPaseoGeneratedIntegrationExtension("/tmp/paseo-pi-extension-zj87Qg/paseo-integration.mjs"),
-    true,
-  );
-  assert.equal(isPaseoGeneratedIntegrationExtension("/tmp/custom/paseo-integration.mjs"), false);
+test("fork arguments remove only generated integration and preserve trust mode", () => {
   assert.deepEqual(
     buildTuiArgs(
       [
         "--mode",
         "rpc",
-        "--model",
-        "openai/gpt",
-        "--thinking=high",
-        "--session=/old.jsonl",
         "--extension",
-        "/tmp/paseo-pi-extension-zj87Qg/paseo-integration.mjs",
-        "--extension",
-        "/tmp/paseo.ts",
-        "--extension=/tmp/paseo-pi-extension-other/paseo-integration.mjs",
+        "/tmp/paseo-pi-extension-a/paseo-integration.mjs",
+        "--extension=/custom.ts",
         "--no-session",
       ],
-      "/new.jsonl",
+      "/new",
     ),
-    [
-      "--model",
-      "openai/gpt",
-      "--thinking=high",
-      "--extension",
-      "/tmp/paseo.ts",
-      "--session",
-      "/new.jsonl",
-    ],
+    ["--extension=/custom.ts", "--session", "/new"],
   );
-});
-
-test("parseTmuxPanes ignores panes without a marked Pi process", () => {
-  assert.deepEqual(parseTmuxPanes("work\t@1\t%2\t123\nwork\t@1\t%3\t\n"), [
-    { sessionName: "work", windowId: "@1", paneId: "%2", agentPid: 123 },
-  ]);
-});
-
-test("findSourcePane validates the session runtime record against tmux", () => {
-  const spawnSync = () => ({ status: 0, stdout: "work\t@2\t%3\t456\n", stderr: "" });
-  assert.deepEqual(
-    findSourcePane("/sessions/source.jsonl", {
-      spawnSync,
-      runtimeRecord: {
-        sessionFile: "/sessions/source.jsonl",
-        tmuxPane: "%3",
-        pid: 456,
-        tuiKind: "unsafe",
-      },
-    }),
-    {
-      sessionName: "work",
-      windowId: "@2",
-      paneId: "%3",
-      agentPid: 456,
-      socketPath: null,
-      tuiKind: "unsafe",
-    },
+  assert.equal(
+    selectForkTuiBin({ tuiKind: "supervised" }, { supervised: "/pi", unsafe: "/unsafe" }),
+    "/pi",
   );
+  assert.equal(selectForkTuiBin({ tuiKind: "unsafe" }, { unsafe: "/unsafe" }), "/unsafe");
+  assert.throws(() => selectForkTuiBin({ tuiKind: "unsafe" }, {}), /no unsafe/);
 });
 
-test("findSourcePane uses the source tmux server socket", () => {
-  const calls: string[][] = [];
-  const spawnSync = (_command: string, args: string[]) => {
-    calls.push(args);
-    return { status: 0, stdout: "work\t@2\t%3\t456\n", stderr: "" };
-  };
-  const pane = findSourcePane("/sessions/source.jsonl", {
-    spawnSync,
-    runtimeRecord: {
-      sessionFile: "/sessions/source.jsonl",
-      tmuxPane: "%3",
-      tmuxSocket: "/run/user/1000/tmux/default",
-      pid: 456,
-      tuiKind: "supervised",
-    },
+test("real private source, split/window placement and atomic fork cleanup", async () => {
+  await privateTmux(async ({ root, socket, pane, record }) => {
+    const source = await findSourcePane(record.sessionFile, { runtimeRecord: record });
+    assert.equal(source.rootId, pane.containerPath[0]);
+    await assert.rejects(
+      findSourcePane(record.sessionFile, { runtimeRecord: { ...record, pid: process.pid + 1 } }),
+      /stale/,
+    );
+    await assert.rejects(
+      findSourcePane(record.sessionFile, { runtimeRecord: { ...record, tuiKind: null } }),
+      /Reload/,
+    );
+    for (const placement of ["pane", "window"]) {
+      const launched = await launchForkTui({
+        sourcePane: source,
+        placement,
+        sourceSessionFile: record.sessionFile,
+        forkSessionFile: `${root}/fork.jsonl`,
+        cwd: root,
+        agentId: "fork",
+        socketPath: `${root}/agent.sock`,
+        tuiBin: "/bin/sh",
+        rpcArgs: ["-c", "exec sleep 60"],
+      });
+      const actual = await terminal.inspectPaneDetails(socket, launched.paneId, []);
+      assert.equal(actual!.containerPath[0], source.rootId);
+      assert.equal(actual!.containerPath[1] === source.windowId, placement === "pane");
+    }
+    assert.equal(
+      await killForkPaneForAgent("fork", { runtimeRecord: { ...record, managed: true } }),
+      false,
+    );
+    assert.equal(
+      await killForkPaneForAgent("fork", {
+        runtimeRecord: { ...record, backend: "hc" },
+      }),
+      false,
+    );
+    assert.equal(await killForkPaneForAgent("fork", { runtimeRecord: record }), true);
+    assert.equal(await terminal.inspectPaneDetails(socket, record.tmuxPane, []), undefined);
   });
-  assert.deepEqual(calls[0].slice(0, 2), ["-S", "/run/user/1000/tmux/default"]);
-  assert.equal(pane.socketPath, "/run/user/1000/tmux/default");
-});
-
-test("findSourcePane rejects a stale runtime record", () => {
-  const spawnSync = () => ({ status: 0, stdout: "work\t@2\t%3\t999\n", stderr: "" });
-  assert.throws(
-    () =>
-      findSourcePane("/sessions/source.jsonl", {
-        spawnSync,
-        runtimeRecord: {
-          sessionFile: "/sessions/source.jsonl",
-          tmuxPane: "%3",
-          pid: 456,
-          tuiKind: "supervised",
-        },
-      }),
-    /stale/,
-  );
-});
-
-test("findSourcePane rejects records written before trust-mode propagation", () => {
-  const spawnSync = () => ({ status: 0, stdout: "work\t@2\t%3\t456\n", stderr: "" });
-  assert.throws(
-    () =>
-      findSourcePane("/sessions/source.jsonl", {
-        spawnSync,
-        runtimeRecord: { sessionFile: "/sessions/source.jsonl", tmuxPane: "%3", pid: 456 },
-      }),
-    /Reload the source session/,
-  );
-});
-
-test("selectForkTuiBin preserves the source session trust mode", () => {
-  const launchers = { supervised: "/bin/pi", unsafe: "/bin/pi-unsafe" };
-  assert.equal(selectForkTuiBin({ tuiKind: "supervised" }, launchers), "/bin/pi");
-  assert.equal(selectForkTuiBin({ tuiKind: "unsafe" }, launchers), "/bin/pi-unsafe");
-  assert.throws(
-    () => selectForkTuiBin({ tuiKind: "unsafe" }, { supervised: "/bin/pi" }),
-    /no unsafe Pi TUI launcher/,
-  );
-});
-
-test("killForkPaneForAgent validates fork ownership and the live Pi marker", () => {
-  const calls: string[][] = [];
-  const spawnSync = (_command: string, args: string[]) => {
-    calls.push(args);
-    if (args.includes("display-message"))
-      return { status: 0, stdout: "work\t@2\t%9\t456\n", stderr: "" };
-    return { status: 0, stdout: "", stderr: "" };
-  };
-  assert.equal(
-    killForkPaneForAgent("agent-1", {
-      spawnSync,
-      runtimeRecord: {
-        agentId: "agent-1",
-        forkCreated: true,
-        sessionFile: "/sessions/fork.jsonl",
-        tmuxPane: "%9",
-        pid: 456,
-        tuiKind: "unsafe",
-      },
-    }),
-    true,
-  );
-  assert.equal(
-    calls.some((args) => args.includes("kill-pane") && args.includes("%9")),
-    true,
-  );
-  assert.equal(
-    killForkPaneForAgent("agent-1", {
-      spawnSync,
-      runtimeRecord: { agentId: "agent-1", forkCreated: false, tmuxPane: "%9" },
-    }),
-    false,
-  );
-});
-
-test("launchForkTui maps same workspaces to a split in the source window", () => {
-  const calls: unknown[][] = [];
-  const spawnSync = (command: string, args: string[]) => {
-    calls.push([command, args]);
-    return { status: 0, stdout: "%9\n", stderr: "" };
-  };
-  const result = launchForkTui(
-    {
-      placement: "pane",
-      sourcePane: { sessionName: "work", windowId: "@2", paneId: "%3", agentPid: 456 },
-      sourceSessionFile: "/sessions/source.jsonl",
-      forkSessionFile: "/sessions/fork.jsonl",
-      cwd: "/repo",
-      agentId: "target",
-      socketPath: "/tmp/nonexistent-parent-test/agent.sock",
-      tuiBin: "/bin/pi",
-      rpcArgs: ["--mode", "rpc"],
-    },
-    { spawnSync },
-  );
-  assert.equal(result.paneId, "%9");
-  const args = calls[0][1] as string[];
-  assert.deepEqual(args.slice(0, 10), [
-    "split-window",
-    "-d",
-    "-P",
-    "-F",
-    "#{pane_id}",
-    "-t",
-    "@2",
-    "-c",
-    "/repo",
-    args[9],
-  ]);
-  assert.match(args[9], /--session.*fork\.jsonl/);
-  if (process.platform === "linux")
-    assert.deepEqual(calls[1], ["tmux", ["select-layout", "-t", "%9", "tiled"]]);
-});
-
-test("launchForkTui maps new workspaces to a new window in the source session", () => {
-  const calls: unknown[][] = [];
-  const spawnSync = (command: string, args: string[]) => {
-    calls.push([command, args]);
-    if (args.includes("select-layout")) throw new Error("layout unavailable");
-    return { status: 0, stdout: "%10\n", stderr: "" };
-  };
-  launchForkTui(
-    {
-      placement: "window",
-      sourcePane: { sessionName: "work", windowId: "@2", paneId: "%3", agentPid: 456 },
-      sourceSessionFile: "/sessions/source.jsonl",
-      forkSessionFile: "/sessions/fork.jsonl",
-      cwd: "/repo",
-      agentId: "target",
-      socketPath: "/tmp/nonexistent-parent-test-2/agent.sock",
-      tuiBin: "/bin/pi",
-      rpcArgs: ["--mode=rpc"],
-    },
-    { spawnSync },
-  );
-  const args = calls[0][1] as string[];
-  assert.equal(args[0], "new-window");
-  assert.equal(args[6], "work:");
 });

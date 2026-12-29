@@ -19,13 +19,13 @@ import {
   assertNoLiveRuntimeOwner,
   processStartToken,
   harnessRuntimeMetadata,
-  resolveTmuxIdentity,
   markPaseoAgentPane,
   clearPaseoAgentPane,
   validRuntimeReapingEvent,
   REAPED_RUNTIME_ERROR,
 } from "../shim/runtime-registry.js";
 import { fileURLToPath } from "node:url";
+import { resolveRuntimePlacement, type RuntimePlacement } from "./runtime-placement.js";
 import { parseTmuxTarget } from "../shim/tmux-target.js";
 import {
   paseoImportArgs,
@@ -45,6 +45,7 @@ import {
 import { sameReadOnlySession, assertReadOnlyConversationResponse } from "./read-only-session.ts";
 import {
   buildSessionContext,
+  getAgentDir,
   type ExtensionAPI,
   type ExtensionContext,
   type ExtensionCommandContext,
@@ -403,10 +404,28 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
   let promptAbortController = new AbortController();
   let placementTimer: ReturnType<typeof setInterval> | undefined;
   let lastPlacement = "";
+  let runtimePlacement: RuntimePlacement | undefined;
+  let samplingPlacement = false;
+  async function samplePlacement(): Promise<RuntimePlacement> {
+    const epoch = sessionEpoch;
+    let previous = runtimePlacement;
+    if (!previous && currentSessionFile) {
+      try {
+        const saved = JSON.parse(fs.readFileSync(runtimeRecordFile(currentSessionFile), "utf8"));
+        if (saved.pid === process.pid && saved.processStartToken === paneOwnerIdentity.startToken)
+          previous = saved;
+      } catch {
+        /* No committed presentation for this owner yet. */
+      }
+    }
+    const placement = await resolveRuntimePlacement(process.env, previous);
+    if (epoch === sessionEpoch && !lifecycleClosed) runtimePlacement = placement;
+    return placement;
+  }
   let lastAgentTag = "";
   const paneOwnerIdentity = { pid: process.pid, startToken: processStartToken() };
   let ownedPaneTag: {
-    placement: ReturnType<typeof resolveTmuxIdentity>;
+    placement: RuntimePlacement;
     agentId: string | null;
   } | null = null;
   let reapedRuntime: { workerEpoch: string; reapSealedAt: string } | null = null;
@@ -416,7 +435,7 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
     PI_HARNESS_TASK_ID: process.env.PI_HARNESS_TASK_ID,
     PI_HARNESS_ATTEMPT: process.env.PI_HARNESS_ATTEMPT,
   };
-  const unsubscribeReaping = pi.events.on("harness-runtime-reaping", (event: any) => {
+  const unsubscribeReaping = pi.events.on("harness-runtime-reaping", async (event: any) => {
     if (
       process.platform !== "linux" ||
       lifecycleClosed ||
@@ -429,7 +448,7 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
     backgroundWorkPublisher.stop();
     preflightAbortController.abort();
     // Trusted lifecycle notification only: never inject a user/model message.
-    writeRuntimeRecord(file, latestCtx.cwd);
+    await writeRuntimeRecord(file, latestCtx.cwd);
   });
   let latestCtx: ExtensionContext | null = null;
   let readOnlySessionLifecycle = {};
@@ -453,7 +472,6 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
   let canonicalNameBinding: { agentId: string; sessionId: string; operator: any } | undefined;
   const submittedUserMessages: any[] = [];
   const pendingRemoteUiRequests = new Map<string, PendingRemoteUiRequest>();
-  let markedTmuxPane: string | null = null;
   const subagentTaskProjection = new SubagentTaskProjection();
   const turnVisibility = new TurnVisibilityProjection();
   const providerReconnect = createProviderReconnectLoop({
@@ -477,39 +495,42 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
     });
   }
 
-  function markTmuxPane(active: boolean): void {
-    if (process.platform === "linux") {
-      if (active) {
-        const placement = resolveTmuxIdentity();
-        if (markPaseoAgentPane(placement, currentAgentId, undefined, paneOwnerIdentity)) {
-          ownedPaneTag = { placement, agentId: currentAgentId };
-          lastAgentTag = JSON.stringify([placement.tmuxSocket, placement.tmuxPane, currentAgentId]);
-        }
-      } else if (ownedPaneTag) {
-        clearPaseoAgentPane(
-          ownedPaneTag.placement,
-          ownedPaneTag.agentId,
-          undefined,
-          paneOwnerIdentity,
-        );
-        ownedPaneTag = null;
-        lastAgentTag = "";
+  let paneTagPending = Promise.resolve();
+  function claimPaneTags(placement: RuntimePlacement, agentId: string | null): Promise<void> {
+    const epoch = sessionEpoch;
+    paneTagPending = paneTagPending.then(async () => {
+      if (
+        epoch !== sessionEpoch ||
+        lifecycleClosed ||
+        process.platform !== "linux" ||
+        !placement.tmuxPane
+      )
+        return;
+      const key = JSON.stringify([placement.tmuxSocket, placement.tmuxPane, agentId]);
+      if (
+        key !== lastAgentTag &&
+        (await markPaseoAgentPane(placement, agentId, undefined, paneOwnerIdentity))
+      ) {
+        ownedPaneTag = { placement, agentId };
+        lastAgentTag = key;
       }
-      return;
+    });
+    return paneTagPending;
+  }
+  async function markTmuxPane(active: boolean): Promise<void> {
+    if (active) {
+      const epoch = sessionEpoch;
+      const placement = await samplePlacement();
+      if (epoch === sessionEpoch && !lifecycleClosed)
+        await claimPaneTags(placement, currentAgentId);
+    } else {
+      await paneTagPending;
+      if (!ownedPaneTag) return;
+      const owned = ownedPaneTag;
+      ownedPaneTag = null;
+      lastAgentTag = "";
+      await clearPaseoAgentPane(owned.placement, owned.agentId, undefined, paneOwnerIdentity);
     }
-    const pane = process.env.TMUX_PANE?.trim();
-    if (!pane || process.platform === "win32") return;
-    if (!active && markedTmuxPane !== pane) return;
-
-    const args = active
-      ? ["set-option", "-p", "-t", pane, "@paseo_pi_agent_pid", String(process.pid)]
-      : ["set-option", "-p", "-u", "-t", pane, "@paseo_pi_agent_pid"];
-    const child = spawn("tmux", args, { stdio: "ignore" });
-    child.on("error", (err) =>
-      debugLog(`could not ${active ? "mark" : "unmark"} tmux pane: ${String(err)}`),
-    );
-    child.unref();
-    markedTmuxPane = active ? pane : null;
   }
 
   function remoteUiConnected(): boolean {
@@ -1499,7 +1520,9 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
   }
 
   const backgroundWorkSnapshotGuards = new WeakMap<object, () => boolean>();
-  const jobsListing = createJobsListing(jobTerminalId);
+  const jobsListing = createJobsListing((jobId) =>
+    jobTerminalId(jobId, path.join(getAgentDir(), "state", "background-jobs-v1", "jobs")),
+  );
 
   async function readBackgroundWorkSnapshot(previousRevision: string | undefined) {
     if (lifecycleClosed || reapedRuntime) return undefined;
@@ -2268,8 +2291,17 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
     }
   }
 
-  function writeRuntimeRecord(sessionFile: string, cwd: string): void {
+  async function writeRuntimeRecord(
+    sessionFile: string,
+    cwd: string,
+    observed?: RuntimePlacement,
+  ): Promise<void> {
+    const epoch = sessionEpoch;
     try {
+      const placement = reapedRuntime
+        ? (observed ?? runtimePlacement ?? {})
+        : (observed ?? (await samplePlacement()));
+      if (epoch !== sessionEpoch || lifecycleClosed || currentSessionFile !== sessionFile) return;
       fs.mkdirSync(runtimeRegistryDir, { recursive: true, mode: 0o700 });
       fs.chmodSync(runtimeRegistryDir, 0o700);
       const destination = runtimeRecordFile(sessionFile);
@@ -2286,21 +2318,22 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
         if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
       }
       const temporary = `${destination}.${process.pid}.tmp`;
-      const placement = resolveTmuxIdentity();
-      const target = parseTmuxTarget();
+      const target = placement.backend === "hc" ? null : parseTmuxTarget();
       const sameProject =
         target &&
         target.tmuxSocket === placement.tmuxSocket &&
         target.tmuxServerId === placement.tmuxServerId &&
         target.tmuxSessionId === placement.tmuxSessionId;
       const workspaceId =
-        process.platform === "linux" &&
-        (target || process.env.PASEO_TMUX_TOPOLOGY === "1") &&
-        placement.tmuxSocket &&
-        placement.tmuxServerId &&
-        placement.tmuxWindowId
-          ? workspaceIdForPlacement(placement)
-          : null;
+        placement.backend === "hc"
+          ? (placement.workspaceId ?? null)
+          : process.platform === "linux" &&
+              (target || process.env.PASEO_TMUX_TOPOLOGY === "1") &&
+              placement.tmuxSocket &&
+              placement.tmuxServerId &&
+              placement.tmuxWindowId
+            ? workspaceIdForPlacement(placement)
+            : null;
       fs.writeFileSync(
         temporary,
         `${JSON.stringify(
@@ -2308,9 +2341,9 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
             schemaVersion: 2,
             lifecycle: reapedRuntime ? "reaped" : "active",
             ...(reapedRuntime ?? {}),
-            projectId: sameProject ? target.projectId : null,
+            projectId: placement.projectId ?? (sameProject ? target.projectId : null),
             workspaceId,
-            tmuxServerId: placement.tmuxServerId ?? null,
+            ...(placement.backend === "hc" ? {} : { tmuxServerId: placement.tmuxServerId ?? null }),
             ...harnessRuntimeMetadata(),
             processStartToken: processStartToken(),
             sessionFile: path.resolve(sessionFile),
@@ -2375,16 +2408,8 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
     }
   }
 
-  function tagAgentPane(placement = resolveTmuxIdentity()): void {
-    if (process.platform !== "linux" || !currentAgentId || !placement.tmuxPane) return;
-    const key = JSON.stringify([placement.tmuxSocket, placement.tmuxPane, currentAgentId]);
-    if (
-      key !== lastAgentTag &&
-      markPaseoAgentPane(placement, currentAgentId, undefined, paneOwnerIdentity)
-    ) {
-      lastAgentTag = key;
-      ownedPaneTag = { placement, agentId: currentAgentId };
-    }
+  async function tagAgentPane(placement: RuntimePlacement): Promise<void> {
+    if (currentAgentId) await claimPaneTags(placement, currentAgentId);
   }
 
   function stopCanonicalNameSync(): void {
@@ -2545,7 +2570,7 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
     });
   }
 
-  function adoptAgent(agentId: string, reused: boolean): void {
+  async function adoptAgent(agentId: string, reused: boolean): Promise<void> {
     if (currentAgentId && currentAgentId !== agentId && transport) {
       removePermissionGateOperatorDescriptor(
         path.join(os.homedir(), ".pi", "paseo-bridge"),
@@ -2563,8 +2588,14 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
     startCanonicalNameSync();
     publishPermissionGateOperatorDescriptor();
     publishHarnessReadOnlyDescriptor();
-    tagAgentPane();
-    if (currentSessionFile && latestCtx) writeRuntimeRecord(currentSessionFile, latestCtx.cwd);
+    const epoch = sessionEpoch;
+    const placement = await samplePlacement();
+    if (epoch !== sessionEpoch || lifecycleClosed) return;
+    await tagAgentPane(placement);
+    if (epoch !== sessionEpoch || lifecycleClosed) return;
+    if (currentSessionFile && latestCtx)
+      await writeRuntimeRecord(currentSessionFile, latestCtx.cwd, placement);
+    if (epoch !== sessionEpoch || lifecycleClosed) return;
     labelHarnessParent(agentId);
     debugLog(`paseo agent id: ${agentId}${reused ? " (reused)" : ""}`);
     // Align Paseo's cached model/thinking with the TUI's live values. The
@@ -2577,7 +2608,11 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
     if (latestCtx) void maybeGenerateSessionTitle(latestCtx);
   }
 
-  function registerWithPaseo(sessionFile: string, cwd: string): void {
+  async function registerWithPaseo(
+    sessionFile: string,
+    cwd: string,
+    observed?: RuntimePlacement,
+  ): Promise<void> {
     if (
       reapedRuntime ||
       importAttempted.has(sessionFile) ||
@@ -2587,13 +2622,16 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
       return;
     // Harness staging panes are real TUIs but not separate Paseo tabs yet.
     // The placement timer imports them automatically after promotion.
-    if (resolveTmuxIdentity().infrastructure) return;
-    const isCurrent = () => !lifecycleClosed && currentSessionFile === sessionFile;
+    const epoch = sessionEpoch;
+    const isCurrent = () =>
+      !lifecycleClosed && currentSessionFile === sessionFile && sessionEpoch === epoch;
+    const placement = observed ?? (await samplePlacement());
+    if (!isCurrent() || importAttempted.has(sessionFile) || placement.infrastructure) return;
     importAttempted.add(sessionFile);
     const assignedAgentId = process.env.PI_PASEO_EXISTING_AGENT_ID?.trim();
     if (assignedAgentId) {
       writeAgentMapEntry(sessionFile, assignedAgentId);
-      adoptAgent(assignedAgentId, true);
+      await adoptAgent(assignedAgentId, true);
       return;
     }
     if (!isImportEnabled()) return;
@@ -2628,7 +2666,8 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
           runPaseoCli(cli, ["agent", "reload", agentId, "--json", ...hostArgs], (code, output) => {
             if (!isCurrent()) return;
             debugLog(`existing agent reload exited ${code}: ${output.slice(0, 200)}`);
-            if (code === 0) adoptAgent(agentId, true);
+            if (code === 0)
+              void adoptAgent(agentId, true).catch((error) => debugLog(String(error)));
           });
         }
       } catch (error) {
@@ -2645,7 +2684,7 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
           cwd,
           host: process.env.PASEO_HOST,
           topology: process.platform === "linux" && process.env.PASEO_TMUX_TOPOLOGY === "1",
-          placement: resolveTmuxIdentity(),
+          placement,
         });
       } catch (error) {
         debugLog(String(error));
@@ -2659,7 +2698,7 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
           void adoptExistingSession();
           if (
             process.platform === "linux" &&
-            process.env.PASEO_TMUX_TOPOLOGY === "1" &&
+            (placement.backend === "hc" || process.env.PASEO_TMUX_TOPOLOGY === "1") &&
             retryableWorkspaceImportFailure(code, output)
           )
             retryImport();
@@ -2671,7 +2710,7 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
           const result = JSON.parse(output.slice(jsonStart));
           if (typeof result.agentId === "string" && result.agentId) {
             writeAgentMapEntry(sessionFile, result.agentId);
-            adoptAgent(result.agentId, false);
+            void adoptAgent(result.agentId, false).catch((error) => debugLog(String(error)));
           }
         } catch (err) {
           debugLog(`could not parse import output: ${String(err)}`);
@@ -2713,7 +2752,7 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
               if (!isCurrent()) return;
               debugLog(`paseo agent reload exited ${reloadCode}: ${reloadOutput.slice(0, 200)}`);
               if (reloadCode === 0) {
-                adoptAgent(knownAgentId, true);
+                void adoptAgent(knownAgentId, true).catch((error) => debugLog(String(error)));
               } else {
                 runImport();
               }
@@ -2726,7 +2765,7 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
       });
   }
 
-  function connectSession(ctx: ExtensionContext): string {
+  async function connectSession(ctx: ExtensionContext): Promise<string> {
     const file = ctx.sessionManager.getSessionFile();
     if (!file) return "This session is ephemeral (--no-session). Nothing to bridge.";
     if (file !== currentSessionFile) {
@@ -2735,11 +2774,15 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
       stopServer();
       startServer(file);
     }
-    writeRuntimeRecord(file, ctx.cwd);
+    const epoch = sessionEpoch;
+    const placement = await samplePlacement();
+    if (epoch !== sessionEpoch || lifecycleClosed) return "Session changed while connecting.";
+    await writeRuntimeRecord(file, ctx.cwd, placement);
+    if (epoch !== sessionEpoch || lifecycleClosed) return "Session changed while connecting.";
     importAttempted.delete(file);
     importFailures = 0;
     importRetryAt = 0;
-    registerWithPaseo(file, ctx.cwd);
+    await registerWithPaseo(file, ctx.cwd, placement);
     return "Connecting session to Paseo...";
   }
 
@@ -2777,36 +2820,50 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
         currentAgentId = retained.agentId;
         titleAttempted = retained.titleAttempted;
         bindTransport();
-        writeRuntimeRecord(currentSessionFile, ctx.cwd);
+        await writeRuntimeRecord(currentSessionFile, ctx.cwd);
+        if (startEpoch !== sessionEpoch || lifecycleClosed) return;
         // Keep the existing provider and socket. Restarting it here would turn
         // a harmless extension reload into a Paseo process_exit/tombstone.
         if (currentAgentId) {
           importAttempted.add(currentSessionFile);
           if (!remoteUiConnected()) providerReconnect.trigger();
           else void backgroundWorkPublisher.start();
-        } else registerWithPaseo(currentSessionFile, ctx.cwd);
+        } else await registerWithPaseo(currentSessionFile, ctx.cwd);
       } else {
         if (!isAutoEnabled()) return;
-        connectSession(ctx);
+        await connectSession(ctx);
       }
-      markTmuxPane(true);
-      lastPlacement = JSON.stringify(resolveTmuxIdentity());
-      placementTimer = setInterval(() => {
-        if (lifecycleClosed || !currentSessionFile || !latestCtx) return;
-        const placement = resolveTmuxIdentity();
-        const signature = JSON.stringify(placement);
-        if (signature !== lastPlacement) {
-          lastPlacement = signature;
-          writeRuntimeRecord(currentSessionFile, latestCtx.cwd);
+      if (startEpoch !== sessionEpoch || lifecycleClosed) return;
+      await markTmuxPane(true);
+      if (startEpoch !== sessionEpoch || lifecycleClosed) return;
+      lastPlacement = JSON.stringify(runtimePlacement);
+      placementTimer = setInterval(async () => {
+        if (samplingPlacement || lifecycleClosed || !currentSessionFile || !latestCtx) return;
+        samplingPlacement = true;
+        const epoch = sessionEpoch;
+        try {
+          const placement = await samplePlacement();
+          if (epoch !== sessionEpoch || lifecycleClosed) return;
+          const signature = JSON.stringify(placement);
+          if (signature !== lastPlacement) {
+            lastPlacement = signature;
+            await writeRuntimeRecord(currentSessionFile, latestCtx.cwd, placement);
+          }
+          if (epoch !== sessionEpoch || lifecycleClosed) return;
+          publishPermissionGateOperatorDescriptor();
+          publishSecurityModeChangeHint();
+          publishHarnessReadOnlyDescriptor();
+          publishAccountControlsDescriptor();
+          startCanonicalNameSync();
+          if (!placement.infrastructure && !currentAgentId)
+            await registerWithPaseo(currentSessionFile, latestCtx.cwd, placement);
+          if (epoch !== sessionEpoch || lifecycleClosed) return;
+          await tagAgentPane(placement);
+        } catch (error) {
+          debugLog(`placement sampling failed: ${String(error)}`);
+        } finally {
+          samplingPlacement = false;
         }
-        publishPermissionGateOperatorDescriptor();
-        publishSecurityModeChangeHint();
-        publishHarnessReadOnlyDescriptor();
-        publishAccountControlsDescriptor();
-        startCanonicalNameSync();
-        if (!placement.infrastructure && !currentAgentId)
-          registerWithPaseo(currentSessionFile, latestCtx.cwd);
-        tagAgentPane(placement);
       }, 2000);
       placementTimer.unref?.();
       if (event.reason === "reload")
@@ -2841,6 +2898,7 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
     unsubscribeCanonicalName();
     if (placementTimer) clearInterval(placementTimer);
     placementTimer = undefined;
+    await paneTagPending;
     if (event.reason === "reload" && transport) {
       revokePermissionGateOperatorDescriptor();
       revokeHarnessReadOnlyDescriptor();
@@ -2856,7 +2914,7 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
     } else {
       discardRetainedBridge();
       if (currentSessionFile) removeRuntimeRecord(currentSessionFile);
-      markTmuxPane(false);
+      await markTmuxPane(false);
       stopServer();
     }
     if ((globalThis as Record<string, unknown>)[REMOTE_UI_BRIDGE_KEY] === remoteUiBridge) {
@@ -3102,7 +3160,7 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
           return;
         }
         case "connect":
-          notify(connectSession(ctx), "info");
+          notify(await connectSession(ctx), "info");
           return;
         case "disconnect":
           if (!transport) {

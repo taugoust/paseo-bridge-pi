@@ -519,7 +519,7 @@ test(
       assert.equal((await reader(other.revision)).unchanged, true);
       await readInventory();
       assert.deepEqual(lists.calls.sort(), ["jobs.list", "subagents.list"], "tokens stay stable");
-      tabs.set(running.jobId, "trm_tmux_" + "b".repeat(24));
+      tabs.set(running.jobId, "trm_hc_" + "b".repeat(24));
       const retabbed = await readInventory();
       assert.equal(retabbed[0].items[119].terminalId, tabs.get(running.jobId));
       assert.equal(lists.calls.length, 4, "a changed later-page tab reads every jobs page again");

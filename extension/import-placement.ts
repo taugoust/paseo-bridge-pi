@@ -1,8 +1,19 @@
 import { createHash } from "node:crypto";
 
-type Placement = { tmuxSocket?: string; tmuxServerId?: string; tmuxWindowId?: string };
+type Placement = {
+  tmuxSocket?: string;
+  tmuxServerId?: string;
+  tmuxWindowId?: string;
+  backend?: "hc";
+  workspaceId?: string;
+};
 
 export function workspaceIdForPlacement(placement: Placement): string {
+  if (placement.backend === "hc") {
+    if (!/^wks_herdr_[a-f0-9]{24}$/.test(placement.workspaceId ?? ""))
+      throw new Error("Current hc projected workspace identity is unavailable. Refusing import");
+    return placement.workspaceId!;
+  }
   const { tmuxSocket, tmuxServerId, tmuxWindowId } = placement;
   if (!tmuxSocket || !tmuxServerId || !/^@\d+$/.test(tmuxWindowId ?? "")) {
     throw new Error(
@@ -30,7 +41,9 @@ export function paseoImportArgs(input: {
     "--cwd",
     input.cwd,
     "--json",
-    ...(input.topology ? ["--workspace-id", workspaceIdForPlacement(input.placement)] : []),
+    ...(input.topology || input.placement.backend === "hc"
+      ? ["--workspace-id", workspaceIdForPlacement(input.placement)]
+      : []),
     ...(input.host ? ["--host", input.host] : []),
   ];
 }
@@ -41,7 +54,7 @@ export function retryableWorkspaceImportFailure(code: number | null, output: str
   return (
     code !== null &&
     code !== 0 &&
-    /Import requires an explicit projected tmux workspaceId|(?:Workspace|Project) not found:\s*(?:wks_tmux_|prj_tmux_)/i.test(
+    /Import requires an explicit projected (?:tmux|hc\/Herdr) workspaceId|(?:Workspace|Project) not found:\s*(?:wks_(?:tmux|herdr)_|prj_(?:tmux|herdr)_)/i.test(
       output,
     )
   );

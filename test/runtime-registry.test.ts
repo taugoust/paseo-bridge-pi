@@ -19,6 +19,8 @@ import {
   runtimeOwnerMayBeAlive,
 } from "../shim/runtime-registry.js";
 import { killForkPaneForAgent } from "../shim/tmux-fork.js";
+import { privateTmux } from "./fixtures/private-tmux.ts";
+import { terminal } from "../shim/terminal.js";
 
 const record = {
   sessionFile: "/project/session.jsonl",
@@ -79,117 +81,54 @@ test("harness metadata explicitly allowlists non-secret fields", () => {
   assert.equal(JSON.stringify(metadata).includes("secret"), false);
   assert.equal(harnessRuntimeMetadata({}).managed, false);
 });
-test("tmux identity uses stable IDs on the explicitly inherited server", () => {
-  const env = { TMUX: "/tmp/server,12,0", TMUX_PANE: "%8" };
-  const result = resolveTmuxIdentity(
-    env,
-    (command, args) => {
-      assert.equal(command, "tmux");
-      assert.deepEqual(args.slice(0, 6), [
-        "-S",
-        "/tmp/server",
-        "display-message",
-        "-p",
-        "-t",
-        "%8",
-      ]);
-      return { status: 0, stdout: "$2\t@3\t%8\n" };
-    },
-    (value) => value,
-  );
-  assert.deepEqual(result, {
-    tmuxSocket: "/tmp/server",
-    tmuxSessionId: "$2",
-    tmuxWindowId: "@3",
-    tmuxPane: "%8",
+test("real canonical placement and atomic owner tuple publication/release", async () => {
+  await privateTmux(async ({ root, socket, record }) => {
+    const alias = path.join(root, "alias");
+    fs.symlinkSync(socket, alias);
+    const placement = await resolveTmuxIdentity({
+      TMUX: `${alias},1,0`,
+      TMUX_PANE: record.tmuxPane,
+    });
+    assert.equal(placement.tmuxSocket, socket);
+    assert.ok(placement.tmuxServerId);
+    assert.equal(await markPaseoAgentPane(placement, "agent"), true);
+    assert.equal(await clearPaseoAgentPane(placement, "other"), false);
+    assert.equal(
+      (await terminal.inspectPaneDetails(socket, record.tmuxPane, ["@paseo_agent_id"]))!.tags[
+        "@paseo_agent_id"
+      ],
+      "agent",
+    );
+    assert.equal(
+      await clearPaseoAgentPane(placement, "agent", undefined, {
+        pid: process.pid,
+        startToken: "wrong:1",
+      }),
+      false,
+    );
+    assert.equal(await clearPaseoAgentPane(placement, "agent"), true);
+    assert.equal(
+      (await terminal.inspectPaneDetails(socket, record.tmuxPane, ["@paseo_agent_id"]))!.tags[
+        "@paseo_agent_id"
+      ],
+      "",
+    );
+    assert.equal(await markPaseoAgentPane(placement, null), true);
+    assert.equal(await clearPaseoAgentPane(placement, null), true);
+    assert.equal(await markPaseoAgentPane({ backend: "hc" }, "agent"), false);
+    assert.equal(await clearPaseoAgentPane({ backend: "hc" }, "agent"), false);
+    await terminal.setPaneTags(socket, record.tmuxPane, { "@pi_infrastructure": "1" });
+    assert.equal(
+      (await resolveTmuxIdentity({ TMUX: `${socket},1,0`, TMUX_PANE: record.tmuxPane }))
+        .infrastructure,
+      true,
+    );
+    assert.deepEqual(await resolveTmuxIdentity({}), {});
   });
-  assert.deepEqual(
-    resolveTmuxIdentity(
-      env,
-      () => ({ status: 0, stdout: "$2\t@3\t%9" }),
-      (value) => value,
-    ),
-    {},
-  );
-  assert.deepEqual(resolveTmuxIdentity({}), {});
-  assert.equal(
-    resolveTmuxIdentity(
-      env,
-      () => ({ status: 0, stdout: "$2\t@3\t%8\t1\n" }),
-      (value) => value,
-    ).infrastructure,
-    true,
-  );
 });
-test("actual pane resolution canonicalizes socket aliases and agent tags use that server", () => {
-  const placement = resolveTmuxIdentity(
-    { TMUX: "/alias,1,0", TMUX_PANE: "%5" },
-    (_command, args) => {
-      assert.equal(args[1], "/canonical");
-      return { status: 0, stdout: "$1\t@2\t%5\n" };
-    },
-    () => "/canonical",
-  );
-  assert.equal(placement.tmuxSocket, "/canonical");
+test("managed children are never reaped by fork archive cleanup", async () => {
   assert.equal(
-    markPaseoAgentPane(
-      placement,
-      "agent",
-      (_command, args) => {
-        assert.deepEqual(args, [
-          "-S",
-          "/canonical",
-          "set-option",
-          "-p",
-          "-t",
-          "%5",
-          "@paseo_pi_agent_pid",
-          "42",
-          ";",
-          "set-option",
-          "-p",
-          "-t",
-          "%5",
-          "@paseo_pi_agent_start_token",
-          "abc:123",
-          ";",
-          "set-option",
-          "-p",
-          "-t",
-          "%5",
-          "@paseo_agent_id",
-          "agent",
-        ]);
-        return { status: 0 };
-      },
-      { pid: 42, startToken: "abc:123" },
-    ),
-    true,
-  );
-  assert.equal(
-    clearPaseoAgentPane(
-      placement,
-      "agent",
-      (_command, args) => {
-        assert.deepEqual(args.slice(0, 6), ["-S", "/canonical", "if-shell", "-F", "-t", "%5"]);
-        assert.equal(
-          args[6],
-          "#{&&:#{==:#{@paseo_agent_id},agent},#{&&:#{==:#{@paseo_pi_agent_pid},42},#{==:#{@paseo_pi_agent_start_token},abc:123}}}",
-        );
-        assert.equal(
-          args[7],
-          "set-option -p -u -t %5 @paseo_agent_id ; set-option -p -u -t %5 @paseo_pi_agent_pid ; set-option -p -u -t %5 @paseo_pi_agent_start_token",
-        );
-        return { status: 0 };
-      },
-      { pid: 42, startToken: "abc:123" },
-    ),
-    true,
-  );
-});
-test("managed children are never reaped by fork archive cleanup", () => {
-  assert.equal(
-    killForkPaneForAgent("agent", {
+    await killForkPaneForAgent("agent", {
       runtimeRecord: { ...record, forkCreated: true, managed: true },
       spawnSync() {
         throw new Error("must not touch tmux");

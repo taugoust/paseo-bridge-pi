@@ -20,17 +20,17 @@ Exports:
 - `lib.mkBridge { pkgs, ... }`: the same artifacts without module side effects.
   It packages the flake's pinned Pi memory source by default. Direct imports of
   `nix/mk-bridge.nix` should pass `pi-agent-extensions` or an explicit package.
-- `pkgs.callPackage ./nix/package.nix { src = bridgeSource; }`: source package.
-  The flake package pins pi-agent-extensions at `46e88ac` and bakes the exact
-  upstream memory store module path into the plugin. Direct package calls may
-  provide `pi-agent-extensions` explicitly.
+- `pkgs.callPackage ./nix/package.nix { src = bridgeSource; pi-agent-extensions = paeSource; }`:
+  source package plus the compiled `@taugoust/pi-terminal` dependency. The existing
+  immutable input also supplies the upstream memory store module. Installed artifacts
+  retain the shared package link; `nix develop` supplies the equivalent checkout link.
   Pass `src` explicitly (some nixpkgs versions have an unrelated `pkgs.src`).
 
 ## Pi memory pane
 
 The plugin reuses `MemoryStore` and `storage.ts` from the pinned
 pi-agent-extensions input. It does not duplicate SQLite schema or review rules.
-The store preflight accepts legacy schema 0 and current schema 1, and refuses a
+The store preflight accepts legacy schema 0 and current schema 2, and refuses a
 newer database before the bridge changes file permissions or opens it writable.
 The bridge creates a private `pi-memory` directory and mode-600 database; WAL
 and SHM files inherit private mode. The upstream storage guard rejects symlinks

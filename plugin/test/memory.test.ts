@@ -396,14 +396,15 @@ test("newer schemas are refused before changing file mode or creating sidecars",
   db.exec("PRAGMA journal_mode = WAL");
   db.exec("CREATE TABLE retained (value TEXT)");
   db.exec("INSERT INTO retained VALUES ('unchanged')");
-  db.exec("PRAGMA user_version = 2");
+  const future = upstream.CURRENT_SCHEMA_VERSION + 1;
+  db.exec(`PRAGMA user_version = ${future}`);
   await chmod(path, 0o644);
   const before = await snapshot(path);
   const beforeWal = await snapshot(`${path}-wal`);
   await assert.rejects(openMemoryStore(path, sourcePath));
   assert.deepEqual(await snapshot(path), before);
   assert.deepEqual(await snapshot(`${path}-wal`), beforeWal);
-  assert.equal(db.prepare("PRAGMA user_version").get()?.user_version, 2);
+  assert.equal(db.prepare("PRAGMA user_version").get()?.user_version, future);
   assert.equal(db.prepare("SELECT value FROM retained").get()?.value, "unchanged");
   db.close();
 });
@@ -412,7 +413,8 @@ test("list and search preserve the actual newer-schema compatibility error", asy
   const root = await temporary(t);
   const path = join(root, "future.db");
   const db = new DatabaseSync(path);
-  db.exec("PRAGMA user_version = 2");
+  const future = upstream.CURRENT_SCHEMA_VERSION + 1;
+  db.exec(`PRAGMA user_version = ${future}`);
   db.close();
   const previous = process.env.PASEO_PI_MEMORY_DB_PATH;
   process.env.PASEO_PI_MEMORY_DB_PATH = path;
@@ -434,7 +436,11 @@ test("list and search preserve the actual newer-schema compatibility error", asy
     );
     for (const result of [listed, searched]) {
       assert.equal(result.state, "unavailable");
-      assert.match(result.message, /Database schema 2 is newer than supported schema 1/);
+      assert.ok(
+        result.message.includes(
+          `Database schema ${future} is newer than supported schema ${upstream.CURRENT_SCHEMA_VERSION}`,
+        ),
+      );
       assert.match(result.message, /Use matching or newer Pi code/);
     }
   } finally {
