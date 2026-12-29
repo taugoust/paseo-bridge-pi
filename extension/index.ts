@@ -2592,8 +2592,10 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
     const placement = await samplePlacement();
     if (epoch !== sessionEpoch || lifecycleClosed) return;
     await tagAgentPane(placement);
+    if (epoch !== sessionEpoch || lifecycleClosed) return;
     if (currentSessionFile && latestCtx)
       await writeRuntimeRecord(currentSessionFile, latestCtx.cwd, placement);
+    if (epoch !== sessionEpoch || lifecycleClosed) return;
     labelHarnessParent(agentId);
     debugLog(`paseo agent id: ${agentId}${reused ? " (reused)" : ""}`);
     // Align Paseo's cached model/thinking with the TUI's live values. The
@@ -2776,6 +2778,7 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
     const placement = await samplePlacement();
     if (epoch !== sessionEpoch || lifecycleClosed) return "Session changed while connecting.";
     await writeRuntimeRecord(file, ctx.cwd, placement);
+    if (epoch !== sessionEpoch || lifecycleClosed) return "Session changed while connecting.";
     importAttempted.delete(file);
     importFailures = 0;
     importRetryAt = 0;
@@ -2818,6 +2821,7 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
         titleAttempted = retained.titleAttempted;
         bindTransport();
         await writeRuntimeRecord(currentSessionFile, ctx.cwd);
+        if (startEpoch !== sessionEpoch || lifecycleClosed) return;
         // Keep the existing provider and socket. Restarting it here would turn
         // a harmless extension reload into a Paseo process_exit/tombstone.
         if (currentAgentId) {
@@ -2845,6 +2849,7 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
             lastPlacement = signature;
             await writeRuntimeRecord(currentSessionFile, latestCtx.cwd, placement);
           }
+          if (epoch !== sessionEpoch || lifecycleClosed) return;
           publishPermissionGateOperatorDescriptor();
           publishSecurityModeChangeHint();
           publishHarnessReadOnlyDescriptor();
@@ -2852,6 +2857,7 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
           startCanonicalNameSync();
           if (!placement.infrastructure && !currentAgentId)
             await registerWithPaseo(currentSessionFile, latestCtx.cwd, placement);
+          if (epoch !== sessionEpoch || lifecycleClosed) return;
           await tagAgentPane(placement);
         } catch (error) {
           debugLog(`placement sampling failed: ${String(error)}`);
