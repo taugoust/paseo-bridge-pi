@@ -26,14 +26,15 @@ import {
 } from "../shim/runtime-registry.js";
 import { fileURLToPath } from "node:url";
 import { resolveRuntimePlacement, type RuntimePlacement } from "./runtime-placement.js";
-import { parseTmuxTarget } from "../shim/tmux-target.js";
+import { parseTerminalTarget } from "../shim/terminal-target.js";
+import { exitRequest } from "../plugin/server/fork-runtime.js";
 import {
   paseoImportArgs,
   findImportedPiAgent,
   importRetryDelay,
   retryableWorkspaceImportFailure,
-  workspaceIdForPlacement,
 } from "./import-placement.js";
+import { terminalTopologyId } from "@taugoust/pi-terminal/topology";
 import { completeWithSessionModel } from "./session-model-request.ts";
 import { jobTerminalId } from "./job-terminal.ts";
 import { createJobsListing } from "./jobs-listing.ts";
@@ -503,13 +504,13 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
         epoch !== sessionEpoch ||
         lifecycleClosed ||
         process.platform !== "linux" ||
-        !placement.tmuxPane
+        !placement.presentation
       )
         return;
-      const key = JSON.stringify([placement.tmuxSocket, placement.tmuxPane, agentId]);
+      const key = JSON.stringify([placement.presentation, agentId]);
       if (
         key !== lastAgentTag &&
-        (await markPaseoAgentPane(placement, agentId, undefined, paneOwnerIdentity))
+        (await markPaseoAgentPane(placement.presentation, agentId, paneOwnerIdentity))
       ) {
         ownedPaneTag = { placement, agentId };
         lastAgentTag = key;
@@ -517,7 +518,7 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
     });
     return paneTagPending;
   }
-  async function markTmuxPane(active: boolean): Promise<void> {
+  async function markPaneOwner(active: boolean): Promise<void> {
     if (active) {
       const epoch = sessionEpoch;
       const placement = await samplePlacement();
@@ -529,7 +530,7 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
       const owned = ownedPaneTag;
       ownedPaneTag = null;
       lastAgentTag = "";
-      await clearPaseoAgentPane(owned.placement, owned.agentId, undefined, paneOwnerIdentity);
+      await clearPaseoAgentPane(owned.placement.presentation, owned.agentId, paneOwnerIdentity);
     }
   }
 
@@ -2184,6 +2185,27 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
         };
         return identity;
       },
+      archive(request) {
+        // Harness-managed runtimes keep their own reap authority.
+        const ctx = latestCtx;
+        if (
+          !ctx ||
+          process.env.PI_HARNESS_RUNTIME_ID?.trim() ||
+          request !==
+            exitRequest({
+              agentId: currentAgentId,
+              pid: process.pid,
+              processStartToken: paneOwnerIdentity.startToken,
+              presentation: runtimePlacement?.presentation,
+            })
+        )
+          return false;
+        // The caller closes a remaining pane on these owner tags once this process has exited.
+        ownedPaneTag = null;
+        ctx.abort();
+        ctx.shutdown();
+        return true;
+      },
       forkSnapshot() {
         const sm = latestCtx?.sessionManager;
         if (!sm || reloadRequested) throw new Error("Native session snapshot unavailable");
@@ -2318,22 +2340,18 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
         if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
       }
       const temporary = `${destination}.${process.pid}.tmp`;
-      const target = placement.backend === "hc" ? null : parseTmuxTarget();
-      const sameProject =
+      const target = parseTerminalTarget();
+      // A Paseo-allocated target may bind its terminal session to an existing project.
+      const targetProject =
         target &&
-        target.tmuxSocket === placement.tmuxSocket &&
-        target.tmuxServerId === placement.tmuxServerId &&
-        target.tmuxSessionId === placement.tmuxSessionId;
-      const workspaceId =
-        placement.backend === "hc"
-          ? (placement.workspaceId ?? null)
-          : process.platform === "linux" &&
-              (target || process.env.PASEO_TMUX_TOPOLOGY === "1") &&
-              placement.tmuxSocket &&
-              placement.tmuxServerId &&
-              placement.tmuxWindowId
-            ? workspaceIdForPlacement(placement)
-            : null;
+        placement.projectId ===
+          terminalTopologyId(
+            "prj",
+            target.backend,
+            target.tmuxSocket,
+            target.tmuxServerId,
+            target.tmuxSessionId,
+          );
       fs.writeFileSync(
         temporary,
         `${JSON.stringify(
@@ -2341,9 +2359,9 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
             schemaVersion: 2,
             lifecycle: reapedRuntime ? "reaped" : "active",
             ...(reapedRuntime ?? {}),
-            projectId: placement.projectId ?? (sameProject ? target.projectId : null),
-            workspaceId,
-            ...(placement.backend === "hc" ? {} : { tmuxServerId: placement.tmuxServerId ?? null }),
+            projectId: targetProject ? target.projectId : (placement.projectId ?? null),
+            workspaceId: placement.workspaceId ?? null,
+            presentation: placement.presentation ?? null,
             ...harnessRuntimeMetadata(),
             processStartToken: processStartToken(),
             sessionFile: path.resolve(sessionFile),
@@ -2360,7 +2378,6 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
               process.env.PI_PASEO_FORK_CREATED !== "0" &&
               !process.env.PI_HARNESS_RUNTIME_ID?.trim() &&
               Boolean(process.env.PI_PASEO_EXISTING_AGENT_ID?.trim()),
-            ...placement,
           },
           null,
           2,
@@ -2698,7 +2715,7 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
           void adoptExistingSession();
           if (
             process.platform === "linux" &&
-            (placement.backend === "hc" || process.env.PASEO_TMUX_TOPOLOGY === "1") &&
+            (placement.projected || process.env.PASEO_TMUX_TOPOLOGY === "1") &&
             retryableWorkspaceImportFailure(code, output)
           )
             retryImport();
@@ -2834,7 +2851,7 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
         await connectSession(ctx);
       }
       if (startEpoch !== sessionEpoch || lifecycleClosed) return;
-      await markTmuxPane(true);
+      await markPaneOwner(true);
       if (startEpoch !== sessionEpoch || lifecycleClosed) return;
       lastPlacement = JSON.stringify(runtimePlacement);
       placementTimer = setInterval(async () => {
@@ -2914,7 +2931,7 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
     } else {
       discardRetainedBridge();
       if (currentSessionFile) removeRuntimeRecord(currentSessionFile);
-      await markTmuxPane(false);
+      await markPaneOwner(false);
       stopServer();
     }
     if ((globalThis as Record<string, unknown>)[REMOTE_UI_BRIDGE_KEY] === remoteUiBridge) {

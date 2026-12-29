@@ -2,7 +2,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { terminal } from "../../shim/terminal.js";
+import { terminals } from "../../plugin/server/terminal.js";
+import { processStartToken } from "../../plugin/server/fork-runtime.js";
 
 export async function privateTmux(run: (fixture: any) => Promise<void>) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "bridge-terminal-"));
@@ -17,18 +18,19 @@ export async function privateTmux(run: (fixture: any) => Promise<void>) {
       { encoding: "utf8" },
     );
     if (created.status !== 0) throw new Error(created.stderr);
-    const pane = await terminal.inspectPaneDetails(socket, created.stdout.trim(), []);
+    const pane = await terminals.tmux.locatePane(socket, created.stdout.trim());
     const record = {
       agentId: "fork",
       forkCreated: true,
       sessionFile: path.join(root, "session.jsonl"),
-      tmuxSocket: socket,
-      tmuxPane: pane!.paneId,
+      presentation: pane.presentation,
       pid: process.pid,
+      processStartToken: processStartToken(),
       tuiKind: "unsafe",
     };
-    await terminal.setPaneTags(socket, record.tmuxPane!, {
+    await terminals.tmux.setPaneTags(socket, pane.paneId, {
       "@paseo_pi_agent_pid": String(process.pid),
+      "@paseo_pi_agent_start_token": record.processStartToken,
     });
     await run({ root, socket, pane, record });
   } finally {

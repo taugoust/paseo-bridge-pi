@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import fs from "node:fs";
+import { createHash } from "node:crypto";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
@@ -14,13 +15,11 @@ import {
   validRuntimeReapingEvent,
   assertRuntimeNotReaped,
   matchingRuntimeRecords,
-  processStartToken,
-  resolveTmuxIdentity,
   runtimeOwnerMayBeAlive,
 } from "../shim/runtime-registry.js";
-import { killForkPaneForAgent } from "../shim/tmux-fork.js";
+import { resolveRuntimePlacement } from "../extension/runtime-placement.ts";
 import { privateTmux } from "./fixtures/private-tmux.ts";
-import { terminal } from "../shim/terminal.js";
+import { terminals } from "../plugin/server/terminal.js";
 
 const record = {
   sessionFile: "/project/session.jsonl",
@@ -82,60 +81,40 @@ test("harness metadata explicitly allowlists non-secret fields", () => {
   assert.equal(harnessRuntimeMetadata({}).managed, false);
 });
 test("real canonical placement and atomic owner tuple publication/release", async () => {
-  await privateTmux(async ({ root, socket, record }) => {
+  await privateTmux(async ({ root, socket, pane }) => {
     const alias = path.join(root, "alias");
     fs.symlinkSync(socket, alias);
-    const placement = await resolveTmuxIdentity({
-      TMUX: `${alias},1,0`,
-      TMUX_PANE: record.tmuxPane,
-    });
-    assert.equal(placement.tmuxSocket, socket);
-    assert.ok(placement.tmuxServerId);
-    assert.equal(await markPaseoAgentPane(placement, "agent"), true);
-    assert.equal(await clearPaseoAgentPane(placement, "other"), false);
-    assert.equal(
-      (await terminal.inspectPaneDetails(socket, record.tmuxPane, ["@paseo_agent_id"]))!.tags[
+    const env = { TMUX: `${alias},1,0`, TMUX_PANE: pane.paneId, PASEO_TMUX_TOPOLOGY: "1" };
+    const placement = await resolveRuntimePlacement(env);
+    assert.deepEqual(placement.presentation, pane.presentation);
+    const legacyId = (kind: string, id: string) =>
+      `${kind}_tmux_${createHash("sha256")
+        .update(JSON.stringify([socket, pane.serverId, id]))
+        .digest("hex")
+        .slice(0, 24)}`;
+    assert.equal(placement.workspaceId, legacyId("wks", pane.containerId));
+    assert.equal(placement.projectId, legacyId("prj", pane.sessionId));
+    const ownerTag = async () =>
+      (await terminals.tmux.locatePane(socket, pane.paneId, { tags: ["@paseo_agent_id"] })).tags[
         "@paseo_agent_id"
-      ],
-      "agent",
-    );
+      ];
+    const ref = placement.presentation;
+    assert.equal(await markPaseoAgentPane(ref, "agent"), true);
+    assert.equal(await clearPaseoAgentPane(ref, "other"), false);
+    assert.equal(await ownerTag(), "agent");
     assert.equal(
-      await clearPaseoAgentPane(placement, "agent", undefined, {
-        pid: process.pid,
-        startToken: "wrong:1",
-      }),
+      await clearPaseoAgentPane(ref, "agent", { pid: process.pid, startToken: "wrong:1" }),
       false,
     );
-    assert.equal(await clearPaseoAgentPane(placement, "agent"), true);
-    assert.equal(
-      (await terminal.inspectPaneDetails(socket, record.tmuxPane, ["@paseo_agent_id"]))!.tags[
-        "@paseo_agent_id"
-      ],
-      "",
-    );
-    assert.equal(await markPaseoAgentPane(placement, null), true);
-    assert.equal(await clearPaseoAgentPane(placement, null), true);
+    assert.equal(await clearPaseoAgentPane(ref, "agent"), true);
+    assert.equal(await ownerTag(), "");
+    assert.equal(await markPaseoAgentPane(ref, null), true);
+    assert.equal(await clearPaseoAgentPane(ref, null), true);
     assert.equal(await markPaseoAgentPane({ backend: "hc" }, "agent"), false);
-    assert.equal(await clearPaseoAgentPane({ backend: "hc" }, "agent"), false);
-    await terminal.setPaneTags(socket, record.tmuxPane, { "@pi_infrastructure": "1" });
-    assert.equal(
-      (await resolveTmuxIdentity({ TMUX: `${socket},1,0`, TMUX_PANE: record.tmuxPane }))
-        .infrastructure,
-      true,
-    );
-    assert.deepEqual(await resolveTmuxIdentity({}), {});
+    await terminals.tmux.setPaneTags(socket, pane.paneId, { "@pi_infrastructure": "1" });
+    assert.equal((await resolveRuntimePlacement(env)).infrastructure, true);
+    assert.deepEqual(await resolveRuntimePlacement({}), {});
   });
-});
-test("managed children are never reaped by fork archive cleanup", async () => {
-  assert.equal(
-    await killForkPaneForAgent("agent", {
-      runtimeRecord: { ...record, forkCreated: true, managed: true },
-      spawnSync() {
-        throw new Error("must not touch tmux");
-      },
-    }),
-    false,
-  );
 });
 test("shim fails closed with a live owner and unavailable socket without spawning Pi", () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "paseo-owner-test-"));

@@ -7,36 +7,27 @@ import path from "node:path";
 import { createServer } from "node:net";
 import { resolveRuntimePlacement } from "../extension/runtime-placement.ts";
 import { jobTerminalId } from "../extension/job-terminal.ts";
-import { hcTerminalId, herdrProjectId, herdrWorkspaceId } from "@taugoust/pi-terminal/presentation";
+import {
+  hcTerminalId,
+  herdrProjectId,
+  herdrWorkspaceId,
+  presentationTerminalId,
+} from "@taugoust/pi-terminal/presentation";
 import {
   findImportedPiAgent,
   paseoImportArgs,
   retryableWorkspaceImportFailure,
-  workspaceIdForPlacement,
 } from "../extension/import-placement.ts";
 
-const placement = {
-  tmuxSocket: "/run/user/1000/tmux.sock",
-  tmuxServerId: "12:345:678",
-  tmuxWindowId: "@9",
-};
-test("topology import passes the server deterministic workspace from actual placement", () => {
-  const expected =
-    "wks_tmux_" +
-    createHash("sha256")
-      .update(
-        JSON.stringify([placement.tmuxSocket, placement.tmuxServerId, placement.tmuxWindowId]),
-      )
-      .digest("hex")
-      .slice(0, 24);
-  assert.equal(workspaceIdForPlacement(placement), expected);
+test("topology import names the projected workspace; missing identity fails closed", () => {
+  const workspaceId = `wks_tmux_${"a".repeat(24)}`;
   assert.deepEqual(
     paseoImportArgs({
       sessionFile: "/session.jsonl",
       cwd: "/repo",
       host: "host",
       topology: true,
-      placement,
+      placement: { workspaceId },
     }),
     [
       "import",
@@ -47,25 +38,21 @@ test("topology import passes the server deterministic workspace from actual plac
       "/repo",
       "--json",
       "--workspace-id",
-      expected,
+      workspaceId,
       "--host",
       "host",
     ],
   );
-  assert.notEqual(workspaceIdForPlacement({ ...placement, tmuxWindowId: "@10" }), expected);
-  assert.notEqual(workspaceIdForPlacement({ ...placement, tmuxServerId: "12:999:678" }), expected);
-});
-test("non-topology imports preserve legacy arguments; missing live topology fails closed", () => {
   assert.deepEqual(
     paseoImportArgs({ sessionFile: "/s", cwd: "/c", topology: false, placement: {} }),
     ["import", "--provider", "pi", "/s", "--cwd", "/c", "--json"],
   );
   assert.throws(
     () => paseoImportArgs({ sessionFile: "/s", cwd: "/c", topology: true, placement: {} }),
-    /Current tmux workspace identity is unavailable/,
+    /workspace identity is unavailable/,
   );
 });
-test("hc manifest host wins, exact tab import and passive job links survive viewer close", async () => {
+test("hc manifest host wins, native Herdr root projects its tab, job links survive viewer close", async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "bridge-hc-"));
   const socket = path.join(root, "herdr.sock"),
     alias = path.join(root, "alias");
@@ -78,7 +65,16 @@ test("hc manifest host wins, exact tab import and passive job links survive view
         JSON.stringify(
           closed
             ? { error: { code: "pane_not_found", message: "closed" } }
-            : { result: { pane: { workspace_id: "project", tab_id: tab, pane_id: "viewer" } } },
+            : {
+                result: {
+                  pane: {
+                    workspace_id: "project",
+                    tab_id: tab,
+                    pane_id: "viewer",
+                    terminal_id: "term_1",
+                  },
+                },
+              },
         ) + "\n",
       );
       assert.equal(request.method, "pane.get");
@@ -134,7 +130,7 @@ test("hc manifest host wins, exact tab import and passive job links survive view
           sessionFile: "/s",
           cwd: root,
           topology: false,
-          placement: { backend: "hc" },
+          placement: { projected: true },
         }),
       /Refusing/,
     );
@@ -151,6 +147,14 @@ test("hc manifest host wins, exact tab import and passive job links survive view
     );
     const terminalId = jobTerminalId(id, jobs);
     assert.equal(terminalId, hcTerminalId(current.presentation!));
+    const native = await resolveRuntimePlacement({
+      HERDR_SOCKET_PATH: alias,
+      HERDR_PANE_ID: "viewer",
+    });
+    assert.deepEqual(native.presentation, { ...herdr, terminalId: "term_1" });
+    assert.equal(native.workspaceId, current.workspaceId);
+    assert.equal(native.projectId, current.projectId);
+    assert.equal(presentationTerminalId(native.presentation!)?.startsWith("trm_herdr_"), true);
     tab = "tab-2";
     const moved = await resolveRuntimePlacement(env, current);
     assert.notEqual(moved.workspaceId, current.workspaceId);

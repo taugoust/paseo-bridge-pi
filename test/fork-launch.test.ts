@@ -3,11 +3,10 @@ import test from "node:test";
 import {
   buildTuiArgs,
   findSourcePane,
-  killForkPaneForAgent,
   launchForkTui,
   selectForkTuiBin,
-} from "../shim/tmux-fork.js";
-import { terminal } from "../shim/terminal.js";
+} from "../shim/fork-launch.js";
+import { terminals } from "../plugin/server/terminal.js";
 import { privateTmux } from "./fixtures/private-tmux.ts";
 
 test("fork arguments remove only generated integration and preserve trust mode", () => {
@@ -33,10 +32,10 @@ test("fork arguments remove only generated integration and preserve trust mode",
   assert.throws(() => selectForkTuiBin({ tuiKind: "unsafe" }, {}), /no unsafe/);
 });
 
-test("real private source, split/window placement and atomic fork cleanup", async () => {
+test("real private source and split/window placement", async () => {
   await privateTmux(async ({ root, socket, pane, record }) => {
     const source = await findSourcePane(record.sessionFile, { runtimeRecord: record });
-    assert.equal(source.rootId, pane.containerPath[0]);
+    assert.equal(source.rootId, pane.sessionId);
     await assert.rejects(
       findSourcePane(record.sessionFile, { runtimeRecord: { ...record, pid: process.pid + 1 } }),
       /stale/,
@@ -57,21 +56,9 @@ test("real private source, split/window placement and atomic fork cleanup", asyn
         tuiBin: "/bin/sh",
         rpcArgs: ["-c", "exec sleep 60"],
       });
-      const actual = await terminal.inspectPaneDetails(socket, launched.paneId, []);
-      assert.equal(actual!.containerPath[0], source.rootId);
-      assert.equal(actual!.containerPath[1] === source.windowId, placement === "pane");
+      const actual = await terminals.tmux.locatePane(socket, launched.paneId);
+      assert.equal(actual.sessionId, source.rootId);
+      assert.equal(actual.containerId === source.containerId, placement === "pane");
     }
-    assert.equal(
-      await killForkPaneForAgent("fork", { runtimeRecord: { ...record, managed: true } }),
-      false,
-    );
-    assert.equal(
-      await killForkPaneForAgent("fork", {
-        runtimeRecord: { ...record, backend: "hc" },
-      }),
-      false,
-    );
-    assert.equal(await killForkPaneForAgent("fork", { runtimeRecord: record }), true);
-    assert.equal(await terminal.inspectPaneDetails(socket, record.tmuxPane, []), undefined);
   });
 });

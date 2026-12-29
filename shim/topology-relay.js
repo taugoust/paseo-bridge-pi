@@ -3,18 +3,15 @@ import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
 import { createForkedSession, resolveForkPlan } from "./fork-support.js";
-import { findSourcePane, killTmuxPane, launchForkTui, selectForkTuiBin } from "./tmux-fork.js";
-import {
-  claimRuntimeLaunch,
-  matchingRuntimeRecords,
-  runtimeOwnerMayBeAlive,
-} from "./runtime-registry.js";
-import { validateTmuxTarget } from "./tmux-target.js";
+import { findSourcePane, launchForkTui, selectForkTuiBin } from "./fork-launch.js";
+import { claimRuntimeLaunch, matchingRuntimeRecords } from "./runtime-registry.js";
+import { endRuntime } from "../plugin/server/fork-runtime.js";
+import { validateTerminalTarget } from "./terminal-target.js";
 
 /** Native TUI bootstrap supplies provider metadata before the first prompt
  * reveals whether this is a root or a history fork. Never start an RPC worker. */
 export async function topologyRelay({ target, args, sessionFile, waitForSocket }) {
-  await validateTmuxTarget(target);
+  await validateTerminalTarget(target);
   const agentId = process.env.PASEO_AGENT_ID?.trim();
   if (!agentId || !/^[a-zA-Z0-9_-]+$/.test(agentId))
     throw new Error("Topology launch requires a valid Paseo agent ID");
@@ -35,7 +32,7 @@ export async function topologyRelay({ target, args, sessionFile, waitForSocket }
   const releaseLaunch = claimRuntimeLaunch(agentId);
   let launched = await launchForkTui({
     target,
-    sourcePane: { tuiKind: "unsafe", socketPath: target.tmuxSocket },
+    sourcePane: { tuiKind: "unsafe" },
     forkSessionFile: sessionFile,
     agentId,
     cwd,
@@ -73,7 +70,7 @@ export async function topologyRelay({ target, args, sessionFile, waitForSocket }
       if (firstPrompt && command.type === "prompt") {
         const plan = resolveForkPlan({ command, targetAgentId: agentId });
         if (plan) {
-          await validateTmuxTarget(target);
+          await validateTerminalTarget(target);
           const sourcePane = await findSourcePane(plan.sourceSessionFile);
           const tuiBin = selectForkTuiBin(sourcePane, {
             supervised: process.env.PI_PASEO_TUI_BIN,
@@ -87,27 +84,18 @@ export async function topologyRelay({ target, args, sessionFile, waitForSocket }
           const records = matchingRuntimeRecords(sessionFile, agentId);
           const owner = records.find(
             (record) =>
-              record.tmuxPane === launched.paneId &&
+              record.presentation?.paneId === launched.paneId &&
               record.sessionFile === path.resolve(sessionFile),
           );
-          if (!owner || owner.managed || !runtimeOwnerMayBeAlive(owner))
-            throw new Error("Cannot verify bootstrap Pi ownership");
+          if (!owner || owner.managed) throw new Error("Cannot verify bootstrap Pi ownership");
           const pane = await findSourcePane(sessionFile, { runtimeRecord: owner });
           const releaseFork = claimRuntimeLaunch(agentId);
           replacing = true;
           backend.unpipe(process.stdout);
           backend.destroy();
           backend = null;
-          await killTmuxPane(pane.paneId, {
-            socketPath: pane.socketPath,
-            expected: { tags: pane.tags },
-          });
-          const deadline = Date.now() + 5000;
-          while (runtimeOwnerMayBeAlive(owner)) {
-            if (Date.now() >= deadline)
-              throw new Error("Bootstrap Pi has not exited. Refusing a concurrent fork owner");
-            await new Promise((resolve) => setTimeout(resolve, 25));
-          }
+          if (!(await endRuntime(owner, pane)))
+            throw new Error("Bootstrap Pi has not exited. Refusing a concurrent fork owner");
           launched = await launchForkTui({
             target,
             sourcePane,

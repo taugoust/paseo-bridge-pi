@@ -279,13 +279,13 @@ for development only — the supported install is the pi package flow above.
 | `PI_PASEO_UNSAFE_TUI_BIN`        | Interactive `pi-unsafe` launcher used for forks whose source session is unsafe. When neither TUI launcher is configured, Paseo keeps its native text-history fork behavior. |
 | `PI_PASEO_FORK_START_TIMEOUT_MS` | Bounded TUI bridge startup allowance in milliseconds (default `120000`, range `1000`–`600000`) for large session files.                                                     |
 
-## Paseo forks in tmux
+## Paseo forks in tmux and Herdr
 
 When a TUI launcher is configured, the provider shim recognizes the chat-history attachment on the first prompt of a Paseo fork. It resolves that history against a live attached Pi session, creates a real Pi JSONL branch at the selected assistant response (or the current native branch for whole-agent histories ending in tools), and replaces the temporary RPC backend with an interactive TUI. The source runtime record selects the matching trust mode: a supervised `pi` source launches supervised `pi`, while a `pi-unsafe` source launches `pi-unsafe`. During that conversion the shim removes Paseo's generated RPC-only integration extension; the package bridge remains loaded and prevents internal capture markers from appearing as TUI notifications.
 
-- **Fork in new tab** creates a pane in the source agent's tmux window because Paseo assigns both agents to the same workspace.
-- **Fork in new workspace** creates a window in the source agent's tmux session because Paseo assigns a different workspace.
-- **Closing the fork tab** archives the Paseo agent. The shim then kills only a pane whose fork ownership, agent ID, pane ID, and live Pi PID still match. Paseo daemon downtime or restart leaves the pane running and reconnectable.
+- **Fork in new tab** creates a pane in the source agent's tmux window or Herdr tab because Paseo assigns both agents to the same workspace.
+- **Fork in new workspace** creates a window in the source agent's tmux session, or a tab in its Herdr workspace, because Paseo assigns a different workspace.
+- **Archiving** a fork, or a root in a terminal workspace Paseo projects, asks that Pi to quit normally through its private `<bridge socket>.archive` endpoint, after the plugin verified the exact recorded pane and owner. tmux owners are verified by their own pane tags, Herdr owners by the registry PID/start token at the exact observed placement. Once the process has exited, a pane that is still open, such as the shell a root was started from, is closed. Harness-managed runtimes are never asked. Paseo daemon downtime or restart leaves the pane running and reconnectable.
 
 The fork is created when the draft is submitted, not when the Fork menu item is clicked. The bridge removes Paseo's text history from the forwarded prompt because the native Pi branch already contains that context. An attachment-only submission creates an idle fork; a submitted message starts the new branch with that message.
 
@@ -298,8 +298,8 @@ If the native context ends midway through a tool-call batch, the snapshot rolls 
 A harness-owned child uses the normal **interactive Pi TUI bridge**, not a second
 RPC Pi or a terminal-console agent. The harness's control extension uses its own
 socket; Paseo retains the bridge's single controller socket. Completing a turn
-leaves the TUI alive and idle. Harness children are excluded from the legacy
-fork-archive pane cleanup: hiding, archiving, or disconnecting Paseo must not reap
+leaves the TUI alive and idle. Harness children are excluded from archive
+shutdown and pane cleanup: hiding, archiving, or disconnecting Paseo must not reap
 them. Explicit pane reaping remains the harness's responsibility.
 
 Trusted launchers may supply `PI_HARNESS_RUNTIME_ID`,
@@ -307,23 +307,25 @@ Trusted launchers may supply `PI_HARNESS_RUNTIME_ID`,
 `PI_HARNESS_CHILD_ID`, `PI_HARNESS_ATTEMPT`, and `PI_HARNESS_CONTROL_SOCKET`.
 The bridge publishes only these allowlisted harness fields (never control tokens)
 in its private version-2 runtime records. Records also carry a Linux boot/start
-identity when available and resolved `tmuxSocket`, `tmuxSessionId`,
-`tmuxWindowId`, and `tmuxPane` IDs. A pane tagged `@pi_infrastructure 1` is not
-imported. Every two seconds the bridge checks placement: clearing that tag imports
+identity when available and the shared `@taugoust/pi-terminal` `presentation` of
+the hosting tmux pane, Herdr pane or hc terminal. A tmux pane tagged
+`@pi_infrastructure 1` is not imported. Every two seconds the bridge checks placement: clearing that tag imports
 the existing TUI automatically, and moving the pane refreshes its native IDs.
 Staging launchers must not set `PI_PASEO_BRIDGE_NO_IMPORT`, which remains an
 unconditional operator override.
 
-On Linux with `PASEO_TMUX_TOPOLOGY=1`, every import resolves the live pane's
-canonical socket path, server incarnation, and window ID and sends
-`--workspace-id wks_tmux_<hash>`. The hash is the first 24 hex characters of
-SHA-256 over `JSON.stringify([socket, serverId, windowId])`, matching the server.
+On Linux with `PASEO_TMUX_TOPOLOGY=1`, and always for Herdr panes and hc
+terminals, every import resolves the live pane's canonical socket path, server
+incarnation, and window or tab ID and sends `--workspace-id wks_<backend>_<hash>`.
+The hash is the first 24 hex characters of SHA-256 over
+`JSON.stringify([socket, serverId, windowId])`, matching the server. A Herdr
+server's identity is its socket inode.
 Inherited `PI_PASEO_TMUX_TARGET` is not used for import placement after moving a
 pane. Workspace/projection rejections retry up to five times with bounded backoff,
 even if the pane does not move again; each retry resolves live placement anew.
 Missing native identity fails closed instead of importing into an inferred
 workspace. Successful-but-ambiguous responses are not retried automatically.
-Immediately after import/adoption, the Linux bridge tags the actual pane with
+Immediately after import/adoption, the Linux bridge tags the actual tmux pane with
 `@paseo_agent_id`, `@paseo_pi_agent_pid`, and `@paseo_pi_agent_start_token`
 (`bootId:startTicks`) together, allowing the server to suppress a duplicate
 terminal entry and relocate the same agent when its pane moves. Normal Pi exit
@@ -360,6 +362,7 @@ The provider may supply `PI_PASEO_TMUX_TARGET` as JSON:
 ```json
 {
   "version": 1,
+  "backend": "tmux",
   "tmuxSocket": "/run/user/1000/tmux.sock",
   "tmuxServerId": "123:456:789",
   "tmuxSessionId": "$1",
@@ -369,10 +372,11 @@ The provider may supply `PI_PASEO_TMUX_TARGET` as JSON:
 }
 ```
 
-The server owns project → tmux session and workspace → tmux window mappings.
-Before allocating a pane, the shim verifies the tmux server's PID/start-time/socket
-inode identity and verifies that the exact window belongs to the exact session.
-Current incarnation validation uses Linux `/proc` and fails closed elsewhere.
+`backend` is a shared topology kind (`tmux` or `herdr`); the `tmux*` fields then
+name that backend's socket, server incarnation, session (Herdr workspace) and
+window (Herdr tab). The server owns project → session and workspace → window
+mappings. Before allocating a pane, the shim verifies the server incarnation and
+that the exact window belongs to the exact session.
 Placement never uses cwd or tmux display names. Both root agents and history forks
 allocate a pane in the supplied window, overriding legacy source-window placement.
 After allocation, Linux launches best-effort tile the new pane's window so repeated

@@ -30,7 +30,7 @@ test("installed shim and passive job helper resolve the compiled shared package"
       "--experimental-strip-types",
       "--input-type=module",
       "-e",
-      `await import(${JSON.stringify(`file://${artifact}/shim/tmux-fork.js`)}); await import(${JSON.stringify(`file://${artifact}/extension/job-terminal.ts`)});`,
+      `await import(${JSON.stringify(`file://${artifact}/shim/fork-launch.js`)}); await import(${JSON.stringify(`file://${artifact}/extension/job-terminal.ts`)});`,
     ],
     { encoding: "utf8", env: { PATH: process.env.PATH } },
   );
