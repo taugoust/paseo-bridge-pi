@@ -71,14 +71,14 @@ export function createBtwEndpoint(
           if (!identity || !active?.btw || !validateBtwEnvelope(frame, identity, wireType))
             throw new Error("Invalid identity");
           id = frame.id;
-          let data;
+          let data,
+            failed = false,
+            failure;
           try {
             data = await active.btw(frame.request);
           } catch (error) {
-            // Managed archive reap blockers reach Paseo. Other wires stay generic.
-            if (wireType === "managed_archive" && error instanceof Error)
-              refusal = error.message.slice(0, 1024);
-            throw error;
+            failed = true;
+            failure = error;
           }
           const current = callbacks()?.btwIdentity?.();
           if (
@@ -88,6 +88,12 @@ export function createBtwEndpoint(
             )
           )
             throw new Error("Stale identity");
+          if (failed) {
+            // Managed archive reap blockers reach Paseo. Other wires stay generic.
+            if (wireType === "managed_archive" && failure instanceof Error)
+              refusal = failure.message.slice(0, 1024);
+            throw failure;
+          }
           const output = JSON.stringify({
             v: 1,
             type: wireType,

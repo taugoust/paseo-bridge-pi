@@ -25,6 +25,7 @@ test("managed archive awaits parent reap, retains normal exits and makes one att
   const prior = global.__paeManagedArchiveV1;
   const transport = new BridgeTransport("parent-session", join(root, "bridge.sock"));
   let calls = 0,
+    rotate: (() => void) | undefined,
     blocked = true,
     hold = true;
   const entered = Promise.withResolvers<void>(),
@@ -47,6 +48,7 @@ test("managed archive awaits parent reap, retains normal exits and makes one att
     runtimeId: "exact-runtime",
     workerEpoch: "c".repeat(32),
   };
+  let published = identity;
   global.__paeManagedArchiveV1 = {
     protocol: 1,
     sessionId: identity.sessionId,
@@ -54,6 +56,7 @@ test("managed archive awaits parent reap, retains normal exits and makes one att
     async archive(input: unknown) {
       assert.deepEqual(input, expected);
       calls++;
+      rotate?.();
       if (blocked) throw new Error("Running owned jobs block reap");
       if (hold) {
         entered.resolve();
@@ -68,7 +71,7 @@ test("managed archive awaits parent reap, retains normal exits and makes one att
       attached() {},
       detached() {},
       error() {},
-      managedArchiveIdentity: () => identity,
+      managedArchiveIdentity: () => published,
       managedArchive: (request) => runManagedArchive(request, identity.sessionId),
     });
     transport.start();
@@ -126,9 +129,16 @@ test("managed archive awaits parent reap, retains normal exits and makes one att
       { message: "Invalid BTW response" },
     );
     assert.equal(calls, 1, "an unauthenticated request gets only the generic refusal");
+    rotate = () => (published = { ...identity, capability: "0".repeat(64) });
+    await assert.rejects(hook({ agent: { id: "child" } }), {
+      message: "Control operation failed. Refresh before retrying",
+    });
+    assert.equal(calls, 2, "a refusal after the capability rotates stays generic");
+    rotate = undefined;
+    published = identity;
     await put("child", { ...child, workerEpoch: undefined });
     await assert.rejects(hook({ agent: { id: "child" } }));
-    assert.equal(calls, 1, "missing launch epoch cannot reach parent authority");
+    assert.equal(calls, 2, "missing launch epoch cannot reach parent authority");
     await put("child", child);
     blocked = false;
     let settled = false;
@@ -139,7 +149,7 @@ test("managed archive awaits parent reap, retains normal exits and makes one att
     assert.equal(settled, false, "archive cannot report success before native reap completes");
     finished.resolve();
     await closing;
-    assert.equal(calls, 2);
+    assert.equal(calls, 3);
     hold = false;
     // Exercise the same retirement function session_shutdown uses on a real normal exit.
     const childFile = join(registry, "child.json"),
@@ -172,7 +182,7 @@ test("managed archive awaits parent reap, retains normal exits and makes one att
     await hook({ agent: { id: "child" } });
     assert.equal(
       calls,
-      3,
+      4,
       "normal exit retains exact unreaped identity for explicit parent archive",
     );
     let attempts = 0;
@@ -199,7 +209,7 @@ test("managed archive awaits parent reap, retains normal exits and makes one att
       processStartToken: "stale",
     });
     await assert.rejects(hook({ agent: { id: "child" } }));
-    assert.equal(calls, 3, "dead parent cannot authorize a retry");
+    assert.equal(calls, 4, "dead parent cannot authorize a retry");
   } finally {
     transport.close();
     global.__paeManagedArchiveV1 = prior;
