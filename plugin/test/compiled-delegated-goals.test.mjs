@@ -866,10 +866,10 @@ test("unavailable child capability disables execution without disabling metadata
   );
 });
 
-test("duplicate trimmed task descriptions are rejected locally before a mutation", async () => {
+test("active Goals accept additions and reject duplicate task descriptions", async () => {
   const h = harness();
   const calls = [];
-  const goal = entry("duplicate");
+  const goal = entry("duplicate", "active");
   goal.tasks = [{ id: "task-1", text: " Verify permissions ", status: "pending" }];
   const props = {
     registry: { version: 1, revision: 1, entries: [goal] },
@@ -903,6 +903,7 @@ test("duplicate trimmed task descriptions are rejected locally before a mutation
   assert.equal(calls.length, 0);
   textbox(nodes, "Subtask").props.onChangeText("  Verify identities  ");
   nodes = h.draw(props);
+  assert.equal(textbox(nodes, "Subtask").props.editable, true);
   assert.equal(button(nodes, "Save task").props.disabled, false);
   button(nodes, "Save task").props.onPress();
   await tick();

@@ -604,12 +604,7 @@ function DelegatedGoalsDocument({
     if (name === "answer" && (!goal?.child || goal.status !== "active")) return false;
     if (
       name === "add_task" &&
-      (!goal ||
-        taskCapacity ||
-        !taskDraft ||
-        duplicateTask ||
-        goal.status === "active" ||
-        terminal(goal))
+      (!goal || taskCapacity || !taskDraft || duplicateTask || terminal(goal))
     )
       return false;
     if (goal) setSelected(goal.id);
@@ -1372,7 +1367,7 @@ function DelegatedGoalsDocument({
             </Metadata>
           </PressableRow>
         ) : null}
-        {!goal.assigned && !terminal(goal) && goal.status !== "active" && !addingTask ? (
+        {!goal.assigned && !terminal(goal) && !addingTask ? (
           <PressableRow
             colors={colors}
             accessibilityRole="button"
@@ -1397,21 +1392,6 @@ function DelegatedGoalsDocument({
             </Metadata>
           </PressableRow>
         ) : null}
-        {!goal.assigned && goal.status === "active" ? (
-          <View
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 10,
-              paddingVertical: 10,
-              borderTopWidth: 1,
-              borderTopColor: colors.border,
-            }}
-          >
-            <Icon name="Plus" size={14} color={colors.foregroundMuted} />
-            <Metadata colors={colors}>{t("Pause the goal to add tasks")}</Metadata>
-          </View>
-        ) : null}
         {addingTask && !goal.assigned ? (
           <View
             style={{ gap: 8, paddingTop: 10, borderTopWidth: 1, borderTopColor: colors.border }}
@@ -1420,7 +1400,7 @@ function DelegatedGoalsDocument({
               accessibilityLabel={t("Subtask")}
               value={taskText}
               onChangeText={setTaskText}
-              editable={!disabled && goal.status !== "active" && !terminal(goal)}
+              editable={!disabled && !terminal(goal)}
               maxLength={503}
               placeholder={t("Describe a task")}
               placeholderTextColor={colors.foregroundMuted}
@@ -1452,12 +1432,7 @@ function DelegatedGoalsDocument({
                     }
                   });
                 },
-                disabled ||
-                  taskCapacity ||
-                  goal.status === "active" ||
-                  terminal(goal) ||
-                  !taskDraft ||
-                  duplicateTask,
+                disabled || taskCapacity || terminal(goal) || !taskDraft || duplicateTask,
               )}
               {button(
                 "Cancel",
