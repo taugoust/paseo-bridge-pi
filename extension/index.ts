@@ -85,6 +85,13 @@ import {
 } from "./subagent-routing-operator.js";
 import { runSubagentRouting, subagentRoutingService } from "./subagent-routing.ts";
 import {
+  managedArchiveService,
+  managedArchiveSocketPath,
+  writeManagedArchiveDescriptor,
+  removeManagedArchiveDescriptor,
+  runManagedArchive,
+} from "./managed-archive.ts";
+import {
   isRuntimeReloadCommand,
   requireIdleReload,
   validateReloadPrompt,
@@ -1632,6 +1639,41 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
       revokeWorkflowsDescriptor();
     }
   }
+  function activeManagedArchiveDescriptor() {
+    const t = transport,
+      ctx = latestCtx,
+      agentId = currentAgentId;
+    if (!t?.connected || !ctx || !agentId || currentSessionFile !== t.sessionFile) return undefined;
+    const sessionId = ctx.sessionManager.getSessionId();
+    const service = managedArchiveService(sessionId);
+    if (!service) return undefined;
+    return {
+      version: 1 as const,
+      socketPath: managedArchiveSocketPath(t.pipePath),
+      capability: t.managedArchiveCapability,
+      agentId,
+      sessionId,
+      runtimeEpoch: t.operatorEpoch,
+      serviceEpoch: service.serviceEpoch,
+    };
+  }
+  function revokeManagedArchiveDescriptor() {
+    if (transport && currentAgentId)
+      removeManagedArchiveDescriptor(
+        path.join(os.homedir(), ".pi", "paseo-bridge"),
+        currentAgentId,
+        transport.operatorEpoch,
+      );
+  }
+  function publishManagedArchiveDescriptor() {
+    const descriptor = activeManagedArchiveDescriptor();
+    if (!descriptor) return revokeManagedArchiveDescriptor();
+    try {
+      writeManagedArchiveDescriptor(path.join(os.homedir(), ".pi", "paseo-bridge"), descriptor);
+    } catch {
+      revokeManagedArchiveDescriptor();
+    }
+  }
   function activeSubagentRoutingDescriptor() {
     const t = transport,
       ctx = latestCtx,
@@ -1751,6 +1793,7 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
     };
   }
   function publishAccountControlsDescriptor() {
+    publishManagedArchiveDescriptor();
     publishWorkflowsDescriptor();
     publishSubagentRoutingDescriptor();
     publishBtwDescriptor();
@@ -2053,6 +2096,12 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
           throw new Error("Workflow session changed");
         return result;
       },
+      managedArchiveIdentity() {
+        return activeManagedArchiveDescriptor();
+      },
+      managedArchive(request: any) {
+        return runManagedArchive(request, activeManagedArchiveDescriptor()?.sessionId);
+      },
       subagentRoutingIdentity() {
         return activeSubagentRoutingDescriptor();
       },
@@ -2249,6 +2298,7 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
         revokeBtwDescriptor();
         revokeWorkflowsDescriptor();
         revokeSubagentRoutingDescriptor();
+        revokeManagedArchiveDescriptor();
         for (const reject of [...pendingCommandReplies.values()])
           reject(
             "Paseo controller disconnected before the command completed. Its outcome is unknown.",
@@ -2274,6 +2324,7 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
     revokeBtwDescriptor();
     revokeWorkflowsDescriptor();
     revokeSubagentRoutingDescriptor();
+    revokeManagedArchiveDescriptor();
     providerReconnect.stop();
     cancelPendingRemoteUiRequests();
     preflightAbortController.abort();
@@ -2922,6 +2973,7 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
       revokeBtwDescriptor();
       revokeWorkflowsDescriptor();
       revokeSubagentRoutingDescriptor();
+      revokeManagedArchiveDescriptor();
       providerReconnect.stop();
       cancelPendingRemoteUiRequests();
       preflightAbortController.abort();

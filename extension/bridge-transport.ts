@@ -17,8 +17,11 @@ import {
 
 import { createBtwEndpoint, type BtwIdentity } from "./btw-operator.js";
 import { ENDPOINT_DRAIN_MS, retireEndpoint, retireServer } from "./endpoint-retirement.js";
+import { MANAGED_ARCHIVE_TIMEOUT_MS } from "./managed-archive.ts";
 
 type Callbacks = {
+  managedArchiveIdentity?(): BtwIdentity | undefined;
+  managedArchive?(request: unknown): Promise<unknown>;
   workflowsIdentity?(): BtwIdentity | undefined;
   workflows?(request: unknown): Promise<unknown>;
   subagentRoutingIdentity?(): BtwIdentity | undefined;
@@ -58,6 +61,11 @@ export class BridgeTransport {
     return `${this.pipePath}.harness-readonly-v2`;
   }
   private readonlySockets = new Set<net.Socket>();
+  private managedArchiveEndpoint?: ReturnType<typeof createBtwEndpoint>;
+  private _managedArchiveCapability?: string;
+  get managedArchiveCapability(): string {
+    return (this._managedArchiveCapability ??= randomBytes(32).toString("hex"));
+  }
   private workflowsEndpoint?: ReturnType<typeof createBtwEndpoint>;
   private subagentRoutingEndpoint?: ReturnType<typeof createBtwEndpoint>;
   private _subagentRoutingCapability?: string;
@@ -105,6 +113,7 @@ export class BridgeTransport {
     this._harnessReadOnlyCapability = randomBytes(32).toString("hex");
     this._accountControlsCapability = accountControlsCapability();
     this._subagentRoutingCapability = randomBytes(32).toString("hex");
+    this._managedArchiveCapability = randomBytes(32).toString("hex");
   }
 
   constructor(sessionFile: string, pipePath: string) {
@@ -271,6 +280,7 @@ export class BridgeTransport {
       retireEndpoint(this.btwEndpoint, drainMs),
       retireEndpoint(this.workflowsEndpoint, drainMs),
       retireEndpoint(this.subagentRoutingEndpoint, drainMs),
+      retireEndpoint(this.managedArchiveEndpoint, drainMs),
     ];
     this.snapshotServer = null;
     this.operatorServer = null;
@@ -279,6 +289,7 @@ export class BridgeTransport {
     this.btwEndpoint = undefined;
     this.workflowsEndpoint = undefined;
     this.subagentRoutingEndpoint = undefined;
+    this.managedArchiveEndpoint = undefined;
     await Promise.all(retiring);
     // Sockets of retired servers must not count against the new servers' limits.
     for (const sockets of [this.operatorSockets, this.readonlySockets, this.accountControlsSockets])
@@ -428,6 +439,21 @@ export class BridgeTransport {
   }
 
   private ensureAccountControlsEndpoint(): void {
+    if (!this.closed && !this.managedArchiveEndpoint)
+      this.managedArchiveEndpoint = createBtwEndpoint(
+        this.pipePath,
+        () => ({
+          btwIdentity: () => this.callbacks?.managedArchiveIdentity?.(),
+          btw: async (request) => {
+            if (!this.callbacks?.managedArchive) throw new Error("Managed archive unavailable");
+            return this.callbacks.managedArchive(request);
+          },
+          error: (error) => this.callbacks?.error(error),
+        }),
+        "managed_archive",
+        ".managed-archive",
+        MANAGED_ARCHIVE_TIMEOUT_MS,
+      );
     if (!this.closed && !this.btwEndpoint)
       this.btwEndpoint = createBtwEndpoint(this.pipePath, () => this.callbacks);
     if (!this.closed && !this.workflowsEndpoint)
@@ -628,6 +654,8 @@ export class BridgeTransport {
     this.workflowsEndpoint = undefined;
     this.subagentRoutingEndpoint?.close();
     this.subagentRoutingEndpoint = undefined;
+    this.managedArchiveEndpoint?.close();
+    this.managedArchiveEndpoint = undefined;
     this.btwEndpoint?.close();
     this.btwEndpoint = undefined;
     this.accountControlsServer?.close();

@@ -84,6 +84,7 @@ export function harnessRuntimeMetadata(env = process.env) {
     childId: value("PI_HARNESS_CHILD_ID"),
     attempt: value("PI_HARNESS_ATTEMPT"),
     controlSocket: value("PI_HARNESS_CONTROL_SOCKET"),
+    ...(value("PI_HARNESS_WORKER_EPOCH") ? { workerEpoch: value("PI_HARNESS_WORKER_EPOCH") } : {}),
   };
 }
 
