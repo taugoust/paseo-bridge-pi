@@ -145,6 +145,22 @@ export async function clearPaseoAgentPane(
   }
 }
 
+/** Normal exit is not reap. Retain managed launch identity for its exact parent's cleanup. */
+export function retireRuntimeRecord(file) {
+  try {
+    const record = JSON.parse(fs.readFileSync(file, "utf8"));
+    if (
+      record?.pid === process.pid &&
+      record.lifecycle !== "reaped" &&
+      record.managed !== true &&
+      !record.runtimeId
+    )
+      fs.unlinkSync(file);
+  } catch {
+    // Absent, stale, or replaced by a newer owner.
+  }
+}
+
 export function runtimeRegistryDirectory() {
   return path.join(os.homedir(), ".pi", "paseo-bridge", "runtimes");
 }

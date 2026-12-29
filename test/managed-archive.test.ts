@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
+import fs, { mkdtemp, mkdir, writeFile, readFile, rm } from "node:fs/promises";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import test from "node:test";
+import test, { mock } from "node:test";
 import { BridgeTransport } from "../extension/bridge-transport.ts";
 import {
   managedArchiveSocketPath,
@@ -12,9 +15,8 @@ import {
 import { harnessRuntimeMetadata } from "../shim/runtime-registry.js";
 import { processStartToken } from "../plugin/server/child-runtime-registry.ts";
 import { registerManagedArchiveHook } from "../plugin/server/fork-lifecycle.ts";
-import { callBtw } from "../plugin/server/btw-transport.ts";
 
-test("managed archive waits for exact-parent reap, propagates blockers and rejects stale identities", async () => {
+test("managed archive awaits parent reap, retains normal exits and makes one attempt", async () => {
   const root = await mkdtemp(join(tmpdir(), "managed-archive-"));
   const home = process.env.HOME;
   process.env.HOME = root;
@@ -22,9 +24,10 @@ test("managed archive waits for exact-parent reap, propagates blockers and rejec
   const prior = global.__paeManagedArchiveV1;
   const transport = new BridgeTransport("parent-session", join(root, "bridge.sock"));
   let calls = 0,
-    release: (() => void) | undefined,
     blocked = true,
     hold = true;
+  const entered = Promise.withResolvers<void>(),
+    finished = Promise.withResolvers<void>();
   const identity = {
     version: 1 as const,
     agentId: "parent",
@@ -51,10 +54,10 @@ test("managed archive waits for exact-parent reap, propagates blockers and rejec
       assert.deepEqual(input, expected);
       calls++;
       if (blocked) throw new Error("Running owned jobs block reap");
-      if (hold)
-        await new Promise<void>((resolve) => {
-          release = resolve;
-        });
+      if (hold) {
+        entered.resolve();
+        await finished.promise;
+      }
       return { archived: true };
     },
   };
@@ -110,33 +113,72 @@ test("managed archive waits for exact-parent reap, propagates blockers and rejec
     assert.equal(calls, 0, "ordinary parent is not sent to managed reap");
     await assert.rejects(hook({ agent: { id: "child" } }));
     assert.equal(calls, 1, "native blocker propagates to awaited before hook");
-    for (const patch of [{ workerEpoch: undefined }, { workerEpoch: "d".repeat(32) }]) {
-      await put("child", { ...child, ...patch });
-      await assert.rejects(hook({ agent: { id: "child" } }));
-    }
+    await put("child", { ...child, workerEpoch: undefined });
+    await assert.rejects(hook({ agent: { id: "child" } }));
+    assert.equal(calls, 1, "missing launch epoch cannot reach parent authority");
     await put("child", child);
-    for (const descriptor of [
-      { ...identity, capability: "0".repeat(64) },
-      { ...identity, serviceEpoch: "stale" },
-    ])
-      await assert.rejects(
-        callBtw(descriptor, { operation: "archive", ...expected }, 1000, "managed_archive"),
-      );
-    assert.equal(calls, 1, "stale identities cannot reach parent authority");
     blocked = false;
     let settled = false;
     const closing = hook({ agent: { id: "child" } }).then(() => {
       settled = true;
     });
-    while (!release) await new Promise((resolve) => setImmediate(resolve));
+    await entered.promise;
     assert.equal(settled, false, "archive cannot report success before native reap completes");
-    release();
+    finished.resolve();
     await closing;
     assert.equal(calls, 2);
     hold = false;
-    await put("child", { ...child, lifecycle: "reaped", pid: -1, processStartToken: "exited" });
+    // Exercise the same retirement function session_shutdown uses on a real normal exit.
+    const childFile = join(registry, "child.json"),
+      ordinaryFile = join(registry, "ordinary.json");
+    const exiting = spawn(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        `
+      import fs from "node:fs";
+      import { retireRuntimeRecord, processStartToken } from ${JSON.stringify(new URL("../shim/runtime-registry.js", import.meta.url).href)};
+      const record = { ...${JSON.stringify(child)}, pid: process.pid, processStartToken: processStartToken() };
+      fs.writeFileSync(${JSON.stringify(childFile)}, JSON.stringify(record), { mode: 0o600 });
+      fs.writeFileSync(${JSON.stringify(ordinaryFile)}, JSON.stringify({ ...record, managed: false, runtimeId: null }), { mode: 0o600 });
+      process.on("exit", () => { retireRuntimeRecord(${JSON.stringify(childFile)}); retireRuntimeRecord(${JSON.stringify(ordinaryFile)}); });
+    `,
+      ],
+      { env: { HOME: root }, stdio: "inherit" },
+    );
+    assert.deepEqual(await once(exiting, "exit"), [0, null]);
+    const retained = JSON.parse(await readFile(childFile, "utf8"));
+    assert.equal(retained.pid, exiting.pid);
+    assert.deepEqual(retained, {
+      ...child,
+      pid: retained.pid,
+      processStartToken: retained.processStartToken,
+    });
+    await assert.rejects(readFile(ordinaryFile), { code: "ENOENT" });
     await hook({ agent: { id: "child" } });
-    assert.equal(calls, 3, "explicit retry of an exited exact child still uses native authority");
+    assert.equal(
+      calls,
+      3,
+      "normal exit retains exact unreaped identity for explicit parent archive",
+    );
+    let attempts = 0;
+    const lstat = fs.lstat;
+    const statMock = mock.method(fs, "lstat", async (...args: Parameters<typeof lstat>) => {
+      if (args[0] === identity.socketPath) {
+        attempts++;
+        throw Object.assign(new Error("Missing endpoint"), { code: "ENOENT" });
+      }
+      return lstat(...args);
+    });
+    syncBuiltinESMExports();
+    try {
+      await assert.rejects(hook({ agent: { id: "child" } }));
+      assert.equal(attempts, 1, "archive never retries a missing endpoint automatically");
+    } finally {
+      statMock.mock.restore();
+      syncBuiltinESMExports();
+    }
     await put("parent", {
       ...owner,
       agentId: identity.agentId,

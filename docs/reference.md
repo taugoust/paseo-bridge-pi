@@ -304,9 +304,11 @@ capability-authenticated endpoint. Existing cleanup blockers refuse the archive.
 The parent retains graceful shutdown, session saving, flock death checks, systemd
 scope cleanup and guarded viewer removal on tmux and Herdr. The bridge never
 sends a managed child the ordinary owner-exit request or kills its pane directly.
-Hiding a view or disconnecting Paseo does not reap a worker. Missing parent
-control or epoch identity requires updating/reloading the parent and relaunching
-the child rather than falling back to direct pane removal.
+Hiding a view or disconnecting Paseo does not reap a worker. Normal exit retains
+the unresolved managed launch identity without claiming reap or a cleanup seal.
+Archive makes one parent request. A failed request requires an explicit retry.
+Missing parent control or epoch identity requires updating/reloading the parent
+and relaunching the child rather than falling back to direct pane removal.
 
 Trusted launchers may supply `PI_HARNESS_RUNTIME_ID`,
 `PI_HARNESS_PARENT_SESSION_ID`, `PI_HARNESS_TASK_ID`, `PI_HARNESS_GROUP_ID`,

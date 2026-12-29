@@ -19,6 +19,7 @@ import {
   assertNoLiveRuntimeOwner,
   processStartToken,
   harnessRuntimeMetadata,
+  retireRuntimeRecord,
   markPaseoAgentPane,
   clearPaseoAgentPane,
   validRuntimeReapingEvent,
@@ -2441,16 +2442,6 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
     }
   }
 
-  function removeRuntimeRecord(sessionFile: string): void {
-    try {
-      const destination = runtimeRecordFile(sessionFile);
-      const record = JSON.parse(fs.readFileSync(destination, "utf8"));
-      if (record?.pid === process.pid && record.lifecycle !== "reaped") fs.unlinkSync(destination);
-    } catch {
-      // absent, stale, or replaced by a newer owner
-    }
-  }
-
   function agentMapKey(sessionFile: string): string {
     const resolved = path.resolve(sessionFile);
     return process.platform === "win32" ? resolved.toLowerCase() : resolved;
@@ -2981,7 +2972,7 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
       transport = null;
     } else {
       discardRetainedBridge();
-      if (currentSessionFile) removeRuntimeRecord(currentSessionFile);
+      if (currentSessionFile) retireRuntimeRecord(runtimeRecordFile(currentSessionFile));
       await markPaneOwner(false);
       stopServer();
     }

@@ -10,7 +10,7 @@ import {
   readAccountControlsDescriptor,
   validateAccountControlsDescriptor,
 } from "./account-controls-transport.ts";
-import { callBtw } from "./btw-transport.ts";
+import { callBtwOnce } from "./btw-transport.ts";
 
 /** Resolve only the exact live direct parent. Native reap retains all lifetime authority. */
 export async function archiveManagedRuntime(agentId: string) {
@@ -60,7 +60,7 @@ export async function archiveManagedRuntime(agentId: string) {
   };
   if (!validateManagedArchiveRequest(request))
     throw new Error("Managed archive identity is incomplete");
-  const result = await callBtw(
+  const result = await callBtwOnce(
     descriptor,
     { operation: "archive", ...request },
     MANAGED_ARCHIVE_TIMEOUT_MS,
