@@ -14,6 +14,7 @@ import {
 } from "../extension/managed-archive.ts";
 import { harnessRuntimeMetadata } from "../shim/runtime-registry.js";
 import { processStartToken } from "../plugin/server/child-runtime-registry.ts";
+import { callBtwOnce } from "../plugin/server/btw-transport.ts";
 import { registerManagedArchiveHook } from "../plugin/server/fork-lifecycle.ts";
 
 test("managed archive awaits parent reap, retains normal exits and makes one attempt", async () => {
@@ -111,8 +112,20 @@ test("managed archive awaits parent reap, retains normal exits and makes one att
     });
     await hook({ agent: { id: "parent" } });
     assert.equal(calls, 0, "ordinary parent is not sent to managed reap");
-    await assert.rejects(hook({ agent: { id: "child" } }));
+    await assert.rejects(hook({ agent: { id: "child" } }), {
+      message: "Running owned jobs block reap",
+    });
     assert.equal(calls, 1, "native blocker propagates to awaited before hook");
+    await assert.rejects(
+      callBtwOnce(
+        { ...identity, capability: "0".repeat(64) },
+        { operation: "archive", ...expected },
+        2_000,
+        "managed_archive",
+      ),
+      { message: "Invalid BTW response" },
+    );
+    assert.equal(calls, 1, "an unauthenticated request gets only the generic refusal");
     await put("child", { ...child, workerEpoch: undefined });
     await assert.rejects(hook({ agent: { id: "child" } }));
     assert.equal(calls, 1, "missing launch epoch cannot reach parent authority");

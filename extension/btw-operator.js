@@ -59,7 +59,8 @@ export function createBtwEndpoint(
       if (nl < 0) return;
       received = true;
       void (async () => {
-        let id = "invalid";
+        let id = "invalid",
+          refusal;
         try {
           if (nl !== buffer.length - 1) throw new Error("Invalid frame");
           const frame = JSON.parse(
@@ -70,7 +71,15 @@ export function createBtwEndpoint(
           if (!identity || !active?.btw || !validateBtwEnvelope(frame, identity, wireType))
             throw new Error("Invalid identity");
           id = frame.id;
-          const data = await active.btw(frame.request);
+          let data;
+          try {
+            data = await active.btw(frame.request);
+          } catch (error) {
+            // Managed archive reap blockers reach Paseo. Other wires stay generic.
+            if (wireType === "managed_archive" && error instanceof Error)
+              refusal = error.message.slice(0, 1024);
+            throw error;
+          }
           const current = callbacks()?.btwIdentity?.();
           if (
             !current ||
@@ -95,7 +104,7 @@ export function createBtwEndpoint(
           socket.end(`${output}\n`);
         } catch {
           socket.end(
-            `${JSON.stringify({ v: 1, type: wireType, id, success: false, error: "Control operation failed. Refresh before retrying" })}\n`,
+            `${JSON.stringify({ v: 1, type: wireType, id, success: false, error: refusal || "Control operation failed. Refresh before retrying" })}\n`,
           );
         }
       })().catch(() => socket.destroy());
