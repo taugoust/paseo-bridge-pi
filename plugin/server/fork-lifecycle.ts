@@ -1,26 +1,25 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
-import { findForkRuntimeRecord, killForkPaneForAgent } from "./fork-runtime.js";
+import { closeArchivedRuntime, findArchiveRuntimeRecord } from "./fork-runtime.js";
 
 type ArchiveServer = Pick<PluginServerContext, "addHook">;
-type ArchiveOptions = Parameters<typeof killForkPaneForAgent>[1];
+type ArchiveOptions = Parameters<typeof closeArchivedRuntime>[1] & {
+  findRuntimeRecord?: typeof findArchiveRuntimeRecord;
+};
 type Cleanup = (agentId: string) => unknown;
 
-export async function reconcileForkArchive(agentId: string, options: ArchiveOptions = {}) {
-  const record = (options.findRuntimeRecord ?? findForkRuntimeRecord)(agentId);
-  if (!record) return "not-fork";
+export async function reconcileArchive(agentId: string, options: ArchiveOptions = {}) {
+  const record = (options.findRuntimeRecord ?? findArchiveRuntimeRecord)(agentId);
+  if (!record) return "unregistered";
   try {
-    return (await killForkPaneForAgent(agentId, { ...options, runtimeRecord: record }))
-      ? "killed"
+    return (await closeArchivedRuntime(agentId, { ...options, runtimeRecord: record }))
+      ? "closed"
       : "stale";
   } catch {
     return "stale";
   }
 }
 
-export function registerForkArchiveHook(
-  server: ArchiveServer,
-  cleanup: Cleanup = reconcileForkArchive,
-) {
+export function registerArchiveHook(server: ArchiveServer, cleanup: Cleanup = reconcileArchive) {
   return server.addHook("agent.archive.after", async ({ agent }) => {
     await cleanup(agent.id);
   });

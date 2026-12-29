@@ -27,6 +27,7 @@ type Callbacks = {
   btw?(request: unknown): Promise<unknown>;
   command(value: any): Promise<void>;
   forkSnapshot?(): unknown;
+  archive?(request: string): boolean;
   attached(): void;
   detached(): void;
   error(error: unknown): void;
@@ -48,6 +49,7 @@ type Callbacks = {
 export class BridgeTransport {
   private server: net.Server | null = null;
   private snapshotServer: net.Server | null = null;
+  private archiveServer: net.Server | null = null;
   private operatorServer: net.Server | null = null;
   private operatorSockets = new Set<net.Socket>();
   private readonlyServer: net.Server | null = null;
@@ -119,6 +121,7 @@ export class BridgeTransport {
     this.callbacks = callbacks;
     if (this.server) {
       this.ensureForkSnapshotEndpoint();
+      this.ensureArchiveEndpoint();
       this.ensureOperatorEndpoint();
       this.ensureReadonlyEndpoint();
       this.ensureAccountControlsEndpoint();
@@ -138,6 +141,7 @@ export class BridgeTransport {
       } catch {}
     }
     this.ensureForkSnapshotEndpoint();
+    this.ensureArchiveEndpoint();
     this.ensureOperatorEndpoint();
     this.ensureReadonlyEndpoint();
     this.ensureAccountControlsEndpoint();
@@ -577,6 +581,24 @@ export class BridgeTransport {
     });
   }
 
+  /** Archive asks this owner to quit normally. The connection stays open until the process exits. */
+  private ensureArchiveEndpoint(): void {
+    if (this.archiveServer || this.closed) return;
+    const socketPath = `${this.pipePath}.archive`;
+    fs.rmSync(socketPath, { force: true });
+    this.archiveServer = net.createServer((socket) => {
+      socket.on("error", (error) => this.callbacks?.error(error));
+      socket.once("data", (chunk) => {
+        const accepted = this.callbacks?.archive?.(String(chunk)) === true;
+        socket.write(`${JSON.stringify({ success: accepted })}\n`);
+        if (accepted) socket.unref();
+        else socket.end();
+      });
+    });
+    this.archiveServer.on("error", (error) => this.callbacks?.error(error));
+    this.archiveServer.listen(socketPath, () => fs.chmodSync(socketPath, 0o600));
+  }
+
   send(value: unknown): void {
     if (!this.connected) return;
     try {
@@ -596,6 +618,8 @@ export class BridgeTransport {
     this.server = null;
     this.snapshotServer?.close();
     this.snapshotServer = null;
+    this.archiveServer?.close();
+    this.archiveServer = null;
     this.operatorServer?.close();
     this.operatorServer = null;
     this.readonlyServer?.close();
@@ -621,6 +645,7 @@ export class BridgeTransport {
       try {
         fs.unlinkSync(`${this.pipePath}.fork`);
       } catch {}
+      fs.rmSync(`${this.pipePath}.archive`, { force: true });
       try {
         fs.unlinkSync(permissionGateOperatorSocketPath(this.pipePath));
       } catch {}

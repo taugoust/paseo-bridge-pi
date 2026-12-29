@@ -1,29 +1,15 @@
-import { createHash } from "node:crypto";
+import { topologyKinds } from "@taugoust/pi-terminal/topology";
 
-type Placement = {
-  tmuxSocket?: string;
-  tmuxServerId?: string;
-  tmuxWindowId?: string;
-  backend?: "hc";
-  workspaceId?: string;
-};
+type Placement = { projected?: boolean; workspaceId?: string };
+const kinds = topologyKinds.join("|");
+const projectedWorkspace = new RegExp(`^wks_(?:${kinds})_[a-f0-9]{24}$`);
 
 export function workspaceIdForPlacement(placement: Placement): string {
-  if (placement.backend === "hc") {
-    if (!/^wks_herdr_[a-f0-9]{24}$/.test(placement.workspaceId ?? ""))
-      throw new Error("Current hc projected workspace identity is unavailable. Refusing import");
-    return placement.workspaceId!;
-  }
-  const { tmuxSocket, tmuxServerId, tmuxWindowId } = placement;
-  if (!tmuxSocket || !tmuxServerId || !/^@\d+$/.test(tmuxWindowId ?? "")) {
+  if (!projectedWorkspace.test(placement.workspaceId ?? ""))
     throw new Error(
-      "Current tmux workspace identity is unavailable. Refusing a topology import without --workspace-id",
+      "Current terminal workspace identity is unavailable. Refusing a topology import without --workspace-id",
     );
-  }
-  return `wks_tmux_${createHash("sha256")
-    .update(JSON.stringify([tmuxSocket, tmuxServerId, tmuxWindowId]))
-    .digest("hex")
-    .slice(0, 24)}`;
+  return placement.workspaceId!;
 }
 
 export function paseoImportArgs(input: {
@@ -41,23 +27,22 @@ export function paseoImportArgs(input: {
     "--cwd",
     input.cwd,
     "--json",
-    ...(input.topology || input.placement.backend === "hc"
+    ...(input.topology || input.placement.projected
       ? ["--workspace-id", workspaceIdForPlacement(input.placement)]
       : []),
     ...(input.host ? ["--host", input.host] : []),
   ];
 }
 
+const workspaceRejection = new RegExp(
+  `Import requires an explicit projected [^\\n]*workspaceId|(?:Workspace|Project) not found:\\s*(?:wks|prj)_(?:${kinds})_`,
+  "i",
+);
+
 /** Workspace rejection happens before import allocation. Do not retry unknown
  * CLI failures or ambiguous successful responses that may already have imported. */
 export function retryableWorkspaceImportFailure(code: number | null, output: string): boolean {
-  return (
-    code !== null &&
-    code !== 0 &&
-    /Import requires an explicit projected (?:tmux|hc\/Herdr) workspaceId|(?:Workspace|Project) not found:\s*(?:wks_(?:tmux|herdr)_|prj_(?:tmux|herdr)_)/i.test(
-      output,
-    )
-  );
+  return code !== null && code !== 0 && workspaceRejection.test(output);
 }
 
 type ImportedAgentPage = {

@@ -14,17 +14,16 @@ import {
   assertRuntimeNotReaped,
   matchingRuntimeRecords,
 } from "./runtime-registry.js";
-import { parseTmuxTarget } from "./tmux-target.js";
+import { parseTerminalTarget } from "./terminal-target.js";
 import { topologyRelay } from "./topology-relay.js";
 import { createForkedSession, resolveForkPlan } from "./fork-support.js";
 import {
   findSourcePane,
   forkStartupTimeoutMs,
-  killTmuxPane,
   launchForkTui,
   pipePathForAgent,
   selectForkTuiBin,
-} from "./tmux-fork.js";
+} from "./fork-launch.js";
 
 const CONNECT_TIMEOUT_MS = 500;
 const TAKEOVER_POLL_MS = 1000;
@@ -373,7 +372,7 @@ function forkAwarePassthrough() {
     try {
       socket = await waitForSocket(launched.socketPath);
     } catch (error) {
-      await killTmuxPane(launched.paneId, { socketPath: launched.tmuxSocket });
+      await launched.backend.closePane(launched.server, launched.paneId);
       throw error;
     }
 
@@ -495,7 +494,7 @@ async function main() {
       records: runtimeRecords,
     });
   }
-  const target = parseTmuxTarget();
+  const target = parseTerminalTarget();
   if (target) {
     takeoverPaths = []; // The topology relay launches and owns the terminal Pi itself.
     await topologyRelay({ target, args, sessionFile, waitForSocket });

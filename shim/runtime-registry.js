@@ -1,9 +1,10 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { terminal } from "./terminal.js";
+import { terminals } from "../plugin/server/terminal.js";
+import { processStartToken, runtimeOwnerMayBeAlive } from "../plugin/server/fork-runtime.js";
+export { processStartToken, runtimeOwnerMayBeAlive } from "../plugin/server/fork-runtime.js";
 import crypto from "node:crypto";
-import { tmuxServerIdentity } from "./tmux-target.js";
 
 /** Allocation claim survives an uncertain launcher crash. A published bridge
  * releases it; a stale claim requires explicit operator/harness reconciliation. */
@@ -86,17 +87,16 @@ export function harnessRuntimeMetadata(env = process.env) {
   };
 }
 
-function validPaneOwner(placement, agentId, identity) {
-  return (
-    placement.backend !== "hc" &&
-    placement.tmuxSocket &&
-    /^%\d+$/.test(placement.tmuxPane ?? "") &&
+function ownerBackend(presentation, agentId, identity) {
+  const backend = terminals[presentation?.backend];
+  return backend?.capabilities.guardedMutations === "atomic" &&
     (agentId == null || /^[a-zA-Z0-9_-]+$/.test(agentId)) &&
     Number.isSafeInteger(identity.pid) &&
     identity.pid > 0 &&
     typeof identity.startToken === "string" &&
     /^[a-f0-9-]+:\d+$/.test(identity.startToken)
-  );
+    ? backend
+    : undefined;
 }
 
 function paneOwnerTags(agentId, identity) {
@@ -108,16 +108,16 @@ function paneOwnerTags(agentId, identity) {
 }
 
 export async function markPaseoAgentPane(
-  placement,
+  presentation,
   agentId,
-  backend = terminal,
   identity = { pid: process.pid, startToken: processStartToken() },
 ) {
-  if (!validPaneOwner(placement, agentId, identity)) return false;
+  const backend = ownerBackend(presentation, agentId, identity);
+  if (!backend) return false;
   try {
     return await backend.setPaneTags(
-      placement.tmuxSocket,
-      placement.tmuxPane,
+      presentation.socketPath,
+      presentation.paneId,
       paneOwnerTags(agentId, identity),
     );
   } catch {
@@ -126,64 +126,22 @@ export async function markPaseoAgentPane(
 }
 
 export async function clearPaseoAgentPane(
-  placement,
+  presentation,
   agentId,
-  backend = terminal,
   identity = { pid: process.pid, startToken: processStartToken() },
 ) {
-  if (!validPaneOwner(placement, agentId, identity)) return false;
+  const backend = ownerBackend(presentation, agentId, identity);
+  if (!backend) return false;
   try {
     return await backend.setPaneTags(
-      placement.tmuxSocket,
-      placement.tmuxPane,
+      presentation.socketPath,
+      presentation.paneId,
       { "@paseo_agent_id": null, "@paseo_pi_agent_pid": null, "@paseo_pi_agent_start_token": null },
       { tags: paneOwnerTags(agentId ?? "", identity) },
     );
   } catch {
     return false;
   }
-}
-
-export async function resolveTmuxIdentity(
-  env = process.env,
-  backend = terminal,
-  realpath = fs.realpathSync,
-) {
-  let socket = env.TMUX?.split(",", 1)[0]?.trim();
-  const pane = env.TMUX_PANE?.trim();
-  if (!socket || !/^%[0-9]+$/.test(pane ?? "")) return {};
-  try {
-    socket = realpath(socket);
-  } catch {
-    return {};
-  }
-  let details;
-  try {
-    details = await backend.inspectPaneDetails(socket, pane, ["@pi_infrastructure"]);
-  } catch {
-    return {};
-  }
-  if (!details) return {};
-  const [sessionId, windowId] = details.containerPath;
-  const { paneId, serverProcessId: serverPid } = details;
-  const infrastructure = details.tags["@pi_infrastructure"];
-  if (!/^\$[0-9]+$/.test(sessionId) || !/^@[0-9]+$/.test(windowId) || paneId !== pane) return {};
-  let serverId;
-  if (Number.isSafeInteger(serverPid) && serverPid > 0) {
-    try {
-      serverId = tmuxServerIdentity(Number(serverPid), socket);
-    } catch {
-      /* unavailable or unsupported server identity */
-    }
-  }
-  return {
-    tmuxSocket: socket,
-    tmuxSessionId: sessionId,
-    tmuxWindowId: windowId,
-    tmuxPane: paneId,
-    ...(serverId ? { tmuxServerId: serverId } : {}),
-    ...(infrastructure === "1" ? { infrastructure: true } : {}),
-  };
 }
 
 export function runtimeRegistryDirectory() {
@@ -209,34 +167,6 @@ export function readRuntimeRecords(directory = runtimeRegistryDirectory()) {
       }
       return record;
     });
-}
-
-export function processStartToken(pid = process.pid) {
-  if (process.platform !== "linux") return null;
-  try {
-    const stat = fs.readFileSync(`/proc/${pid}/stat`, "utf8");
-    const fields = stat
-      .slice(stat.lastIndexOf(")") + 2)
-      .trim()
-      .split(/\s+/);
-    const boot = fs.readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim();
-    return `${boot}:${fields[19]}`;
-  } catch {
-    return null;
-  }
-}
-
-export function runtimeOwnerMayBeAlive(record, options = {}) {
-  if (!Number.isSafeInteger(record.pid) || record.pid < 1) return true;
-  const kill = options.kill ?? process.kill;
-  try {
-    kill(record.pid, 0);
-  } catch (error) {
-    return error.code !== "ESRCH";
-  }
-  const startToken = (options.processStartToken ?? processStartToken)(record.pid);
-  // Old records and platforms without start tokens remain conservative.
-  return !record.processStartToken || !startToken || record.processStartToken === startToken;
 }
 
 export function matchingRuntimeRecords(sessionFile, agentId, records = readRuntimeRecords()) {

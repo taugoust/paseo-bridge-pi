@@ -1,16 +1,11 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { terminal } from "./terminal.js";
-import { parseTmuxTarget, validateTmuxTarget } from "./tmux-target.js";
+import { terminals } from "../plugin/server/terminal.js";
+import { parseTerminalTarget, validateTerminalTarget } from "./terminal-target.js";
 import { assertNoLiveRuntimeOwner } from "./runtime-registry.js";
 import { findSourcePane } from "../plugin/server/fork-runtime.js";
-export {
-  findSourcePane,
-  findForkRuntimeRecord,
-  killTmuxPane,
-  killForkPaneForAgent,
-} from "../plugin/server/fork-runtime.js";
+export { findSourcePane } from "../plugin/server/fork-runtime.js";
 
 const DEFAULT_FORK_START_TIMEOUT_MS = 120_000;
 const MAX_FORK_START_TIMEOUT_MS = 600_000;
@@ -96,10 +91,9 @@ export function buildTuiShellCommand(input) {
 }
 
 export async function launchForkTui(input, options = {}) {
-  const backend = options.terminal ?? terminal;
   const sourcePane = input.sourcePane ?? (await findSourcePane(input.sourceSessionFile, options));
-  const target = input.target ?? parseTmuxTarget();
-  if (target) await validateTmuxTarget(target, options);
+  const target = input.target ?? parseTerminalTarget();
+  if (target) await validateTerminalTarget(target, options);
   const socketPath = input.socketPath ?? pipePathForAgent(input.agentId);
   assertNoLiveRuntimeOwner(input.forkSessionFile, { agentId: input.agentId });
   try {
@@ -116,23 +110,22 @@ export async function launchForkTui(input, options = {}) {
     forkCreated: input.forkCreated,
     target,
   });
-  const tmuxSocket = target?.tmuxSocket ?? sourcePane.socketPath;
+  const backend = target ? terminals[target.backend] : sourcePane.backend;
+  const server = target?.tmuxSocket ?? sourcePane.server;
   const launch = { cwd: input.cwd, command, observeProcess: false };
   const { paneId } =
     target || input.placement === "pane"
-      ? await backend.createPane(
-          tmuxSocket,
-          target ? `${target.tmuxSessionId}:${target.tmuxWindowId}` : sourcePane.windowId,
-          { ...launch, detached: true },
-        )
-      : await backend.createContainer(tmuxSocket, sourcePane.rootId, launch);
-  if (!/^%\d+$/.test(paneId)) throw new Error("tmux did not return the forked Pi pane id");
-  if (process.platform === "linux") {
+      ? await backend.createPane(server, target?.tmuxWindowId ?? sourcePane.containerId, {
+          ...launch,
+          detached: true,
+        })
+      : await backend.createContainer(server, sourcePane.rootId, launch);
+  if (backend.capabilities.layout === "tiled") {
     // Layout is presentation, not launch authority: keep the owned TUI if a
     // concurrent resize/removal makes this best-effort operation fail.
     try {
-      await backend.setLayout(tmuxSocket, paneId, "tiled");
+      await backend.setLayout(server, paneId, "tiled");
     } catch {}
   }
-  return { paneId, socketPath, sourcePane, tmuxSocket };
+  return { paneId, socketPath, sourcePane, backend, server };
 }

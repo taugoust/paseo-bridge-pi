@@ -139,7 +139,7 @@ test("a second controller is rejected without disrupting the retained controller
   }
 });
 
-test("read-only native fork snapshot works while Paseo controller remains attached", async () => {
+test("fork snapshot and archive exit requests work while Paseo controller remains attached", async () => {
   const f = await fixture();
   try {
     const manifest = {
@@ -148,9 +148,11 @@ test("read-only native fork snapshot works while Paseo controller remains attach
       messages: [{ role: "assistant", content: [{ type: "toolCall", id: "pending" }] }],
     };
     let detached = 0;
+    const archived: unknown[] = [];
     f.transport.bind({
       command: async (cmd) => f.transport.send({ id: cmd.id, owner: "controller" }),
       forkSnapshot: () => manifest,
+      archive: (request) => archived.push(request) > 0 && request === "agent\n",
       attached() {},
       detached() {
         detached++;
@@ -164,6 +166,14 @@ test("read-only native fork snapshot works while Paseo controller remains attach
     });
     await once(observer, "end");
     assert.deepEqual(JSON.parse(payload).data, manifest);
+    for (const request of ["other\n", "agent\n"]) {
+      const peer = net.connect(`${f.socketPath}.archive`);
+      peer.write(request);
+      const [reply] = await once(peer, "data");
+      assert.equal(JSON.parse(String(reply)).success, request === "agent\n");
+      peer.destroy();
+    }
+    assert.deepEqual(archived, ["other\n", "agent\n"]);
     assert.equal(detached, 0);
     assert.equal(f.transport.connected, true);
     f.client.write('{"id":99,"type":"get_state"}\n');

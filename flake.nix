@@ -8,7 +8,7 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
     pi-agent-extensions = {
-      url = "github:taugoust/pi-agent-extensions/6f6c8a629cfb86ccba8e49f6f0e6c439b98bbefc";
+      url = "github:taugoust/pi-agent-extensions/fb8e80878544eebe03be4a8749c1049bfd1af138";
       flake = false;
     };
     paseo.url = "github:taugoust/paseo/pi-integration";

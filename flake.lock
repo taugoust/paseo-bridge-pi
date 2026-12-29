@@ -54,17 +54,17 @@
     "pi-agent-extensions": {
       "flake": false,
       "locked": {
-        "lastModified": 1798540212,
-        "narHash": "sha256-tw08C4yh5H9eitOJd+rz0N1TsJHT7zNvXOX3ynToHS0=",
+        "lastModified": 1798551396,
+        "narHash": "sha256-rPB/5tUstlgqu7ab99xtEJ3yOJ2ClIvNGv7zDk9eaVg=",
         "owner": "taugoust",
         "repo": "pi-agent-extensions",
-        "rev": "6f6c8a629cfb86ccba8e49f6f0e6c439b98bbefc",
+        "rev": "fb8e80878544eebe03be4a8749c1049bfd1af138",
         "type": "github"
       },
       "original": {
         "owner": "taugoust",
         "repo": "pi-agent-extensions",
-        "rev": "6f6c8a629cfb86ccba8e49f6f0e6c439b98bbefc",
+        "rev": "fb8e80878544eebe03be4a8749c1049bfd1af138",
         "type": "github"
       }
     },
