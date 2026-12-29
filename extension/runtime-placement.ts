@@ -44,6 +44,7 @@ export async function resolveRuntimePlacement(
     }
   } else ref = environmentPaneRef(env);
   if (!ref) return {};
+  const projected = env.PASEO_TERMINAL_TOPOLOGY === "1";
   if (ref.backend !== "hc") {
     let pane;
     try {
@@ -58,9 +59,10 @@ export async function resolveRuntimePlacement(
       terminalTopologyId(kind, ref.backend, pane.presentation.socketPath, pane.serverId, part);
     return {
       presentation: pane.presentation,
-      projected: true,
-      projectId: id("prj", pane.sessionId),
-      workspaceId: id("wks", pane.containerId),
+      projected,
+      ...(projected
+        ? { projectId: id("prj", pane.sessionId), workspaceId: id("wks", pane.containerId) }
+        : {}),
       ...(pane.tags["@pi_infrastructure"] === "1" ? { infrastructure: true } : {}),
     };
   }
@@ -91,7 +93,9 @@ export async function resolveRuntimePlacement(
   }
   return {
     presentation: { backend: "hc", socketPath, address, ...(herdr ? { herdr } : {}) },
-    projected: true,
-    ...(herdr ? { projectId: herdrProjectId(herdr), workspaceId: herdrWorkspaceId(herdr) } : {}),
+    projected,
+    ...(projected && herdr
+      ? { projectId: herdrProjectId(herdr), workspaceId: herdrWorkspaceId(herdr) }
+      : {}),
   };
 }

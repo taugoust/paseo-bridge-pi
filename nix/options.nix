@@ -54,6 +54,11 @@ in
     type = types.bool;
     default = false;
   };
+  topology.enable = mkOption {
+    type = types.bool;
+    default = false;
+    description = "Project native Linux terminal topology. Requires an explicitly unsafe root launcher.";
+  };
   rootTrustMode = mkOption {
     type = types.enum [
       "supervised"

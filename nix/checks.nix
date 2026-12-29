@@ -38,6 +38,7 @@ let
     assert fails { passwordFile = "/nix/store/secret"; } "environment";
     assert fails { passwordFile = "relative"; } "environment";
     assert fails { rootTrustMode = "implicit"; } "shimEnvironment";
+    assert fails { topology = true; } "shimEnvironment";
     assert fails { supervisedLauncher = "relative"; } "shimEnvironment";
     assert fails { startTimeoutMs = 999; } "shimEnvironment";
     assert fails { startTimeoutMs = 600001; } "shimEnvironment";

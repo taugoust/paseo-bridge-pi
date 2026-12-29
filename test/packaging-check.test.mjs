@@ -55,6 +55,7 @@ test("generated RPC wrapper preserves explicit extensions, quoting, and environm
   ]);
   assert.deepEqual(peer.env, {
     PASEO_CLI: "/fixture/paseo/bin/paseo",
+    PASEO_TERMINAL_TOPOLOGY: "0",
     PI_PASEO_BRIDGE_DEFAULT_AUTO_CONNECT: "0",
     PI_PASEO_BRIDGE_IMPORT_SESSIONS: "0",
     PI_PASEO_BRIDGE_GENERATE_TITLES: "1",

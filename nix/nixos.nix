@@ -25,6 +25,10 @@ in
         assertion = integration.pluginSettings.paseo-permission-gate.enabled;
         message = "paseo-bridge-pi provider shim requires the bridge Paseo plugin enabled";
       }
+      {
+        assertion = !cfg.topology.enable || pkgs.stdenv.hostPlatform.isLinux;
+        message = "paseo-bridge-pi topology is Linux-only";
+      }
     ];
   };
 }

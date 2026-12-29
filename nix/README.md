@@ -65,7 +65,8 @@ paseo-bridge-pi.inputs.pi-agent-extensions.follows = "pi-agent-extensions";
     importSessions = true;
     generateTitles = true;
     debug = false;
-    rootTrustMode = "unsafe";
+    topology.enable = true;
+    rootTrustMode = "unsafe"; # topology roots currently require this opt-in
     supervisedLauncher = "/run/current-system/sw/bin/pi";
     unsafeLauncher = "/run/current-system/sw/bin/pi-unsafe";
     startTimeoutMs = 120000; # 1000..600000
@@ -81,21 +82,22 @@ paseo-bridge-pi.inputs.pi-agent-extensions.follows = "pi-agent-extensions";
 
 `package` and `nodejs` are injectable. All launcher/extension options above are
 required absolute strings; `rpcExtensions = []` is a deliberate explicit choice.
-The constructor takes the same options except `enable`/`integration` and requires `pkgs`.
+The constructor takes the same options except `enable`/`integration` and uses
+`topology = true` instead of `topology.enable`. It requires `pkgs`.
 
 `integration` (or the constructor result) exposes:
 
-| Attribute         | Meaning                                                                          |
-| ----------------- | -------------------------------------------------------------------------------- |
-| `package`         | Pi package artifact; add to your native Pi package list                          |
-| `rpcPackage`      | `bin/pi-paseo`: fixed environment and explicit RPC extensions                    |
-| `shimPackage`     | `bin/pi-paseo-shim`: provider, with fixed launcher trust                         |
-| `environment`     | Shared bridge/endpoint/defaults environment; safe as input to wrapped Pi         |
-| `shimEnvironment` | Shared environment plus shim-only root trust, launcher paths and startup timeout |
-| `extensionPath`   | Explicit bridge `extension/index.ts`                                             |
-| `pluginPath`      | Native Paseo plugin directory                                                    |
-| `providerCommand` | List for native `agents.providers.pi.command`                                    |
-| `pluginSettings`  | Fragment for native `plugins`                                                    |
+| Attribute         | Meaning                                                                           |
+| ----------------- | --------------------------------------------------------------------------------- |
+| `package`         | Pi package artifact; add to your native Pi package list                           |
+| `rpcPackage`      | `bin/pi-paseo`: fixed environment and explicit RPC extensions                     |
+| `shimPackage`     | `bin/pi-paseo-shim`: provider, with fixed launcher trust                          |
+| `environment`     | Shared bridge/endpoint/defaults/topology environment; safe as input to wrapped Pi |
+| `shimEnvironment` | Shared environment plus shim-only root trust, launcher paths and startup timeout  |
+| `extensionPath`   | Explicit bridge `extension/index.ts`                                              |
+| `pluginPath`      | Native Paseo plugin directory                                                     |
+| `providerCommand` | List for native `agents.providers.pi.command`                                     |
+| `pluginSettings`  | Fragment for native `plugins`                                                     |
 
 Host-owned native integration, for example. The bridge plugin is required with the provider shim because it handles agent archive events and removes only the panes of verified bridge-owned Pi sessions:
 
@@ -135,6 +137,7 @@ let
     inherit pkgs;
     paseoPackage = myNativePaseo;
     rootTrustMode = "unsafe";
+    topology = true;
     supervisedLauncher = "${piWithPaseo}/bin/pi";
     unsafeLauncher = "${piWithPaseo}/bin/pi-unsafe";
     rpcExecutable = "${piWithPaseo}/bin/pi-unsafe";
@@ -181,7 +184,8 @@ is lazy on the corresponding wrapper outputs, not the constructor attrset.
   extension omitted from this list is **not** recovered from Pi's settings.
 - Fork launchers and root trust are declared, never inferred from ambient PATH.
   Supervised source forks stay supervised; unsafe source forks stay unsafe.
-  Server-directed topology roots require explicit unsafe trust.
+  Linux topology currently supports only an explicitly unsafe root. Setting
+  `rootTrustMode = "supervised"` is supported with topology disabled.
 - Native Paseo owns plugin loading/compilation (including its plugin SDK,
   React/React Native, TanStack Query and zod), auth, endpoint config and services.
   Pi supplies its extension SDK/pi-ai; Node >=22 runs the shim; tmux is a host
@@ -212,7 +216,8 @@ is lazy on the corresponding wrapper outputs, not the constructor attrset.
 | `paseoPackage`                              | Pins `PASEO_CLI` used by extension and shim CLI requests                                                                                                   |
 | `host`                                      | `PASEO_HOST` selects native CLI import/inspect and connection endpoint                                                                                     |
 | `passwordFile`                              | Existing `readPaseoPassword()` reads runtime secret, after native inline-env precedence                                                                    |
-| `rootTrustMode`                             | `PI_PASEO_ROOT_TUI_KIND`; declares root launcher trust                                                                                                     |
+| `topology.enable`                           | `PASEO_TERMINAL_TOPOLOGY` gates native projection and workspace imports for tmux, Herdr and hc                                                             |
+| `rootTrustMode`                             | `PI_PASEO_ROOT_TUI_KIND`; constructor enforces explicit unsafe topology root                                                                               |
 | `supervisedLauncher` / `unsafeLauncher`     | `PI_PASEO_TUI_BIN` / `PI_PASEO_UNSAFE_TUI_BIN` select trust-matched fork executable paths                                                                  |
 | `startTimeoutMs`                            | `PI_PASEO_FORK_START_TIMEOUT_MS` consumed by fork startup wait                                                                                             |
 | `rpcExecutable`                             | Pinned RPC wrapper exec target (`PI_REAL_BIN` points at that wrapper)                                                                                      |
