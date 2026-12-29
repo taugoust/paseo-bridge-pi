@@ -39,8 +39,5 @@ export async function runManagedArchive(request: any, sessionId: string | undefi
     input.serviceEpoch !== service.serviceEpoch
   )
     throw new Error("Managed archive identity changed");
-  const result = await service.archive(input);
-  if (managedArchiveService(sessionId) !== service || result?.archived !== true)
-    throw new Error("Managed archive was not confirmed by the current parent");
-  return result;
+  return service.archive(input);
 }

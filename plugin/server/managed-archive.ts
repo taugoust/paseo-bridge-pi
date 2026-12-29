@@ -1,10 +1,6 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
-import {
-  MANAGED_ARCHIVE_TIMEOUT_MS,
-  managedArchiveSocketPath,
-  validateManagedArchiveRequest,
-} from "../shared/managed-archive.ts";
+import { MANAGED_ARCHIVE_TIMEOUT_MS, managedArchiveSocketPath } from "../shared/managed-archive.ts";
 import { readPrivateChildRuntimes, processStartToken } from "./child-runtime-registry.ts";
 import {
   readAccountControlsDescriptor,
@@ -29,8 +25,6 @@ export async function archiveManagedRuntime(agentId: string) {
   if (
     children.length !== 1 ||
     parents.length !== 1 ||
-    child.managed !== true ||
-    !["active", "reaped"].includes(child.lifecycle) ||
     parent.lifecycle !== "active" ||
     typeof parent.agentId !== "string" ||
     !Number.isSafeInteger(parent.pid) ||
@@ -58,8 +52,6 @@ export async function archiveManagedRuntime(agentId: string) {
     runtimeId: child.runtimeId,
     workerEpoch: child.workerEpoch,
   };
-  if (!validateManagedArchiveRequest(request))
-    throw new Error("Managed archive identity is incomplete");
   const result = await callBtwOnce(
     descriptor,
     { operation: "archive", ...request },
