@@ -408,7 +408,17 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
   let samplingPlacement = false;
   async function samplePlacement(): Promise<RuntimePlacement> {
     const epoch = sessionEpoch;
-    const placement = await resolveRuntimePlacement(process.env, runtimePlacement);
+    let previous = runtimePlacement;
+    if (!previous && currentSessionFile) {
+      try {
+        const saved = JSON.parse(fs.readFileSync(runtimeRecordFile(currentSessionFile), "utf8"));
+        if (saved.pid === process.pid && saved.processStartToken === paneOwnerIdentity.startToken)
+          previous = saved;
+      } catch {
+        /* No committed presentation for this owner yet. */
+      }
+    }
+    const placement = await resolveRuntimePlacement(process.env, previous);
     if (epoch === sessionEpoch && !lifecycleClosed) runtimePlacement = placement;
     return placement;
   }
@@ -2288,7 +2298,9 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
   ): Promise<void> {
     const epoch = sessionEpoch;
     try {
-      const placement = observed ?? (await samplePlacement());
+      const placement = reapedRuntime
+        ? (observed ?? runtimePlacement ?? {})
+        : (observed ?? (await samplePlacement()));
       if (epoch !== sessionEpoch || lifecycleClosed || currentSessionFile !== sessionFile) return;
       fs.mkdirSync(runtimeRegistryDir, { recursive: true, mode: 0o700 });
       fs.chmodSync(runtimeRegistryDir, 0o700);

@@ -1,5 +1,5 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
-import { findForkRuntimeRecord, killForkPaneForAgent } from "../../shim/tmux-fork.js";
+import { findForkRuntimeRecord, killForkPaneForAgent } from "./fork-runtime.js";
 
 type ArchiveServer = Pick<PluginServerContext, "addHook">;
 type ArchiveOptions = Parameters<typeof killForkPaneForAgent>[1];
