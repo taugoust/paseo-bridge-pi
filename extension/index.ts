@@ -19,6 +19,7 @@ import {
   assertNoLiveRuntimeOwner,
   processStartToken,
   harnessRuntimeMetadata,
+  retireRuntimeRecord,
   markPaseoAgentPane,
   clearPaseoAgentPane,
   validRuntimeReapingEvent,
@@ -84,6 +85,13 @@ import {
   writeSubagentRoutingDescriptor,
 } from "./subagent-routing-operator.js";
 import { runSubagentRouting, subagentRoutingService } from "./subagent-routing.ts";
+import {
+  managedArchiveService,
+  managedArchiveSocketPath,
+  writeManagedArchiveDescriptor,
+  removeManagedArchiveDescriptor,
+  runManagedArchive,
+} from "./managed-archive.ts";
 import {
   isRuntimeReloadCommand,
   requireIdleReload,
@@ -1632,6 +1640,41 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
       revokeWorkflowsDescriptor();
     }
   }
+  function activeManagedArchiveDescriptor() {
+    const t = transport,
+      ctx = latestCtx,
+      agentId = currentAgentId;
+    if (!t?.connected || !ctx || !agentId || currentSessionFile !== t.sessionFile) return undefined;
+    const sessionId = ctx.sessionManager.getSessionId();
+    const service = managedArchiveService(sessionId);
+    if (!service) return undefined;
+    return {
+      version: 1 as const,
+      socketPath: managedArchiveSocketPath(t.pipePath),
+      capability: t.managedArchiveCapability,
+      agentId,
+      sessionId,
+      runtimeEpoch: t.operatorEpoch,
+      serviceEpoch: service.serviceEpoch,
+    };
+  }
+  function revokeManagedArchiveDescriptor() {
+    if (transport && currentAgentId)
+      removeManagedArchiveDescriptor(
+        path.join(os.homedir(), ".pi", "paseo-bridge"),
+        currentAgentId,
+        transport.operatorEpoch,
+      );
+  }
+  function publishManagedArchiveDescriptor() {
+    const descriptor = activeManagedArchiveDescriptor();
+    if (!descriptor) return revokeManagedArchiveDescriptor();
+    try {
+      writeManagedArchiveDescriptor(path.join(os.homedir(), ".pi", "paseo-bridge"), descriptor);
+    } catch {
+      revokeManagedArchiveDescriptor();
+    }
+  }
   function activeSubagentRoutingDescriptor() {
     const t = transport,
       ctx = latestCtx,
@@ -1751,6 +1794,7 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
     };
   }
   function publishAccountControlsDescriptor() {
+    publishManagedArchiveDescriptor();
     publishWorkflowsDescriptor();
     publishSubagentRoutingDescriptor();
     publishBtwDescriptor();
@@ -2053,6 +2097,12 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
           throw new Error("Workflow session changed");
         return result;
       },
+      managedArchiveIdentity() {
+        return activeManagedArchiveDescriptor();
+      },
+      managedArchive(request: any) {
+        return runManagedArchive(request, activeManagedArchiveDescriptor()?.sessionId);
+      },
       subagentRoutingIdentity() {
         return activeSubagentRoutingDescriptor();
       },
@@ -2249,6 +2299,7 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
         revokeBtwDescriptor();
         revokeWorkflowsDescriptor();
         revokeSubagentRoutingDescriptor();
+        revokeManagedArchiveDescriptor();
         for (const reject of [...pendingCommandReplies.values()])
           reject(
             "Paseo controller disconnected before the command completed. Its outcome is unknown.",
@@ -2274,6 +2325,7 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
     revokeBtwDescriptor();
     revokeWorkflowsDescriptor();
     revokeSubagentRoutingDescriptor();
+    revokeManagedArchiveDescriptor();
     providerReconnect.stop();
     cancelPendingRemoteUiRequests();
     preflightAbortController.abort();
@@ -2387,16 +2439,6 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
       fs.renameSync(temporary, destination);
     } catch (err) {
       debugLog(`could not write runtime record: ${String(err)}`);
-    }
-  }
-
-  function removeRuntimeRecord(sessionFile: string): void {
-    try {
-      const destination = runtimeRecordFile(sessionFile);
-      const record = JSON.parse(fs.readFileSync(destination, "utf8"));
-      if (record?.pid === process.pid && record.lifecycle !== "reaped") fs.unlinkSync(destination);
-    } catch {
-      // absent, stale, or replaced by a newer owner
     }
   }
 
@@ -2922,6 +2964,7 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
       revokeBtwDescriptor();
       revokeWorkflowsDescriptor();
       revokeSubagentRoutingDescriptor();
+      revokeManagedArchiveDescriptor();
       providerReconnect.stop();
       cancelPendingRemoteUiRequests();
       preflightAbortController.abort();
@@ -2929,7 +2972,7 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
       transport = null;
     } else {
       discardRetainedBridge();
-      if (currentSessionFile) removeRuntimeRecord(currentSessionFile);
+      if (currentSessionFile) retireRuntimeRecord(runtimeRecordFile(currentSessionFile));
       await markPaneOwner(false);
       stopServer();
     }

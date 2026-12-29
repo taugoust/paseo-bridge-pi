@@ -26,7 +26,7 @@ export function callBtw(
 ): Promise<unknown> {
   return retryWhileEndpointRestarts(() => callBtwOnce(d, request, timeoutMs, wireType));
 }
-function callBtwOnce(
+export function callBtwOnce(
   d: BtwDescriptor,
   request: Record<string, unknown>,
   timeoutMs: number,

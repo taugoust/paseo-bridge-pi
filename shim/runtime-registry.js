@@ -84,6 +84,7 @@ export function harnessRuntimeMetadata(env = process.env) {
     childId: value("PI_HARNESS_CHILD_ID"),
     attempt: value("PI_HARNESS_ATTEMPT"),
     controlSocket: value("PI_HARNESS_CONTROL_SOCKET"),
+    ...(value("PI_HARNESS_WORKER_EPOCH") ? { workerEpoch: value("PI_HARNESS_WORKER_EPOCH") } : {}),
   };
 }
 
@@ -141,6 +142,22 @@ export async function clearPaseoAgentPane(
     );
   } catch {
     return false;
+  }
+}
+
+/** Normal exit is not reap. Retain managed launch identity for its exact parent's cleanup. */
+export function retireRuntimeRecord(file) {
+  try {
+    const record = JSON.parse(fs.readFileSync(file, "utf8"));
+    if (
+      record?.pid === process.pid &&
+      record.lifecycle !== "reaped" &&
+      record.managed !== true &&
+      !record.runtimeId
+    )
+      fs.unlinkSync(file);
+  } catch {
+    // Absent, stale, or replaced by a newer owner.
   }
 }
 

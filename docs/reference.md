@@ -285,7 +285,7 @@ When a TUI launcher is configured, the provider shim recognizes the chat-history
 
 - **Fork in new tab** creates a pane in the source agent's tmux window or Herdr tab because Paseo assigns both agents to the same workspace.
 - **Fork in new workspace** creates a window in the source agent's tmux session, or a tab in its Herdr workspace, because Paseo assigns a different workspace.
-- **Archiving** a fork, or a root in a terminal workspace Paseo projects, asks that Pi to quit normally through its private `<bridge socket>.archive` endpoint, after the plugin verified the exact recorded pane and owner. tmux owners are verified by their own pane tags, Herdr owners by the registry PID/start token at the exact observed placement. Once the process has exited, a pane that is still open, such as the shell a root was started from, is closed. Harness-managed runtimes are never asked. Paseo daemon downtime or restart leaves the pane running and reconnectable.
+- **Archiving** a fork, or a root in a terminal workspace Paseo projects, asks that Pi to quit normally through its private `<bridge socket>.archive` endpoint, after the plugin verified the exact recorded pane and owner. tmux owners are verified by their own pane tags, Herdr owners by the registry PID/start token at the exact observed placement. Once the process has exited, a pane that is still open, such as the shell a root was started from, is closed. Harness-managed runtimes use their parent's native reap path instead, as described below. Paseo daemon downtime or restart leaves the pane running and reconnectable.
 
 The fork is created when the draft is submitted, not when the Fork menu item is clicked. The bridge removes Paseo's text history from the forwarded prompt because the native Pi branch already contains that context. An attachment-only submission creates an idle fork; a submitted message starts the new branch with that message.
 
@@ -298,13 +298,22 @@ If the native context ends midway through a tool-call batch, the snapshot rolls 
 A harness-owned child uses the normal **interactive Pi TUI bridge**, not a second
 RPC Pi or a terminal-console agent. The harness's control extension uses its own
 socket; Paseo retains the bridge's single controller socket. Completing a turn
-leaves the TUI alive and idle. Harness children are excluded from archive
-shutdown and pane cleanup: hiding, archiving, or disconnecting Paseo must not reap
-them. Explicit pane reaping remains the harness's responsibility.
+leaves the TUI alive and idle. Archiving a child or closing its own terminal tab
+awaits its direct parent's exact-child native reap through a separate private,
+capability-authenticated endpoint. Existing cleanup blockers refuse the archive.
+The parent retains graceful shutdown, session saving, flock death checks, systemd
+scope cleanup and guarded viewer removal on tmux and Herdr. The bridge never
+sends a managed child the ordinary owner-exit request or kills its pane directly.
+Hiding a view or disconnecting Paseo does not reap a worker. Normal exit retains
+the unresolved managed launch identity without claiming reap or a cleanup seal.
+Archive makes one parent request. A failed request requires an explicit retry.
+Missing parent control or epoch identity requires updating/reloading the parent
+and relaunching the child rather than falling back to direct pane removal.
 
 Trusted launchers may supply `PI_HARNESS_RUNTIME_ID`,
 `PI_HARNESS_PARENT_SESSION_ID`, `PI_HARNESS_TASK_ID`, `PI_HARNESS_GROUP_ID`,
-`PI_HARNESS_CHILD_ID`, `PI_HARNESS_ATTEMPT`, and `PI_HARNESS_CONTROL_SOCKET`.
+`PI_HARNESS_CHILD_ID`, `PI_HARNESS_ATTEMPT`, `PI_HARNESS_WORKER_EPOCH`, and
+`PI_HARNESS_CONTROL_SOCKET`.
 The bridge publishes only these allowlisted harness fields (never control tokens)
 in its private version-2 runtime records. Records also carry a Linux boot/start
 identity when available and the shared `@taugoust/pi-terminal` `presentation` of

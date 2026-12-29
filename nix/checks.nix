@@ -73,7 +73,7 @@ pkgs.runCommand "paseo-bridge-pi-pure-helpers"
       test/session-projection.test.ts test/prompt-admission.test.ts \
       test/prompt-dispatch.test.ts \
       test/session-model-request.test.ts test/import-placement.test.ts \
-      test/fork-launch.test.ts test/terminal-target.test.ts test/runtime-registry.test.ts test/fork-lifecycle.test.ts \
+      test/fork-launch.test.ts test/terminal-target.test.ts test/runtime-registry.test.ts test/fork-lifecycle.test.ts test/managed-archive.test.ts \
       test/subagent-task-projection.test.ts \
       plugin/test/jobs-pages.test.ts plugin/test/agent-directory.test.ts \
       plugin/test/subagent-pages.test.ts plugin/test/subagent-descendants.test.ts plugin/test/child-runtime-registry.test.ts \

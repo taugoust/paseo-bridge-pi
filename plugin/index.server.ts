@@ -25,7 +25,7 @@ import { btwStatusRpc, btwControlRpc } from "./shared/btw";
 import { accountControlsStatusRpc, accountControlsSwitchRpc } from "./shared/account-controls";
 import { piMemoryRpc } from "./shared/memory";
 import { createMemoryHandlers } from "./server/memory";
-import { registerArchiveHook } from "./server/fork-lifecycle";
+import { registerArchiveHook, registerManagedArchiveHook } from "./server/fork-lifecycle";
 
 export default function contribute(server: PluginServerContext) {
   server.registerSettings(workSourceSettings);
@@ -54,7 +54,11 @@ export default function contribute(server: PluginServerContext) {
   server.handle(accountControlsStatusRpc, accountControls.status);
   server.handle(accountControlsSwitchRpc, accountControls.switch);
   server.handle(piMemoryRpc, createMemoryHandlers());
-  const cleanups = [registerIndependentAgents(server), registerArchiveHook(server)];
+  const cleanups = [
+    registerIndependentAgents(server),
+    registerArchiveHook(server),
+    registerManagedArchiveHook(server),
+  ];
   return () => {
     for (const cleanup of cleanups) cleanup();
   };

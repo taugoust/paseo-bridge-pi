@@ -26,7 +26,13 @@ export function btwDescriptorPath(baseDir, agentId) {
     `${createHash("sha256").update(agentId).digest("hex")}.accounts.json`,
   );
 }
-export function createBtwEndpoint(pipePath, callbacks, wireType = "btw", suffix = ".btw") {
+export function createBtwEndpoint(
+  pipePath,
+  callbacks,
+  wireType = "btw",
+  suffix = ".btw",
+  timeoutMs = 5000,
+) {
   const socketPath = `${pipePath}${suffix}`,
     sockets = new Set();
   try {
@@ -40,7 +46,7 @@ export function createBtwEndpoint(pipePath, callbacks, wireType = "btw", suffix 
     sockets.add(socket);
     socket.on("close", () => sockets.delete(socket));
     socket.on("error", () => {});
-    socket.setTimeout(5000, () => socket.destroy());
+    socket.setTimeout(timeoutMs, () => socket.destroy());
     let buffer = Buffer.alloc(0),
       received = false;
     socket.on("data", (chunk) => {
@@ -126,6 +132,7 @@ const OPERATIONS = {
   btw: BTW_OPERATIONS,
   workflows: [...BTW_OPERATIONS, "review"],
   subagent_routing: ["snapshot", "providers", "set"],
+  managed_archive: ["archive"],
 };
 export function validateBtwEnvelope(value, identity, wireType = "btw") {
   if (
