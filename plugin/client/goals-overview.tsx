@@ -404,7 +404,7 @@ export function GoalsOverview({
                     : wait.until
                       ? `Waits until ${goalWaitDate(wait.until, Date.now(), locale)}`
                       : bucket === "paused" && goal.status === "paused"
-                        ? "Ready · not running"
+                        ? goal.waiting || "Ready · not running"
                         : goal.waiting || activity?.text || goal.status.replaceAll("_", " ")}
               </Text>
             ) : null}

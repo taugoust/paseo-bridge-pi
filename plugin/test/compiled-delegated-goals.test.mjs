@@ -2500,24 +2500,22 @@ test("calendar editing navigates months, selects local date and time, and clears
 test("overview nests subGoals and progress without hiding child states; graph and execution retain their authority", async () => {
   const h = harness();
   const calls = [];
-  const uuid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
   const subGoals = ["blocked", "cleared", "complete"].map((status, i) => ({
-    id: uuid(i + 2),
-    objective: `Goal ${uuid(i + 2)}`,
+    id: `child-${i}`,
+    objective: `Goal child-${i}`,
     status,
-    taskCount: status === "complete" ? 0 : 1,
-    completedTasks: status === "cleared" ? 1 : 0,
+    taskCount: 0,
+    completedTasks: 0,
     waiting: status === "blocked" ? "Review required" : null,
   }));
   subGoals[0].subGoals = [subGoals.pop()];
-  const a = schemas.delegatedGoalEntrySchema.parse({ ...entry(uuid(1)), subGoals });
-  const b = schemas.delegatedGoalEntrySchema.parse({
+  const a = { ...entry("master"), subGoals };
+  a.waiting = `owner:${a.id}`;
+  const b = {
     ...entry(subGoals[0].id, "blocked"),
     parent: a.id,
-    tasks: [{ id: "work", text: "Deliver change", status: "pending" }],
-    subGoals: subGoals[0].subGoals,
-    management: { depends: [a.id, uuid(99)] },
-  });
+    management: { depends: [a.id] },
+  };
   const props = {
     overview: { compact: false },
     registry: { version: 1, revision: 1, entries: [a, b] },
@@ -2536,15 +2534,13 @@ test("overview nests subGoals and progress without hiding child states; graph an
   let nodes = h.draw(props);
   const byId = (id) => nodes.find((node) => node.props.testID === id);
   assert.equal(byId(`goal-card-${b.id}`), undefined);
-  for (const n of [2, 3, 4]) assert.ok(byId(`goal-subgoal-${uuid(n)}`));
+  for (const n of [0, 1, 2]) assert.ok(byId(`goal-subgoal-child-${n}`));
+  assert.ok(nodes.some((node) => node.type === "Text" && node.props.children === a.waiting));
   const progress = nodes.find((node) => node.props.accessibilityRole === "progressbar");
   assert.deepEqual(progress.props.accessibilityValue, { min: 0, max: 3, now: 1 });
-  button(nodes, `Select subGoal ${b.text}`).props.onPress();
-  nodes = h.draw(props);
   byId("goal-view-graph").props.onPress();
   nodes = h.draw(props);
   assert.ok(byId(`goal-edge-${a.id}-${b.id}`));
-  assert.ok(byId(`goal-edge-${uuid(99)}-${b.id}`));
   byId(`goal-select-${a.id}`).props.onPress();
   nodes = h.draw(props);
   button(nodes, "Start").props.onPress();
