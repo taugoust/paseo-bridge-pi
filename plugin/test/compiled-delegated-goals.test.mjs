@@ -2493,11 +2493,27 @@ test("calendar editing navigates months, selects local date and time, and clears
   }
 });
 
-test("overview selection and graph are read-only; explicit execution reuses revision-bound controls and stale locks", async () => {
+test("overview nests subGoals and progress without hiding child states; graph and execution retain their authority", async () => {
   const h = harness();
   const calls = [];
-  const a = entry("a"),
-    b = { ...entry("b"), management: { depends: ["a", "unknown"] } };
+  const uuid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+  const subGoals = ["blocked", "cleared", "complete"].map((status, i) => ({
+    id: uuid(i + 2),
+    objective: `Goal ${uuid(i + 2)}`,
+    status,
+    taskCount: status === "complete" ? 0 : 1,
+    completedTasks: status === "cleared" ? 1 : 0,
+    waiting: status === "blocked" ? "Review required" : null,
+  }));
+  subGoals[0].subGoals = [subGoals.pop()];
+  const a = schemas.delegatedGoalEntrySchema.parse({ ...entry(uuid(1)), subGoals });
+  const b = schemas.delegatedGoalEntrySchema.parse({
+    ...entry(subGoals[0].id, "blocked"),
+    parent: a.id,
+    tasks: [{ id: "work", text: "Deliver change", status: "pending" }],
+    subGoals: subGoals[0].subGoals,
+    management: { depends: [a.id, uuid(99)] },
+  });
   const props = {
     overview: { compact: false },
     registry: { version: 1, revision: 1, entries: [a, b] },
@@ -2515,31 +2531,43 @@ test("overview selection and graph are read-only; explicit execution reuses revi
   };
   let nodes = h.draw(props);
   const byId = (id) => nodes.find((node) => node.props.testID === id);
-  assert.ok(byId("goal-card-a"));
-  assert.equal(calls.length, 0);
+  assert.ok(byId(`goal-card-${a.id}`));
+  assert.equal(byId(`goal-card-${b.id}`), undefined);
+  for (const n of [2, 3, 4]) assert.ok(byId(`goal-subgoal-${uuid(n)}`));
+  for (const status of ["blocked", "cleared"])
+    assert.ok(nodes.some((node) => node.type === "Text" && node.props.children?.[0] === status));
+  assert.deepEqual(
+    byId(`goal-rollup-${a.id}`).props.children.props.children.filter(Number.isInteger),
+    [1, 3, 1, 2],
+  );
+  assert.equal(button(nodes, `Select subGoal ${subGoals[1].objective}`).props.disabled, true);
+  button(nodes, `Select subGoal ${b.text}`).props.onPress();
+  nodes = h.draw(props);
+  assert.ok(byId(`goal-related-${a.id}`));
   byId("goal-view-graph").props.onPress();
   nodes = h.draw(props);
-  assert.ok(byId("goal-edge-a-b"));
-  assert.ok(byId("goal-edge-unknown-b"));
-  byId("goal-select-a").props.onPress();
+  assert.ok(byId(`goal-edge-${a.id}-${b.id}`));
+  assert.ok(byId(`goal-edge-${uuid(99)}-${b.id}`));
+  byId(`goal-select-${a.id}`).props.onPress();
   nodes = h.draw(props);
   assert.equal(calls.length, 0, "selecting does not authorize execution");
-  const start = nodes.find(
-    (node) =>
-      node.type === "Pressable" && node.props.onPress && node.props.accessibilityLabel === "Start",
-  );
-  assert.ok(start);
-  start.props.onPress();
-  await tick();
+  button(nodes, "Start").props.onPress();
   assert.deepEqual(calls, [
-    { operation: "start", action: "goals.start", expectedGoalId: "a", expectedEntryRevision: 2 },
+    { operation: "start", action: "goals.start", expectedGoalId: a.id, expectedEntryRevision: 2 },
   ]);
   props.locked = true;
   nodes = h.draw(props);
   assert.equal(button(nodes, "Start").props.disabled, true);
   button(nodes, "Start").props.onPress();
-  await tick();
   assert.equal(calls.length, 1);
+  for (const entries of [[b], [a, b]]) {
+    props.registry.entries = entries;
+    h.remount();
+    nodes = h.draw(props);
+    textbox(nodes, "Search loaded Goal titles").props.onChangeText(b.text);
+    nodes = h.draw(props);
+    assert.ok(byId(`goal-card-${b.id}`));
+  }
 });
 
 test("compiled host view merges owners, filters cards, binds details/actions to the owner and reports failures", async () => {

@@ -16,6 +16,7 @@ import {
   goalRepoName,
   goalLane,
   goalWaits,
+  goalDescendants,
   projectGoals,
   layoutGoalGraph,
   goalGraphPath,
@@ -104,6 +105,11 @@ export function GoalsOverview({
     search,
     showDone: showDone || (phone && lane === "done"),
   });
+  const byGoal = new Map(entries.map((goal) => [goal.id, goal]));
+  const visible = (phone ? [lane] : goalLanes).flatMap((key) => projection.lanes[key]);
+  const nested = new Set(
+    visible.flatMap((goal) => goalDescendants(goal.subGoals).map((child) => child.id)),
+  );
   const title = (text: string, size = 14) => (
     <Text style={{ color: colors.foreground, fontSize: size, fontWeight: "600" }}>{text}</Text>
   );
@@ -182,13 +188,14 @@ export function GoalsOverview({
       )}
     </ScrollView>
   ) : null;
-  const related = (goal: Pick<DelegatedGoal, "id" | "management">) => {
+  const related = (goal: Pick<DelegatedGoal, "id" | "management" | "parent">) => {
     const blocks = entries.filter((other) => other.management?.depends?.includes(goal.id));
     const after = goal.management?.depends ?? [];
     return (
       <View style={{ gap: 8 }}>
         {(
           [
+            ["Parent", goal.parent ? [goal.parent] : []],
             ["Blocks", blocks.map((other) => other.id)],
             [phone ? "After" : "Depends on", after],
           ] as const
@@ -207,10 +214,7 @@ export function GoalsOverview({
                   style={{ minHeight: 36, justifyContent: "center", maxWidth: "100%" }}
                 >
                   <Text numberOfLines={2} style={{ color: blue, fontSize: 13 }}>
-                    {goalShortTitle(
-                      entries.find((other) => other.id === id)?.text ?? `Unknown Goal · ${id}`,
-                    )}{" "}
-                    ›
+                    {goalShortTitle(byGoal.get(id)?.text ?? `Unknown Goal · ${id}`)} ›
                   </Text>
                 </Pressable>
               ))}
@@ -220,7 +224,38 @@ export function GoalsOverview({
       </View>
     );
   };
+  const subGoalRows = (subGoals: NonNullable<DelegatedGoal["subGoals"]>): ReactNode => (
+    <View style={{ gap: 8, paddingLeft: 12, borderLeftWidth: 1, borderColor: colors.border }}>
+      {subGoals.map((child) => (
+        <View key={child.id} testID={`goal-subgoal-${child.id}`} style={{ gap: 6 }}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Select subGoal ${goalShortTitle(child.objective)}`}
+            disabled={!byGoal.has(child.id)}
+            onPress={() => select(child.id)}
+            style={{ minHeight: 36, gap: 4 }}
+          >
+            {title(goalShortTitle(child.objective), 13)}
+            <Text
+              style={{
+                color: child.status === "blocked" ? colors.statusDanger : colors.foregroundMuted,
+                fontSize: 12,
+              }}
+            >
+              {child.status.replaceAll("_", " ")} · {child.completedTasks}/{child.taskCount} tasks
+              {child.waiting ? ` · ${child.waiting}` : ""}
+            </Text>
+          </Pressable>
+          {child.subGoals?.length ? subGoalRows(child.subGoals) : null}
+        </View>
+      ))}
+    </View>
+  );
   const card = (goal: DelegatedGoal, graph = false) => {
+    const descendants = goalDescendants(goal.subGoals);
+    const completed = descendants.filter((child) => child.status === "complete").length;
+    const completedTasks = descendants.reduce((total, child) => total + child.completedTasks, 0);
+    const taskCount = descendants.reduce((total, child) => total + child.taskCount, 0);
     const bucket = goalLane(goal),
       wait = goalWaits(goal, entries, Date.now());
     const controls = goalState?.(goal) ?? { locked, executionAvailable };
@@ -365,7 +400,7 @@ export function GoalsOverview({
                     ? "Cleared"
                     : "Complete"
                   : wait.after.length
-                    ? `Starts after ${wait.after.map((id) => goalShortTitle(entries.find((other) => other.id === id)?.text ?? `unknown Goal ${id}`)).join(", ")}`
+                    ? `Starts after ${wait.after.map((id) => goalShortTitle(byGoal.get(id)?.text ?? `unknown Goal ${id}`)).join(", ")}`
                     : wait.until
                       ? `Waits until ${goalWaitDate(wait.until, Date.now(), locale)}`
                       : bucket === "paused" && goal.status === "paused"
@@ -410,6 +445,20 @@ export function GoalsOverview({
             </View>
           ) : null}
         </Pressable>
+        {descendants.length ? (
+          <View
+            testID={`goal-rollup-${goal.id}`}
+            accessibilityRole="progressbar"
+            accessibilityValue={{ min: 0, max: descendants.length, now: completed }}
+            accessibilityLabel={`${completed} of ${descendants.length} subGoals complete; ${completedTasks} of ${taskCount} descendant tasks complete`}
+          >
+            <Metadata colors={colors}>
+              {completed}/{descendants.length} subGoals complete · {completedTasks}/{taskCount}{" "}
+              descendant tasks
+            </Metadata>
+          </View>
+        ) : null}
+        {!graph && goal.subGoals?.length ? subGoalRows(goal.subGoals) : null}
         {ownerChip(goal)}
         {graph ? (
           <Text numberOfLines={1} style={{ color: tint, fontSize: 11 }}>
@@ -483,7 +532,7 @@ export function GoalsOverview({
       ) : null}
     </>
   );
-  const selectedGoal = entries.find((goal) => goal.id === selected);
+  const selectedGoal = selected ? byGoal.get(selected) : undefined;
   const detail = selected ? (
     <View
       style={{
@@ -740,7 +789,9 @@ export function GoalsOverview({
                         {labels[key].toUpperCase()} ·{" "}
                         {key === "done" ? projection.doneTotal : projection.lanes[key].length}
                       </Metadata>
-                      {projection.lanes[key].map((goal) => card(goal))}
+                      {projection.lanes[key]
+                        .filter((goal) => !goal.parent || !nested.has(goal.id))
+                        .map((goal) => card(goal))}
                       {!projection.lanes[key].length ? (
                         <Metadata colors={colors}>No Goals in this lane</Metadata>
                       ) : null}
