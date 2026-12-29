@@ -91,4 +91,9 @@ export function projectGoals(
     repos: [...new Set(entries.flatMap((goal) => goal.management?.repos ?? []))].sort(),
   };
 }
+export function goalDescendants(
+  subGoals: NonNullable<DelegatedGoal["subGoals"]> = [],
+): NonNullable<DelegatedGoal["subGoals"]> {
+  return subGoals.flatMap((goal) => [goal, ...goalDescendants(goal.subGoals)]);
+}
 export { layoutGoalGraph, goalGraphPath, graphNodeWidth } from "./goal-dependency-graph.ts";

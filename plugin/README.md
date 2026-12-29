@@ -64,7 +64,12 @@ plugin API change is needed.
 
 Needs you separates recorded Goal questions, open green-CI PRs awaiting merge, and
 blocked/limit-reached decisions. Board groups Running, explicitly authorized Queued,
-Paused and bounded recent Done Goals. Repo chips and search filter loaded titles only.
+Paused and bounded recent Done Goals. Master cards show nested subGoals, completed/total
+subGoal counts and summed descendant task progress. Blocked and cleared children retain their
+status and waiting reason, including children outside the loaded saved history; cleared never
+counts as successful completion. Loaded children open the existing Goal detail. Parent IDs
+suppress duplicate cards only while the parent is displayed; missing or filtered parents leave
+children as standalone cards. Repo chips and search filter loaded titles only.
 On phones, Needs you comes first; tapping a lane focuses its cards, with a way back to
 the inbox and filters. Details reuse the existing Goal document, questions, guarded
 Start/Pause/Resume controls, review sections and verified coordinator/worker tree.
