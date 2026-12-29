@@ -223,8 +223,33 @@ export const goalCheckSchema = z
     at: z.number().nonnegative(),
   })
   .strict();
+const goalStatusSchema = z.enum([
+  "paused",
+  "active",
+  "blocked",
+  "usage_limited",
+  "budget_limited",
+  "complete",
+  "cleared",
+]);
+const subGoalFieldsSchema = z
+  .object({
+    id,
+    objective: z.string().max(4000),
+    status: goalStatusSchema,
+    taskCount: z.number().int().nonnegative(),
+    completedTasks: z.number().int().nonnegative(),
+    waiting: z.string().max(1000).nullable(),
+  })
+  .strict();
+type SubGoalOverview = z.infer<typeof subGoalFieldsSchema> & { subGoals?: SubGoalOverview[] };
+const subGoalOverviewSchema: z.ZodType<SubGoalOverview> = subGoalFieldsSchema.extend({
+  subGoals: z.lazy(() => z.array(subGoalOverviewSchema)).optional(),
+});
 export const delegatedGoalEntrySchema = z
   .object({
+    parent: id.optional(),
+    subGoals: z.array(subGoalOverviewSchema).optional(),
     brief: z.string().max(4000).optional(),
     management: goalManagementSchema.optional(),
     startState: z
@@ -277,15 +302,7 @@ export const delegatedGoalEntrySchema = z
     id: z.string().uuid(),
     revision: z.number().int().positive(),
     text: z.string().min(1).max(4000),
-    status: z.enum([
-      "paused",
-      "active",
-      "blocked",
-      "usage_limited",
-      "budget_limited",
-      "complete",
-      "cleared",
-    ]),
+    status: goalStatusSchema,
     tasks: z
       .array(
         z
@@ -478,6 +495,8 @@ export const workflowSnapshotSchema = z
     goal: z
       .object({
         id,
+        parent: id.optional(),
+        subGoals: z.array(subGoalOverviewSchema).optional(),
         activationId: id.optional(),
         revision: z.number().int().nonnegative().optional(),
         continuationLimits: continuationLimitsSchema.optional(),

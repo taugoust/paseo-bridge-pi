@@ -24,7 +24,7 @@ await writeFile(
 );
 await writeFile(
   resolve(fixture, "index.server.ts"),
-  'import { goalStorySchema, workflowRequestSchema, goalReviewReferenceSchema, delegatedGoalEntrySchema } from "./shared/workflows"; export default function schemas() { return { goalStorySchema, workflowRequestSchema, goalReviewReferenceSchema, delegatedGoalEntrySchema }; }',
+  'import { goalStorySchema, workflowRequestSchema, goalReviewReferenceSchema, delegatedGoalEntrySchema, workflowSnapshotSchema } from "./shared/workflows"; export default function schemas() { return { goalStorySchema, workflowRequestSchema, goalReviewReferenceSchema, delegatedGoalEntrySchema, currentGoalSchema: workflowSnapshotSchema.shape.goal.unwrap().pick({ parent: true, subGoals: true }) }; }',
 );
 const { clientBundle, serverBundle } = await compilePlugin({
   client: resolve(fixture, "index.client.tsx"),
@@ -2090,16 +2090,30 @@ test("planning controls submit exact identities, retain evidence and reject stal
   assert.equal(calls[1].expectedEntryRevision, 3);
 });
 
-test("planning wire contracts reject cross-goal cycles and mixed-action payloads", () => {
+test("Goal wire contracts round-trip recursive overviews and reject malformed trees, cycles and mixed actions", () => {
+  const child = {
+    id: "child",
+    objective: "Child",
+    status: "cleared",
+    taskCount: 1,
+    completedTasks: 0,
+    waiting: null,
+  };
   const base = {
     ...entry("11111111-1111-4111-8111-111111111111"),
-    tasks: [
-      { id: "a", text: "A", status: "pending" },
-      { id: "b", text: "B", status: "pending" },
-    ],
+    parent: "parent",
+    subGoals: [{ ...child, status: "blocked", subGoals: [child] }],
+    tasks: ["a", "b"].map((id) => ({ id, text: id, status: "pending" })),
     planning: { dependencies: [{ taskId: "a", waitsFor: ["b"] }], blockers: [] },
   };
-  assert.equal(schemas.delegatedGoalEntrySchema.safeParse(base).success, true);
+  const malformed = [{ ...child, subGoals: [{ ...child, extra: true }] }];
+  for (const [schema, value] of [
+    [schemas.delegatedGoalEntrySchema, base],
+    [schemas.currentGoalSchema, { parent: base.parent, subGoals: base.subGoals }],
+  ]) {
+    assert.deepEqual(schema.parse(value), value);
+    assert.throws(() => schema.parse({ ...value, subGoals: malformed }));
+  }
   for (const dependencies of [
     [{ taskId: "a", waitsFor: ["foreign"] }],
     [{ taskId: "a", waitsFor: ["a"] }],
@@ -2108,12 +2122,8 @@ test("planning wire contracts reject cross-goal cycles and mixed-action payloads
       { taskId: "b", waitsFor: ["a"] },
     ],
   ])
-    assert.equal(
-      schemas.delegatedGoalEntrySchema.safeParse({
-        ...base,
-        planning: { dependencies, blockers: [] },
-      }).success,
-      false,
+    assert.throws(() =>
+      schemas.delegatedGoalEntrySchema.parse({ ...base, planning: { dependencies, blockers: [] } }),
     );
   const request = {
     operation: "start",
@@ -2126,15 +2136,9 @@ test("planning wire contracts reject cross-goal cycles and mixed-action payloads
     taskId: "a",
     waitsFor: ["b"],
   };
-  assert.equal(schemas.workflowRequestSchema.safeParse(request).success, true);
-  assert.equal(
-    schemas.workflowRequestSchema.safeParse({ ...request, action: "goals.start" }).success,
-    false,
-  );
-  assert.equal(
-    schemas.workflowRequestSchema.safeParse({ ...request, blockerReason: "wrong action" }).success,
-    false,
-  );
+  schemas.workflowRequestSchema.parse(request);
+  for (const change of [{ action: "goals.start" }, { blockerReason: "wrong action" }])
+    assert.throws(() => schemas.workflowRequestSchema.parse({ ...request, ...change }));
 });
 
 test("question attachment controls use exact registered scope and discard late preview content", async () => {
