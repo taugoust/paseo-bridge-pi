@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
+import { terminal } from "./terminal.js";
 
 export function parseTmuxTarget(value = process.env.PI_PASEO_TMUX_TARGET) {
   if (value === undefined) return null;
@@ -39,33 +39,19 @@ export function tmuxServerIdentity(pid, socket, options = {}) {
   return `${pid}:${start}:${info.ino}`;
 }
 
-export function validateTmuxTarget(target, options = {}) {
-  const run = options.spawnSync ?? spawnSync;
-  const result = run(
-    "tmux",
-    [
-      "-S",
-      target.tmuxSocket,
-      "list-windows",
-      "-t",
-      target.tmuxSessionId,
-      "-F",
-      "#{pid}\t#{session_id}\t#{window_id}",
-    ],
-    { encoding: "utf8", timeout: 5000 },
+export async function validateTmuxTarget(target, options = {}) {
+  const rows = await (options.terminal ?? terminal).listContainers(
+    target.tmuxSocket,
+    target.tmuxSessionId,
   );
-  if (result.status !== 0) throw new Error("Tmux target session is unavailable");
-  const rows = result.stdout
-    .trim()
-    .split("\n")
-    .map((line) => line.split("\t"));
   const row = rows.find(
-    ([, session, window]) => session === target.tmuxSessionId && window === target.tmuxWindowId,
+    ({ rootId, containerId }) =>
+      rootId === target.tmuxSessionId && containerId === target.tmuxWindowId,
   );
-  if (!row || !/^\d+$/.test(row[0]))
+  if (!row || !/^\d+$/.test(row.serverProcessId))
     throw new Error("Tmux target window does not belong to the target session");
   const identity = (options.serverIdentity ?? tmuxServerIdentity)(
-    Number(row[0]),
+    Number(row.serverProcessId),
     target.tmuxSocket,
   );
   if (identity !== target.tmuxServerId) throw new Error("Tmux target server incarnation changed");

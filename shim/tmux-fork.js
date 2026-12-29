@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
+import { terminal } from "./terminal.js";
 import { parseTmuxTarget, validateTmuxTarget } from "./tmux-target.js";
 import { assertNoLiveRuntimeOwner } from "./runtime-registry.js";
 
@@ -75,61 +75,42 @@ export function findForkRuntimeRecord(agentId) {
   );
 }
 
-export function parseTmuxPanes(output) {
-  return output
-    .split("\n")
-    .filter(Boolean)
-    .map((line) => {
-      const [sessionName, windowId, paneId, agentPid] = line.split("\t");
-      return { sessionName, windowId, paneId, agentPid: Number(agentPid) };
-    })
-    .filter(
-      (pane) =>
-        pane.sessionName &&
-        pane.windowId &&
-        pane.paneId &&
-        Number.isSafeInteger(pane.agentPid) &&
-        pane.agentPid > 0,
-    );
-}
-
-export function findSourcePane(sourceSessionFile, options = {}) {
-  const run = options.spawnSync ?? spawnSync;
+export async function findSourcePane(sourceSessionFile, options = {}) {
+  const backend = options.terminal ?? terminal;
   const record =
     options.runtimeRecord ?? (options.readRuntimeRecord ?? readRuntimeRecord)(sourceSessionFile);
-  if (!record?.tmuxPane) throw new Error("the source Pi session has no live tmux runtime record");
+  if (record?.backend === "hc" || !record?.tmuxPane)
+    throw new Error("the source Pi session has no live tmux runtime record");
   if (record.tuiKind !== "supervised" && record.tuiKind !== "unsafe") {
     throw new Error(
       "the source Pi runtime record has no valid TUI trust mode. Reload the source session",
     );
   }
-  const socketArgs = record.tmuxSocket ? ["-S", record.tmuxSocket] : [];
-  const result = run(
-    "tmux",
-    [
-      ...socketArgs,
-      "display-message",
-      "-p",
-      "-t",
-      record.tmuxPane,
-      "#{session_name}\t#{window_id}\t#{pane_id}\t#{@paseo_pi_agent_pid}",
-    ],
-    { encoding: "utf8", timeout: 5_000 },
-  );
-  if (result.status !== 0) {
-    throw new Error(
-      `could not inspect the source tmux pane: ${(result.stderr || "unknown error").trim()}`,
-    );
-  }
-  const panes = parseTmuxPanes(result.stdout);
+  const pane = await backend.inspectPaneDetails(record.tmuxSocket, record.tmuxPane, [
+    "@paseo_pi_agent_pid",
+    "@paseo_pi_agent_start_token",
+    "@paseo_agent_id",
+  ]);
   if (
-    panes.length !== 1 ||
-    panes[0].paneId !== record.tmuxPane ||
-    panes[0].agentPid !== record.pid
+    !pane ||
+    pane.paneId !== record.tmuxPane ||
+    !pane.containerPath[0] ||
+    !pane.containerPath[1] ||
+    !Number.isSafeInteger(record.pid) ||
+    record.pid <= 0 ||
+    Number(pane.tags["@paseo_pi_agent_pid"]) !== record.pid
   ) {
     throw new Error("the source Pi tmux runtime record is stale");
   }
-  return { ...panes[0], socketPath: record.tmuxSocket || null, tuiKind: record.tuiKind };
+  return {
+    rootId: pane.containerPath[0],
+    windowId: pane.containerPath[1],
+    paneId: pane.paneId,
+    agentPid: record.pid,
+    socketPath: record.tmuxSocket || undefined,
+    tuiKind: record.tuiKind,
+    tags: pane.tags,
+  };
 }
 
 export function selectForkTuiBin(sourcePane, launchers) {
@@ -192,11 +173,11 @@ export function buildTuiShellCommand(input) {
   return words.join(" ");
 }
 
-export function launchForkTui(input, options = {}) {
-  const run = options.spawnSync ?? spawnSync;
-  const sourcePane = input.sourcePane ?? findSourcePane(input.sourceSessionFile, options);
+export async function launchForkTui(input, options = {}) {
+  const backend = options.terminal ?? terminal;
+  const sourcePane = input.sourcePane ?? (await findSourcePane(input.sourceSessionFile, options));
   const target = input.target ?? parseTmuxTarget();
-  if (target) validateTmuxTarget(target, options);
+  if (target) await validateTmuxTarget(target, options);
   const socketPath = input.socketPath ?? pipePathForAgent(input.agentId);
   assertNoLiveRuntimeOwner(input.forkSessionFile, { agentId: input.agentId });
   try {
@@ -214,76 +195,31 @@ export function launchForkTui(input, options = {}) {
     target,
   });
   const tmuxSocket = target?.tmuxSocket ?? sourcePane.socketPath;
-  const socketArgs = tmuxSocket ? ["-S", tmuxSocket] : [];
-  const args = target
-    ? [
-        ...socketArgs,
-        "split-window",
-        "-d",
-        "-P",
-        "-F",
-        "#{pane_id}",
-        "-t",
-        `${target.tmuxSessionId}:${target.tmuxWindowId}`,
-        "-c",
-        input.cwd,
-        command,
-      ]
-    : input.placement === "pane"
-      ? [
-          ...socketArgs,
-          "split-window",
-          "-d",
-          "-P",
-          "-F",
-          "#{pane_id}",
-          "-t",
-          sourcePane.windowId,
-          "-c",
-          input.cwd,
-          command,
-        ]
-      : [
-          ...socketArgs,
-          "new-window",
-          "-d",
-          "-P",
-          "-F",
-          "#{pane_id}",
-          "-t",
-          `${sourcePane.sessionName}:`,
-          "-c",
-          input.cwd,
-          command,
-        ];
-  const result = run("tmux", args, { encoding: "utf8", timeout: 5_000 });
-  if (result.status !== 0) {
-    throw new Error(
-      `could not launch forked Pi in tmux: ${(result.stderr || "unknown error").trim()}`,
-    );
-  }
-  const paneId = result.stdout.trim();
+  const launch = { cwd: input.cwd, command, observeProcess: false };
+  const { paneId } =
+    target || input.placement === "pane"
+      ? await backend.createPane(
+          tmuxSocket,
+          target ? `${target.tmuxSessionId}:${target.tmuxWindowId}` : sourcePane.windowId,
+          { ...launch, detached: true },
+        )
+      : await backend.createContainer(tmuxSocket, sourcePane.rootId, launch);
   if (!/^%\d+$/.test(paneId)) throw new Error("tmux did not return the forked Pi pane id");
   if (process.platform === "linux") {
     // Layout is presentation, not launch authority: keep the owned TUI if a
     // concurrent resize/removal makes this best-effort operation fail.
     try {
-      run("tmux", [...socketArgs, "select-layout", "-t", paneId, "tiled"], {
-        encoding: "utf8",
-        timeout: 5000,
-      });
+      await backend.setLayout(tmuxSocket, paneId, "tiled");
     } catch {}
   }
   return { paneId, socketPath, sourcePane, tmuxSocket };
 }
 
-export function killTmuxPane(paneId, options = {}) {
-  const run = options.spawnSync ?? spawnSync;
-  const socketArgs = options.socketPath ? ["-S", options.socketPath] : [];
-  run("tmux", [...socketArgs, "kill-pane", "-t", paneId], { encoding: "utf8", timeout: 5_000 });
+export async function killTmuxPane(paneId, options = {}) {
+  return (options.terminal ?? terminal).closePane(options.socketPath, paneId, options.expected);
 }
 
-export function killForkPaneForAgent(agentId, options = {}) {
+export async function killForkPaneForAgent(agentId, options = {}) {
   const record =
     options.runtimeRecord ?? (options.findRuntimeRecord ?? findForkRuntimeRecord)(agentId);
   if (
@@ -291,16 +227,20 @@ export function killForkPaneForAgent(agentId, options = {}) {
     record.agentId !== agentId ||
     record.forkCreated !== true ||
     record.managed === true ||
+    record.backend === "hc" ||
     record.runtimeId
   )
     return false;
   let pane;
   try {
-    pane = findSourcePane(record.sessionFile, { ...options, runtimeRecord: record });
+    pane = await findSourcePane(record.sessionFile, { ...options, runtimeRecord: record });
   } catch {
     return false;
   }
   if (pane.paneId !== record.tmuxPane) return false;
-  killTmuxPane(pane.paneId, { ...options, socketPath: pane.socketPath });
-  return true;
+  return killTmuxPane(pane.paneId, {
+    ...options,
+    socketPath: pane.socketPath,
+    expected: { tags: pane.tags },
+  });
 }

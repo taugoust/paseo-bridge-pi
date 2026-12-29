@@ -23,6 +23,20 @@ test("installed package contains its advertised extension, shim, plugin and scri
   }
 });
 
+test("installed shim and passive job helper resolve the compiled shared package", () => {
+  const result = spawnSync(
+    process.execPath,
+    [
+      "--experimental-strip-types",
+      "--input-type=module",
+      "-e",
+      `await import(${JSON.stringify(`file://${artifact}/shim/tmux-fork.js`)}); await import(${JSON.stringify(`file://${artifact}/extension/job-terminal.ts`)});`,
+    ],
+    { encoding: "utf8", env: { PATH: process.env.PATH } },
+  );
+  assert.equal(result.status, 0, result.stderr);
+});
+
 test("generated RPC wrapper preserves explicit extensions, quoting, and environment without discovery", () => {
   assert.ok(wrapper);
   const args = ["--session", "/tmp/session with spaces.jsonl", "literal';$(false)"];

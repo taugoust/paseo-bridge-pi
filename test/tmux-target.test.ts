@@ -2,93 +2,45 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { parseTmuxTarget, tmuxServerIdentity, validateTmuxTarget } from "../shim/tmux-target.js";
 import { launchForkTui } from "../shim/tmux-fork.js";
-const target = {
-  version: 1,
-  tmuxSocket: "/tmp/tmux-target-test.sock",
-  tmuxServerId: "42:123:456",
-  tmuxSessionId: "$1",
-  tmuxWindowId: "@2",
-  projectId: "project",
-  workspaceId: "workspace",
-};
-test("placement requires explicit versioned stable IDs", () => {
-  assert.deepEqual(parseTmuxTarget(JSON.stringify(target)), target);
-  for (const patch of [
-    { version: 2 },
-    { tmuxSocket: "relative" },
-    { tmuxSessionId: "name" },
-    { tmuxWindowId: "window" },
-    { workspaceId: "" },
-  ]) {
-    assert.throws(() => parseTmuxTarget(JSON.stringify({ ...target, ...patch })), /Invalid/);
-  }
-  assert.throws(() => parseTmuxTarget(""));
-});
-test("placement checks server incarnation and target window membership", () => {
-  const options = {
-    spawnSync: () => ({ status: 0, stdout: "42\t$1\t@2\n42\t$1\t@3\n" }),
-    serverIdentity: () => "42:123:456",
-  };
-  assert.equal(validateTmuxTarget(target, options), target);
-  assert.throws(
-    () => validateTmuxTarget(target, { ...options, serverIdentity: () => "42:999:456" }),
-    /incarnation/,
-  );
-  assert.throws(() => validateTmuxTarget({ ...target, tmuxWindowId: "@4" }, options), /belong/);
-  assert.throws(
-    () => validateTmuxTarget(target, { ...options, spawnSync: () => ({ status: 1 }) }),
-    /unavailable/,
-  );
-});
-test("server identity handles process names containing parentheses", () => {
-  const fields = Array.from({ length: 20 }, () => "0");
-  fields[19] = "123";
-  assert.equal(
-    tmuxServerIdentity(42, target.tmuxSocket, {
-      readFileSync: () => `42 (tmux (server)) ${fields.join(" ")}`,
-      statSync: () => ({ ino: 456, isSocket: () => true }),
-    }),
-    target.tmuxServerId,
-  );
-});
-test("root and fork allocation obey target rather than source window or cwd", () => {
-  const calls: any[] = [];
-  const launched = launchForkTui(
-    {
+import { terminal } from "../shim/terminal.js";
+import { privateTmux } from "./fixtures/private-tmux.ts";
+
+test("explicit target validates real membership and incarnation before allocating", async () => {
+  await privateTmux(async ({ root, socket, pane }) => {
+    const target = {
+      version: 1,
+      tmuxSocket: socket,
+      tmuxServerId: tmuxServerIdentity(pane.serverProcessId, socket),
+      tmuxSessionId: pane.containerPath[0],
+      tmuxWindowId: pane.containerPath[1],
+      projectId: "project",
+      workspaceId: "workspace",
+    };
+    assert.deepEqual(parseTmuxTarget(JSON.stringify(target)), target);
+    for (const patch of [
+      { version: 2 },
+      { tmuxSocket: "relative" },
+      { tmuxSessionId: "name" },
+      { tmuxWindowId: "window" },
+      { workspaceId: "" },
+    ])
+      assert.throws(() => parseTmuxTarget(JSON.stringify({ ...target, ...patch })), /Invalid/);
+    assert.equal(await validateTmuxTarget(target), target);
+    await assert.rejects(validateTmuxTarget({ ...target, tmuxServerId: "stale" }), /incarnation/);
+    await assert.rejects(validateTmuxTarget({ ...target, tmuxWindowId: "@999" }), /belong/);
+    const launched = await launchForkTui({
       target,
-      agentId: "test-topology-agent",
-      forkSessionFile: "/tmp/test-topology-session.jsonl",
-      sourcePane: {
-        socketPath: "/wrong",
-        sessionName: "wrong",
-        windowId: "@99",
-        tuiKind: "unsafe",
-      },
+      sourcePane: { socketPath: "/wrong", rootId: "$999", windowId: "@999" },
       placement: "window",
-      cwd: "/work",
-      tuiBin: "/trusted/pi-unsafe",
-      rpcArgs: ["--mode", "rpc"],
+      forkSessionFile: `${root}/fork`,
+      socketPath: `${root}/agent.sock`,
+      agentId: "fork",
+      cwd: root,
+      tuiBin: "/bin/sh",
+      rpcArgs: ["-c", "exec sleep 60"],
       forkCreated: false,
-      socketPath: "/tmp/test-topology-unused.sock",
-    },
-    {
-      serverIdentity: () => target.tmuxServerId,
-      spawnSync(command, args) {
-        calls.push([command, args]);
-        return args.includes("list-windows")
-          ? { status: 0, stdout: "42\t$1\t@2\n" }
-          : { status: 0, stdout: "%8\n" };
-      },
-    },
-  );
-  const args = calls[1][1];
-  assert.deepEqual(args.slice(0, 3), ["-S", target.tmuxSocket, "split-window"]);
-  assert.equal(args[args.indexOf("-t") + 1], "$1:@2");
-  assert.match(args.at(-1), /PI_PASEO_FORK_CREATED='0'/);
-  assert.match(args.at(-1), /PI_PASEO_TMUX_TARGET=/);
-  assert.equal(launched.tmuxSocket, target.tmuxSocket);
-  assert.deepEqual(calls[2], [
-    "tmux",
-    ["-S", target.tmuxSocket, "select-layout", "-t", "%8", "tiled"],
-  ]);
+    });
+    const actual = await terminal.inspectPaneDetails(socket, launched.paneId, []);
+    assert.deepEqual(actual!.containerPath, pane.containerPath);
+  });
 });

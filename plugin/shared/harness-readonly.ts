@@ -105,7 +105,7 @@ const job = z.object({
   /** The job's Paseo terminal tab, while it runs. */
   terminalId: z
     .string()
-    .regex(/^trm_tmux_[a-f0-9]{24}$/)
+    .regex(/^trm_(?:tmux|hc)_[a-f0-9]{24}$/)
     .optional(),
 });
 const taskIdentity = {

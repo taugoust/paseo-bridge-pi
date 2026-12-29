@@ -1,83 +1,44 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { reconcileForkArchive, registerForkArchiveHook } from "../plugin/server/fork-lifecycle.ts";
+import { privateTmux } from "./fixtures/private-tmux.ts";
 
-test("archive hook delegates the archived agent ID to fork-owned cleanup", async () => {
-  let hook: ((event: { agent: { id: string } }) => void | Promise<void>) | undefined;
-  let cleaned: string | undefined;
-  const dispose = registerForkArchiveHook(
+test("archive hook awaits cleanup; real managed/foreign/stale panes are refused", async () => {
+  let hook: any;
+  let finish: () => void;
+  const pending = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  registerForkArchiveHook(
     {
-      addHook: (name, handler) => {
-        assert.equal(name, "agent.archive.after");
+      addHook: (_name, handler) => {
         hook = handler;
         return () => {};
       },
     },
-    (agentId) => {
-      cleaned = agentId;
-    },
+    () => pending,
   );
-  assert.equal(typeof dispose, "function");
-  await hook?.({ agent: { id: "agent-1" } });
-  assert.equal(cleaned, "agent-1");
-});
-
-test("reconcileForkArchive kills a live bridge-owned fork pane", () => {
-  const record = {
-    agentId: "agent-1",
-    forkCreated: true,
-    tmuxPane: "%9",
-    sessionFile: "/sessions/fork.jsonl",
-    tmuxSocket: "/tmp/tmux.sock",
-    tuiKind: "supervised",
-    pid: 123,
-  };
-  const calls: string[][] = [];
-  assert.equal(
-    reconcileForkArchive("agent-1", {
-      findRuntimeRecord: () => record,
-      spawnSync: ((command: string, args: string[]) => {
-        calls.push(args);
-        if (args.includes("display-message")) {
-          return { status: 0, stdout: "session\t@1\t%9\t123\n", stderr: "" };
-        }
-        return { status: 0, stdout: "", stderr: "" };
-      }) as any,
-    }),
-    "killed",
-  );
-  assert.deepEqual(
-    calls.map((args) => args.slice(0, 3)),
-    [
-      ["-S", "/tmp/tmux.sock", "display-message"],
-      ["-S", "/tmp/tmux.sock", "kill-pane"],
-    ],
-  );
-});
-
-test("reconcileForkArchive leaves ordinary sessions and unowned panes alone", () => {
-  assert.equal(reconcileForkArchive("agent-1", { findRuntimeRecord: () => null }), "not-fork");
-  const record = {
-    agentId: "agent-1",
-    forkCreated: true,
-    tmuxPane: "%9",
-    sessionFile: "/sessions/fork.jsonl",
-    tuiKind: "unsafe",
-    pid: 123,
-  };
-  let killed = false;
-  assert.equal(
-    reconcileForkArchive("agent-1", {
-      findRuntimeRecord: () => record,
-      spawnSync: ((command: string, args: string[]) => {
-        if (args.includes("display-message")) {
-          return { status: 0, stdout: "session\t@1\t%9\t999\n", stderr: "" };
-        }
-        killed = true;
-        return { status: 0, stdout: "", stderr: "" };
-      }) as any,
-    }),
-    "stale",
-  );
-  assert.equal(killed, false);
+  let done = false;
+  const called = hook({ agent: { id: "fork" } }).then(() => {
+    done = true;
+  });
+  await Promise.resolve();
+  assert.equal(done, false);
+  finish!();
+  await called;
+  await privateTmux(async ({ record }) => {
+    assert.equal(await reconcileForkArchive("fork", { findRuntimeRecord: () => null }), "not-fork");
+    for (const patch of [
+      { managed: true },
+      { runtimeId: "runtime" },
+      { forkCreated: false },
+      { pid: process.pid + 1 },
+      { backend: "hc", tmuxPane: undefined },
+    ])
+      assert.equal(
+        await reconcileForkArchive("fork", { findRuntimeRecord: () => ({ ...record, ...patch }) }),
+        "stale",
+      );
+    assert.equal(await reconcileForkArchive("fork", { findRuntimeRecord: () => record }), "killed");
+  });
 });

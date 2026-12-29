@@ -7,6 +7,7 @@
 }:
 let
   nodejs = pkgs.nodejs_24;
+  piTerminal = pkgs.callPackage (pi-agent-extensions + "/terminal/package.nix") { };
   # The daemon prunes browser-only dependencies. Exercise the real cache core,
   # pinned to exactly the version/integrity used by this Paseo client.
   lock = builtins.fromJSON (builtins.readFile (paseoSource + "/package-lock.json"));
@@ -18,7 +19,11 @@ let
 in
 pkgs.runCommand "paseo-bridge-pi-compiled-plugins"
   {
-    nativeBuildInputs = [ nodejs ];
+    nativeBuildInputs = [
+      nodejs
+      piTerminal
+      pkgs.lndir
+    ];
   }
   ''
     mkdir -p "$TMPDIR/query-core"
@@ -28,8 +33,10 @@ pkgs.runCommand "paseo-bridge-pi-compiled-plugins"
     mkdir -p "$HOME"
     cp -r ${src} source
     chmod -R u+w source
-    ln -s ${paseoPackage}/lib/paseo/node_modules source/node_modules
+    mkdir source/node_modules
+    lndir -silent ${paseoPackage}/lib/paseo/node_modules "$PWD/source/node_modules"
     cd source
+    linkPiTerminal
     compilerDir=${paseoPackage}/lib/paseo/packages/server/dist/server/server/plugins
     export PASEO_PLUGIN_COMPILER="$compilerDir/compiler.js"
     export PASEO_PI_MEMORY_STORE_MODULE=${pi-agent-extensions}/memory/store.ts

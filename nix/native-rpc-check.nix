@@ -3,10 +3,11 @@
 {
   pkgs,
   piPackage,
+  pi-agent-extensions,
   src ? ../.,
 }:
 let
-  bridgePackage = pkgs.callPackage ./package.nix { inherit src; };
+  bridgePackage = pkgs.callPackage ./package.nix { inherit src pi-agent-extensions; };
 in
 pkgs.runCommand "paseo-bridge-pi-native-rpc"
   {
