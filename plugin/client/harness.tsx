@@ -1449,12 +1449,12 @@ function HarnessPanel({
         (list.isPending || (list.data && "rootPartial" in list.data && list.data.rootPartial))));
   const content = (
     <View style={{ flex: loadingAgents ? 1 : undefined, padding: embedded ? 0 : 12, gap: 8 }}>
-      {!loadingAgents && (!embedded || (kind === "jobs" && viewMode !== "completed")) ? (
+      {!loadingAgents && kind === "subagents" && !embedded ? (
         <Text
           accessibilityRole="header"
           style={{ color: muted, fontSize: 12, lineHeight: 18, paddingHorizontal: 4 }}
         >
-          {kind === "jobs" ? "Background" : "Subagents"}
+          Subagents
         </Text>
       ) : null}
       {loadingAgents ? <WorkLoading colors={theme.colors} /> : null}
