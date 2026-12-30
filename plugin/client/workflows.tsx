@@ -215,7 +215,8 @@ function WorkflowsView({
       ? worktreeWarningSummary(current.worktreeError)
       : null;
     const noRepositories = current.worktreeContainer && !current.worktreeRepositoryCount;
-    const loading = !count && (current.worktreeLoading || partial);
+    const loading = !count && !saved.worktreesSettled && (current.worktreeLoading || partial);
+    if (count || (!current.worktreeLoading && !partial)) saved.worktreesSettled = true;
     return (
       <View
         onLayout={(event) => setListWidth(event.nativeEvent.layout.width)}
