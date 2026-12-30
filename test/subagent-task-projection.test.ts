@@ -45,7 +45,14 @@ test("strips retired marker from live/history while preserving hidden-message pr
 });
 
 test("same-task retries publish when a transcript appears, reconnect once, and resume replaces", async () => {
-  const task = {
+  const task: {
+    taskId: string;
+    childId: string;
+    runtimeId: string;
+    attempt: number;
+    status: "running" | "waiting" | "completed";
+    title: string;
+  } = {
     taskId: "task-a",
     childId: "child-a",
     runtimeId: "runtime-a",
@@ -77,6 +84,9 @@ test("same-task retries publish when a transcript appears, reconnect once, and r
   available = true;
   const first = await read(runningTasksWithoutTranscript([task], new Set()));
   assert.equal(delivery.changed(first).length, 1);
+  const waiting = await read([{ ...task, status: "waiting" }]);
+  assert.equal(waiting[0].status, "running");
+  assert.deepEqual(delivery.changed(waiting), []);
   delivery.reset();
   assert.equal(delivery.changed(first).length, 1);
   const resumed = { ...task, childId: "child-b", runtimeId: "runtime-b", attempt: 2 };
@@ -85,5 +95,5 @@ test("same-task retries publish when a transcript appears, reconnect once, and r
   const terminal = await read([{ ...resumed, status: "completed" }]);
   assert.equal(delivery.changed(terminal).length, 1);
   assert.equal(delivery.changed(terminal).length, 0);
-  assert.equal(sourceReads, 4);
+  assert.equal(sourceReads, 5);
 });

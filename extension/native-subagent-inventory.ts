@@ -1,9 +1,32 @@
+type HarnessStatus =
+  | "pending"
+  | "running"
+  | "waiting"
+  | "completed"
+  | "failed"
+  | "cancelled"
+  | "skipped"
+  | "lost"
+  | "unknown";
+type NativeStatus = "running" | "completed" | "failed" | "cancelled" | "lost";
+const nativeStatus: Record<HarnessStatus, NativeStatus> = {
+  pending: "running",
+  running: "running",
+  waiting: "running",
+  completed: "completed",
+  failed: "failed",
+  cancelled: "cancelled",
+  skipped: "cancelled",
+  lost: "lost",
+  unknown: "lost",
+};
+
 type Task = {
   taskId: string;
   childId: string;
   runtimeId: string | null;
   attempt: number;
-  status: string;
+  status: HarnessStatus;
   title: string;
 };
 
@@ -12,7 +35,7 @@ type Source = {
   childId: string;
   runtimeId: string | null;
   attempt: number;
-  status: string;
+  status: HarnessStatus;
   sessionFile?: string;
   title?: string;
 };
@@ -24,7 +47,7 @@ export type NativeBinding = {
   childId: string;
   attempt: number;
   runtimeId: string | null;
-  status: string;
+  status: NativeStatus;
   agent: string;
   task: string;
   sessionFile?: string;
@@ -129,7 +152,7 @@ export async function canonicalNativeBindings(
         }
         return {
           ...identity,
-          status: source.status,
+          status: nativeStatus[source.status],
           agent: source.title ?? row.title,
           task: row.title,
           ...(source.sessionFile ? { sessionFile: source.sessionFile } : {}),
