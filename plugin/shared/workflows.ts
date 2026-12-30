@@ -260,8 +260,8 @@ export const delegatedGoalEntrySchema = z
       .strict()
       .optional(),
     planning: goalPlanningSchema.optional(),
-    prs: z.array(goalPrSchema).max(20).optional(),
-    checks: z.array(goalCheckSchema).max(20).optional(),
+    prs: z.array(goalPrSchema).max(50).optional(),
+    checks: z.array(goalCheckSchema).max(50).optional(),
     review: z.array(goalReviewReferenceSchema).max(16).optional(),
     reviewTruncated: z.boolean().optional(),
     diagnostics: z
@@ -523,8 +523,8 @@ export const workflowSnapshotSchema = z
           "complete",
         ]),
         waiting: z.string().max(1000).nullable(),
-        prs: z.array(goalPrSchema).max(20).optional(),
-        checks: z.array(goalCheckSchema).max(20).optional(),
+        prs: z.array(goalPrSchema).max(50).optional(),
+        checks: z.array(goalCheckSchema).max(50).optional(),
         waitDeadline: z.number().nonnegative().nullable().optional(),
         lastTaskUpdateAt: z.number().nonnegative().nullable().optional(),
         lastWake: z

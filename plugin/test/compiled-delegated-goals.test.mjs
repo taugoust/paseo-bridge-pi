@@ -2331,6 +2331,11 @@ test("a goal shows the pull requests its coordinator reported", async () => {
   g.checks.pop();
   const valid = { ...entry("22222222-2222-4222-8222-222222222222"), prs: g.prs, checks: g.checks };
   assert.equal(schemas.delegatedGoalEntrySchema.safeParse(valid).success, true);
+  // Harness Goals record up to 50 PRs (MAX_GOAL_PRS); one larger Goal must not break the screen.
+  const prs = Array.from({ length: 50 }, (_, i) => ({ ...g.prs[0], ref: `#${i + 1}` }));
+  const checks = Array.from({ length: 50 }, () => ({ ...g.checks[0] }));
+  const large = { ...valid, prs, checks };
+  assert.equal(schemas.delegatedGoalEntrySchema.safeParse(large).success, true);
   assert.equal(
     schemas.delegatedGoalEntrySchema.safeParse({ ...valid, prs: [{ ...g.prs[0], state: "draft" }] })
       .success,
