@@ -71,7 +71,7 @@ test(
       ],
     };
     const tabs = new Map();
-    const jobsListing = createJobsListing((jobId) => tabs.get(jobId));
+    const jobsListing = createJobsListing(() => (jobId) => tabs.get(jobId));
     const listPage = ({ method, payload: { cursor, previousRevision } }) => {
       lists.calls.push(cursor ?? method);
       if (!cursor && previousRevision === lists.revision)

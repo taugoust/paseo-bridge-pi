@@ -37,7 +37,7 @@ import {
 } from "./import-placement.js";
 import { terminalTopologyId } from "@taugoust/pi-terminal/topology";
 import { completeWithSessionModel } from "./session-model-request.ts";
-import { jobTerminalId } from "./job-terminal.ts";
+import { jobTerminals } from "./job-terminal.ts";
 import { createJobsListing } from "./jobs-listing.ts";
 import {
   capturePiBackgroundWorkServices,
@@ -1529,8 +1529,8 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
   }
 
   const backgroundWorkSnapshotGuards = new WeakMap<object, () => boolean>();
-  const jobsListing = createJobsListing((jobId) =>
-    jobTerminalId(jobId, path.join(getAgentDir(), "state", "background-jobs-v1", "jobs")),
+  const jobsListing = createJobsListing(() =>
+    jobTerminals(path.join(getAgentDir(), "state", "background-jobs-v1", "jobs")),
   );
 
   async function readBackgroundWorkSnapshot(previousRevision: string | undefined) {
