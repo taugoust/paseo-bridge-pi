@@ -43,6 +43,7 @@ import {
   capturePiBackgroundWorkServices,
   collectPiBackgroundWork,
   createPiBackgroundWorkPublisher,
+  type PiBackgroundWorkSnapshot,
 } from "./background-work.ts";
 import { sameReadOnlySession, assertReadOnlyConversationResponse } from "./read-only-session.ts";
 import {
@@ -1533,7 +1534,10 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
     jobTerminals(path.join(getAgentDir(), "state", "background-jobs-v1", "jobs")),
   );
 
-  async function readBackgroundWorkSnapshot(previousRevision: string | undefined) {
+  async function readBackgroundWorkSnapshot(
+    previousRevision: string | undefined,
+    previousItems: PiBackgroundWorkSnapshot["items"],
+  ) {
     if (lifecycleClosed || reapedRuntime) return undefined;
     const activeTransport = transport;
     const ctx = latestCtx;
@@ -1569,9 +1573,10 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
       jobs: services.jobs,
       isCurrent: services.isCurrent,
       previousRevision,
+      previousItems,
     });
     if (!services.isCurrent()) return undefined;
-    if (!snapshot || snapshot === "unchanged") return snapshot;
+    if (!snapshot) return snapshot;
     backgroundWorkSnapshotGuards.set(snapshot, services.isCurrent);
     if (lastBackgroundWorkAvailability !== snapshot.jobsAvailable) {
       lastBackgroundWorkAvailability = snapshot.jobsAvailable;
