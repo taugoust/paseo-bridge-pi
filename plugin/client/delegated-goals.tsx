@@ -1115,7 +1115,7 @@ function DelegatedGoalsDocument({
             {owner}
             {goal.assigned && goal.endedAt ? ` · ${time(goal.endedAt)}` : ""}
           </Metadata>
-          {goal.assigned || selectedGoalId ? null : renderAgent?.(goal)}
+          {goal.assigned || selectedGoalId || goal.piAuto ? null : renderAgent?.(goal)}
         </View>
         {goal.waiting ? (
           <Text
@@ -1138,7 +1138,9 @@ function DelegatedGoalsDocument({
         </View>
         {actions}
       </View>
-      {selectedGoalId && !goal.assigned ? (
+      {!goal.assigned && goal.piAuto ? (
+        <Metadata colors={colors}>{goal.piAuto.summary}</Metadata>
+      ) : selectedGoalId && !goal.assigned ? (
         goal.child ? (
           renderAgent?.(goal)
         ) : (
