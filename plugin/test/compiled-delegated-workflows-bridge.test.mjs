@@ -95,6 +95,8 @@ test("compiled delegated controls cross the real private bridge with session/run
           noProgressTurns: 0,
           summary: null,
           waiting: null,
+          piAuto: { draftId: null, checkedAt: null, vm: [], summary: "VM fixture" },
+          denialBudget: { total: 3, consecutive: 1, stopped: false },
           stopProof: { privateRuntimeEvidence: true },
         });
         snapshot.delegatedGoals.revision++;
@@ -166,16 +168,19 @@ test("compiled delegated controls cross the real private bridge with session/run
       },
     };
     const result = await invoke("workflows_control", input);
-    assert.equal(result.snapshot.delegatedGoals.entries.length, 1);
-    assert.equal(result.snapshot.delegatedGoals.entries[0].status, "paused");
-    assert.equal(result.snapshot.delegatedGoals.entries[0].child, null);
-    assert.equal(Object.hasOwn(result.snapshot.delegatedGoals.entries[0], "stopProof"), false);
-    assert.deepEqual(snapshot.delegatedGoals.entries[0].stopProof, {
-      privateRuntimeEvidence: true,
-    });
+    const saved = snapshot.delegatedGoals.entries[0];
+    const { stopProof, ...view } = saved;
+    assert.deepEqual(result.snapshot.delegatedGoals.entries, [view]);
+    assert.deepEqual(stopProof, { privateRuntimeEvidence: true });
     assert.equal(result.snapshot.goal, null);
     assert.equal(result.snapshot.idle, false);
     assert.equal(Object.hasOwn(received.at(-1), "clientCapabilities"), false);
+    const { piAuto, denialBudget, ...plain } = view;
+    delete saved.piAuto;
+    delete saved.denialBudget;
+    assert.deepEqual((await invoke("workflows_status", target)).snapshot.delegatedGoals.entries, [
+      plain,
+    ]);
     await assert.rejects(
       invoke("workflows_control", {
         ...input,

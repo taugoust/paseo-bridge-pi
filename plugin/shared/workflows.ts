@@ -291,6 +291,31 @@ export const delegatedGoalEntrySchema = z
       .strict()
       .optional(),
     story: goalStorySchema.optional(),
+    piAuto: z
+      .object({
+        draftId: id.nullable(),
+        checkedAt: z.number().nonnegative().nullable(),
+        vm: z.array(
+          z
+            .object({
+              kind: z.enum(["vm_launch", "vm_identity", "vm_boot"]),
+              key: z.string().max(1024),
+              status: z.enum(["present", "gone", "unknown"]),
+            })
+            .strict(),
+        ),
+        summary: z.string().max(1000),
+      })
+      .strict()
+      .optional(),
+    denialBudget: z
+      .object({
+        total: z.number().int().nonnegative(),
+        consecutive: z.number().int().nonnegative(),
+        stopped: z.boolean(),
+      })
+      .strict()
+      .optional(),
     observation: z
       .object({
         state: z.enum(["current", "unavailable"]),
