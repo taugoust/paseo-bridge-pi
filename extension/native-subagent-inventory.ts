@@ -32,6 +32,14 @@ export type NativeBinding = {
   sessionFile?: string;
 };
 
+export function nativeRevisionCanCommit(rows: Task[], bindings: NativeBinding[]): boolean {
+  const taskIds = new Set(rows.map((row) => row.taskId));
+  return (
+    bindings.length === taskIds.size &&
+    bindings.every((binding) => taskIds.has(binding.taskId) && Boolean(binding.sessionFile))
+  );
+}
+
 export function serializeNativeBindings(bindings: NativeBinding[]): string {
   return `${HARNESS_SUBAGENTS_PREFIX}${JSON.stringify({ version: 2, bindings })}`;
 }

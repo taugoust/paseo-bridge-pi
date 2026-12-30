@@ -136,6 +136,7 @@ import {
   batchNativeBindings,
   canonicalNativeBindings,
   createSerializedRefresh,
+  nativeRevisionCanCommit,
   NativeSubagentDelivery,
   serializeNativeBindings,
 } from "./native-subagent-inventory.ts";
@@ -502,12 +503,7 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
       const sessionId = latestCtx.sessionManager.getSessionId();
       const registry = (globalThis as any).__paeHarnessReadOnlyV1;
       const service = registry?.protocol === 1 ? registry.subagents : undefined;
-      if (
-        service?.protocol !== 1 ||
-        service.sessionId !== sessionId ||
-        typeof service.list !== "function"
-      )
-        return;
+      if (service?.protocol !== 1 || service.sessionId !== sessionId) return;
       const rows: any[] = [];
       let cursor: string | undefined;
       let snapshotRevision: string | undefined;
@@ -525,8 +521,6 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
         if (!cursor) snapshotRevision = page.revision;
         cursor = page.nextCursor;
       } while (cursor);
-      if (snapshotRevision) nativeSubagentRevision = snapshotRevision;
-      if (typeof service.sessionSource !== "function") return;
       const bindings = await canonicalNativeBindings(rows, (identity) =>
         service.sessionSource({ sessionId, ...identity }),
       );
@@ -547,6 +541,8 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
           method: "paseo_native_subagents",
           message: serializeNativeBindings(bindings),
         });
+      if (snapshotRevision && nativeRevisionCanCommit(rows, bindings))
+        nativeSubagentRevision = snapshotRevision;
     } catch {
       debugLog("Native subagent inventory unavailable; no session binding was guessed.");
     }

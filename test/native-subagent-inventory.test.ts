@@ -4,6 +4,7 @@ import {
   batchNativeBindings,
   canonicalNativeBindings,
   createSerializedRefresh,
+  nativeRevisionCanCommit,
   HARNESS_SUBAGENTS_PREFIX,
   NativeSubagentDelivery,
   serializeNativeBindings,
@@ -78,6 +79,23 @@ test("V2 wire batches and delivers one stable task row across reconnect, resume 
   const terminal = { ...resumed, status: "completed" };
   assert.deepEqual(delivery.changed([terminal]), [terminal]);
   assert.deepEqual(delivery.changed([terminal]), []);
+});
+
+test("retries an unchanged inventory until its exact transcript is ready", async () => {
+  const rows = [row(1)];
+  const statusOnly = await canonicalNativeBindings(rows, async (id) => ({
+    ...id,
+    groupId: "group",
+    status: "running",
+  }));
+  assert.equal(nativeRevisionCanCommit(rows, statusOnly), false);
+  const ready = await canonicalNativeBindings(rows, async (id) => ({
+    ...id,
+    groupId: "group",
+    status: "running",
+    sessionFile: "/retained/ready.jsonl",
+  }));
+  assert.equal(nativeRevisionCanCommit(rows, ready), true);
 });
 
 test("serialized refresh reruns after an in-flight inventory read", async () => {
