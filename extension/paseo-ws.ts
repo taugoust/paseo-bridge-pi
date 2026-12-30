@@ -23,9 +23,9 @@ export function createPaseoWsConnection(
 ) {
   let failure: Error | undefined;
   let admitted = false;
-  let resolveReady!: () => void;
+  let resolveReady!: (info: { features?: { terminalTopology?: boolean } }) => void;
   let rejectReady!: (error: Error) => void;
-  const ready = new Promise<void>((resolve, reject) => {
+  const ready = new Promise<{ features?: { terminalTopology?: boolean } }>((resolve, reject) => {
     resolveReady = resolve;
     rejectReady = reject;
   });
@@ -90,7 +90,7 @@ export function createPaseoWsConnection(
     if (msg.message?.type === "status" && payload?.status === "server_info") {
       admitted = true;
       clearTimeout(handshakeTimer);
-      resolveReady();
+      resolveReady(payload);
       return;
     }
     if (!admitted) return;
@@ -130,6 +130,7 @@ export function createPaseoWsConnection(
     });
   }
   return {
+    serverInfo: ready,
     request(build: (requestId: string) => Record<string, unknown>, requestTimeoutMs?: number) {
       const requestId = randomUUID();
       return requestWithId(requestId, build(requestId), requestTimeoutMs);
