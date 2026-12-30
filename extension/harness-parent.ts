@@ -23,6 +23,21 @@ export function sessionHeaderId(sessionFile: string): string | null {
  * Session files created through Paseo are not named after the Pi session id, so match the
  * recorded id first, then the file name, then the session file's header.
  */
+export function harnessAgentLabels(
+  agentId: string,
+  parentAgentId: string | null,
+  taskId: string | undefined,
+): string[] {
+  return [
+    ...(parentAgentId && parentAgentId !== agentId
+      ? [`paseo.parent-agent-id=${parentAgentId}`]
+      : []),
+    ...(taskId && /^subagent-task-[0-9a-f]{24}$/.test(taskId)
+      ? [`paseo.harness-task-id=${taskId}`]
+      : []),
+  ];
+}
+
 export function harnessParentAgentId(
   parentSessionId: string | undefined,
   records: Iterable<unknown>,

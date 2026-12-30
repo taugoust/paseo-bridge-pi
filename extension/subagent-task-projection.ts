@@ -8,18 +8,10 @@ function text(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
 }
 
-// A tool named `subagent` alone is not ownership proof.
-function isHarnessControl(args: unknown): boolean {
-  if (!isRecord(args)) return false;
-  if (args.operation === "resume") return /^subagent-task-[0-9a-f]{24}$/.test(args.task_id ?? "");
-  if (args.action !== undefined || args.operation !== undefined) return false;
-  if (text(args.task)) return true;
-  const source = Array.isArray(args.tasks)
-    ? args.tasks
-    : Array.isArray(args.chain)
-      ? args.chain
-      : [];
-  return source.some((item) => isRecord(item) && text(item.task));
+function withoutWorkAgentMarker(value: unknown): unknown {
+  if (!isRecord(value) || !("_paseoWorkAgent" in value)) return value;
+  const { _paseoWorkAgent: _, ...args } = value;
+  return args;
 }
 
 export class SubagentTaskProjection {
@@ -31,13 +23,10 @@ export class SubagentTaskProjection {
       event.message.display === false
     )
       return [];
-    if (
-      event.type === "tool_execution_start" &&
-      event.toolName === "subagent" &&
-      typeof event.toolCallId === "string" &&
-      isHarnessControl(event.args)
-    )
-      return [{ ...event, args: { ...event.args, _paseoWorkAgent: true } }];
+    if (event.type === "tool_execution_start" && event.toolName === "subagent") {
+      const args = withoutWorkAgentMarker(event.args);
+      if (args !== event.args) return [{ ...event, args }];
+    }
     return [event];
   }
 }
@@ -52,12 +41,8 @@ export function projectSubagentMessages(messages: unknown[]): unknown[] {
     }
     if (message.role === "assistant" && Array.isArray(message.content)) {
       const content = message.content.map((part: unknown) =>
-        isRecord(part) &&
-        part.type === "toolCall" &&
-        part.name === "subagent" &&
-        typeof part.id === "string" &&
-        isHarnessControl(part.arguments)
-          ? { ...part, arguments: { ...part.arguments, _paseoWorkAgent: true } }
+        isRecord(part) && part.type === "toolCall" && part.name === "subagent"
+          ? { ...part, arguments: withoutWorkAgentMarker(part.arguments) }
           : part,
       );
       output.push({ ...message, content });

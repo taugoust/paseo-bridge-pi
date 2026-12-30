@@ -132,6 +132,13 @@ import { createPaseoWsConnection } from "./paseo-ws.js";
 import { applyRemoteModel } from "./model-sync.js";
 import { normalizePiEventForPaseo } from "./tool-result-normalization.js";
 import { SubagentTaskProjection, projectSubagentMessages } from "./subagent-task-projection.js";
+import {
+  batchNativeBindings,
+  canonicalNativeBindings,
+  createSerializedRefresh,
+  NativeSubagentDelivery,
+  serializeNativeBindings,
+} from "./native-subagent-inventory.ts";
 import { TurnVisibilityProjection } from "./turn-visibility.js";
 import { resolvePaseoChildRuntimeLink } from "./read-only-runtime-link.js";
 import {
@@ -144,7 +151,7 @@ import {
 } from "./bridge-settings.js";
 import { waitForSessionFile } from "./session-file-ready.ts";
 import { turnEndFrame } from "./turn-end-frame.ts";
-import { harnessParentAgentId } from "./harness-parent.ts";
+import { harnessAgentLabels, harnessParentAgentId } from "./harness-parent.ts";
 
 type QuestionnaireUiMetadata = { v: 1; toolCallId: string; index: number; input: boolean };
 type RemoteUiSelectOptions = { signal?: AbortSignal; paseoQuestionnaire?: QuestionnaireUiMetadata };
@@ -484,6 +491,66 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
   const pendingRemoteUiRequests = new Map<string, PendingRemoteUiRequest>();
   const subagentTaskProjection = new SubagentTaskProjection();
   const turnVisibility = new TurnVisibilityProjection();
+  const nativeSubagentDelivery = new NativeSubagentDelivery();
+  let nativeSubagentRevision: string | undefined;
+  let nativeSubagentGeneration = 0;
+  const reconcileNativeSubagents = createSerializedRefresh(reconcileNativeSubagentsOnce);
+  async function reconcileNativeSubagentsOnce(): Promise<void> {
+    try {
+      if (!remoteUiConnected() || lifecycleClosed || !latestCtx) return;
+      const generation = nativeSubagentGeneration;
+      const sessionId = latestCtx.sessionManager.getSessionId();
+      const registry = (globalThis as any).__paeHarnessReadOnlyV1;
+      const service = registry?.protocol === 1 ? registry.subagents : undefined;
+      if (
+        service?.protocol !== 1 ||
+        service.sessionId !== sessionId ||
+        typeof service.list !== "function"
+      )
+        return;
+      const rows: any[] = [];
+      let cursor: string | undefined;
+      let snapshotRevision: string | undefined;
+      do {
+        const page = await service.list({
+          sessionId,
+          limit: 50,
+          ...(!cursor && nativeSubagentRevision
+            ? { previousRevision: nativeSubagentRevision }
+            : {}),
+          ...(cursor ? { cursor } : {}),
+        });
+        if (page.unchanged) return;
+        rows.push(...page.items);
+        if (!cursor) snapshotRevision = page.revision;
+        cursor = page.nextCursor;
+      } while (cursor);
+      if (snapshotRevision) nativeSubagentRevision = snapshotRevision;
+      if (typeof service.sessionSource !== "function") return;
+      const bindings = await canonicalNativeBindings(rows, (identity) =>
+        service.sessionSource({ sessionId, ...identity }),
+      );
+      if (
+        !remoteUiConnected() ||
+        lifecycleClosed ||
+        generation !== nativeSubagentGeneration ||
+        latestCtx?.sessionManager.getSessionId() !== sessionId ||
+        (globalThis as any).__paeHarnessReadOnlyV1 !== registry ||
+        registry.subagents !== service
+      )
+        return;
+      const changed = nativeSubagentDelivery.changed(bindings);
+      for (const bindings of batchNativeBindings(changed))
+        send({
+          type: "extension_ui_request",
+          id: crypto.randomUUID(),
+          method: "paseo_native_subagents",
+          message: serializeNativeBindings(bindings),
+        });
+    } catch {
+      debugLog("Native subagent inventory unavailable; no session binding was guessed.");
+    }
+  }
   const providerReconnect = createProviderReconnectLoop({
     shouldReconnect: () => Boolean(currentSessionFile && currentAgentId && !remoteUiConnected()),
     reload: reloadCurrentPaseoProvider,
@@ -2284,6 +2351,9 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
         };
       },
       attached() {
+        nativeSubagentGeneration++;
+        nativeSubagentRevision = undefined;
+        nativeSubagentDelivery.reset();
         backgroundWorkLifecycle++;
         lastBackgroundWorkAvailability = undefined;
         publishPermissionGateOperatorDescriptor();
@@ -2293,9 +2363,13 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
         debugLog("client connected");
         notifyTui("Paseo attached to this session");
         emitEntryCapture(latestCtx, "session_start");
+        void reconcileNativeSubagents();
         void backgroundWorkPublisher.start();
       },
       detached() {
+        nativeSubagentGeneration++;
+        nativeSubagentRevision = undefined;
+        nativeSubagentDelivery.reset();
         backgroundWorkLifecycle++;
         lastBackgroundWorkAvailability = undefined;
         backgroundWorkPublisher.stop();
@@ -2621,14 +2695,24 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
   /** Shows a harness worker as a child of its parent chat in Paseo's subagent pill. */
   function labelHarnessParent(agentId: string): void {
     if (labelledParentFor === agentId) return;
-    const parentAgentId = readHarnessParentAgentId();
-    if (!parentAgentId || parentAgentId === agentId) return;
+    const labels = harnessAgentLabels(
+      agentId,
+      readHarnessParentAgentId(),
+      process.env.PI_HARNESS_TASK_ID?.trim(),
+    );
+    if (!labels.length) return;
     const cli = resolvePaseoCli();
     if (!cli) return;
     labelledParentFor = agentId;
-    const label = `paseo.parent-agent-id=${parentAgentId}`;
     const hostArgs = process.env.PASEO_HOST ? ["--host", process.env.PASEO_HOST] : [];
-    const args = ["agent", "update", agentId, "--label", label, "--json", ...hostArgs];
+    const args = [
+      "agent",
+      "update",
+      agentId,
+      ...labels.flatMap((label) => ["--label", label]),
+      "--json",
+      ...hostArgs,
+    ];
     runPaseoCli(cli, args, (code, output) => {
       debugLog(`parent label for ${agentId} exited ${code}: ${output.slice(0, 200)}`);
       if (code !== 0) labelledParentFor = null;
@@ -2921,6 +3005,7 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
           publishHarnessReadOnlyDescriptor();
           publishAccountControlsDescriptor();
           startCanonicalNameSync();
+          void reconcileNativeSubagents();
           if (!placement.infrastructure && !currentAgentId)
             await registerWithPaseo(currentSessionFile, latestCtx.cwd, placement);
           if (epoch !== sessionEpoch || lifecycleClosed) return;
@@ -3009,6 +3094,7 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
         for (const projected of subagentTaskProjection.project(visible)) {
           send(projected);
         }
+        if (visible.toolName === "subagent") void reconcileNativeSubagents();
       }
     });
   }

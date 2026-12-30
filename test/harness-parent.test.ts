@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { harnessParentAgentId } from "../extension/harness-parent.ts";
+import { harnessAgentLabels, harnessParentAgentId } from "../extension/harness-parent.ts";
 
 const parent = {
   lifecycle: "active",
@@ -29,6 +29,15 @@ test("a coordinator's worker is labelled with its direct parent, not the root ch
     harnessParentAgentId("parent-session", [root, { ...parent, parentSessionId: "root-session" }]),
     parent.agentId,
   );
+});
+
+test("labels imported workers with stable task identity while preserving direct parent labels", () => {
+  const taskId = `subagent-task-${"a".repeat(24)}`;
+  assert.deepEqual(harnessAgentLabels("worker", "parent", taskId), [
+    "paseo.parent-agent-id=parent",
+    `paseo.harness-task-id=${taskId}`,
+  ]);
+  assert.deepEqual(harnessAgentLabels("worker", null, "invalid"), []);
 });
 
 test("does not label roots or workers whose parent is absent", () => {
