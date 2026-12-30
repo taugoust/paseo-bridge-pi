@@ -1,7 +1,6 @@
 type Task = {
   taskId: string;
   childId: string;
-  groupId: string;
   runtimeId: string | null;
   attempt: number;
   status: string;
@@ -11,7 +10,6 @@ type Task = {
 type Source = {
   taskId: string;
   childId: string;
-  groupId: string;
   runtimeId: string | null;
   attempt: number;
   status: string;
@@ -32,12 +30,13 @@ export type NativeBinding = {
   sessionFile?: string;
 };
 
-export function nativeRevisionCanCommit(rows: Task[], bindings: NativeBinding[]): boolean {
-  const taskIds = new Set(rows.map((row) => row.taskId));
-  return (
-    bindings.length === taskIds.size &&
-    bindings.every((binding) => taskIds.has(binding.taskId) && Boolean(binding.sessionFile))
-  );
+export function runningTasksWithoutTranscript(rows: Task[], ready: Set<string>): Task[] {
+  const latest = new Map<string, Task>();
+  for (const row of rows) {
+    const previous = latest.get(row.taskId);
+    if (!previous || row.attempt >= previous.attempt) latest.set(row.taskId, row);
+  }
+  return [...latest.values()].filter((row) => row.status === "running" && !ready.has(row.taskId));
 }
 
 export function serializeNativeBindings(bindings: NativeBinding[]): string {
@@ -128,14 +127,6 @@ export async function canonicalNativeBindings(
         } catch {
           return undefined;
         }
-        if (
-          source.taskId !== row.taskId ||
-          source.childId !== row.childId ||
-          source.attempt !== row.attempt ||
-          source.runtimeId !== row.runtimeId ||
-          source.groupId !== row.groupId
-        )
-          return undefined;
         return {
           ...identity,
           status: source.status,

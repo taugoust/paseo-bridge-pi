@@ -136,8 +136,8 @@ import {
   batchNativeBindings,
   canonicalNativeBindings,
   createSerializedRefresh,
-  nativeRevisionCanCommit,
   NativeSubagentDelivery,
+  runningTasksWithoutTranscript,
   serializeNativeBindings,
 } from "./native-subagent-inventory.ts";
 import { TurnVisibilityProjection } from "./turn-visibility.js";
@@ -494,58 +494,64 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
   const turnVisibility = new TurnVisibilityProjection();
   const nativeSubagentDelivery = new NativeSubagentDelivery();
   let nativeSubagentRevision: string | undefined;
+  let nativeSubagentRows: any[] = [];
+  const nativeSubagentTranscriptReady = new Set<string>();
   let nativeSubagentGeneration = 0;
   const reconcileNativeSubagents = createSerializedRefresh(reconcileNativeSubagentsOnce);
   async function reconcileNativeSubagentsOnce(): Promise<void> {
-    try {
-      if (!remoteUiConnected() || lifecycleClosed || !latestCtx) return;
-      const generation = nativeSubagentGeneration;
-      const sessionId = latestCtx.sessionManager.getSessionId();
-      const registry = (globalThis as any).__paeHarnessReadOnlyV1;
-      const service = registry?.protocol === 1 ? registry.subagents : undefined;
-      if (service?.protocol !== 1 || service.sessionId !== sessionId) return;
-      const rows: any[] = [];
-      let cursor: string | undefined;
-      let snapshotRevision: string | undefined;
-      do {
-        const page = await service.list({
-          sessionId,
-          limit: 50,
-          ...(!cursor && nativeSubagentRevision
-            ? { previousRevision: nativeSubagentRevision }
-            : {}),
-          ...(cursor ? { cursor } : {}),
-        });
-        if (page.unchanged) return;
-        rows.push(...page.items);
-        if (!cursor) snapshotRevision = page.revision;
-        cursor = page.nextCursor;
-      } while (cursor);
-      const bindings = await canonicalNativeBindings(rows, (identity) =>
-        service.sessionSource({ sessionId, ...identity }),
-      );
-      if (
-        !remoteUiConnected() ||
-        lifecycleClosed ||
-        generation !== nativeSubagentGeneration ||
-        latestCtx?.sessionManager.getSessionId() !== sessionId ||
-        (globalThis as any).__paeHarnessReadOnlyV1 !== registry ||
-        registry.subagents !== service
-      )
-        return;
-      const changed = nativeSubagentDelivery.changed(bindings);
-      for (const bindings of batchNativeBindings(changed))
-        send({
-          type: "extension_ui_request",
-          id: crypto.randomUUID(),
-          method: "paseo_native_subagents",
-          message: serializeNativeBindings(bindings),
-        });
-      if (snapshotRevision && nativeRevisionCanCommit(rows, bindings))
-        nativeSubagentRevision = snapshotRevision;
-    } catch {
-      debugLog("Native subagent inventory unavailable; no session binding was guessed.");
+    if (!remoteUiConnected() || lifecycleClosed || !latestCtx) return;
+    const generation = nativeSubagentGeneration;
+    const sessionId = latestCtx.sessionManager.getSessionId();
+    const registry = (globalThis as any).__paeHarnessReadOnlyV1;
+    const service = registry?.protocol === 1 ? registry.subagents : undefined;
+    if (service?.protocol !== 1 || service.sessionId !== sessionId) return;
+    let rows: any[] = [];
+    let cursor: string | undefined;
+    let snapshotRevision: string | undefined;
+    let unchanged = false;
+    do {
+      const page = await service.list({
+        sessionId,
+        limit: 50,
+        ...(!cursor && nativeSubagentRevision ? { previousRevision: nativeSubagentRevision } : {}),
+        ...(cursor ? { cursor } : {}),
+      });
+      if (page.unchanged) {
+        unchanged = true;
+        rows = runningTasksWithoutTranscript(nativeSubagentRows, nativeSubagentTranscriptReady);
+        break;
+      }
+      rows.push(...page.items);
+      if (!cursor) snapshotRevision = page.revision;
+      cursor = page.nextCursor;
+    } while (cursor);
+    if (unchanged && !rows.length) return;
+    const bindings = await canonicalNativeBindings(rows, (identity) =>
+      service.sessionSource({ sessionId, ...identity }),
+    );
+    if (
+      !remoteUiConnected() ||
+      lifecycleClosed ||
+      generation !== nativeSubagentGeneration ||
+      latestCtx?.sessionManager.getSessionId() !== sessionId ||
+      (globalThis as any).__paeHarnessReadOnlyV1 !== registry ||
+      registry.subagents !== service
+    )
+      return;
+    for (const batch of batchNativeBindings(nativeSubagentDelivery.changed(bindings)))
+      send({
+        type: "extension_ui_request",
+        id: crypto.randomUUID(),
+        method: "paseo_native_subagents",
+        message: serializeNativeBindings(batch),
+      });
+    if (!unchanged) {
+      nativeSubagentRows = rows;
+      nativeSubagentTranscriptReady.clear();
+      nativeSubagentRevision = snapshotRevision;
     }
+    for (const binding of bindings)
+      if (binding.sessionFile) nativeSubagentTranscriptReady.add(binding.taskId);
   }
   const providerReconnect = createProviderReconnectLoop({
     shouldReconnect: () => Boolean(currentSessionFile && currentAgentId && !remoteUiConnected()),
@@ -2349,6 +2355,8 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
       attached() {
         nativeSubagentGeneration++;
         nativeSubagentRevision = undefined;
+        nativeSubagentRows = [];
+        nativeSubagentTranscriptReady.clear();
         nativeSubagentDelivery.reset();
         backgroundWorkLifecycle++;
         lastBackgroundWorkAvailability = undefined;
@@ -2359,12 +2367,16 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
         debugLog("client connected");
         notifyTui("Paseo attached to this session");
         emitEntryCapture(latestCtx, "session_start");
-        void reconcileNativeSubagents();
+        void reconcileNativeSubagents().catch((error) =>
+          debugLog(`Native subagent inventory failed: ${String(error)}`),
+        );
         void backgroundWorkPublisher.start();
       },
       detached() {
         nativeSubagentGeneration++;
         nativeSubagentRevision = undefined;
+        nativeSubagentRows = [];
+        nativeSubagentTranscriptReady.clear();
         nativeSubagentDelivery.reset();
         backgroundWorkLifecycle++;
         lastBackgroundWorkAvailability = undefined;
@@ -3001,7 +3013,7 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
           publishHarnessReadOnlyDescriptor();
           publishAccountControlsDescriptor();
           startCanonicalNameSync();
-          void reconcileNativeSubagents();
+          await reconcileNativeSubagents();
           if (!placement.infrastructure && !currentAgentId)
             await registerWithPaseo(currentSessionFile, latestCtx.cwd, placement);
           if (epoch !== sessionEpoch || lifecycleClosed) return;
@@ -3090,7 +3102,6 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
         for (const projected of subagentTaskProjection.project(visible)) {
           send(projected);
         }
-        if (visible.toolName === "subagent") void reconcileNativeSubagents();
       }
     });
   }

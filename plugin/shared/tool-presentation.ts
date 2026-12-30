@@ -670,7 +670,6 @@ const argumentSchemas = {
   sandbox_allow_unix_socket: {},
   background_job: { action: s, name: s, command: s, cwd: s, job_id: s, signal: s, pane_id: s },
   subagent: {
-    _paseoWorkAgent: b,
     action: s,
     operation: s,
     name: s,

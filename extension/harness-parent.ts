@@ -18,11 +18,6 @@ export function sessionHeaderId(sessionFile: string): string | null {
   }
 }
 
-/**
- * Find the active Paseo agent for the Pi session that directly launched a harness worker.
- * Session files created through Paseo are not named after the Pi session id, so match the
- * recorded id first, then the file name, then the session file's header.
- */
 export function harnessAgentLabels(
   agentId: string,
   parentAgentId: string | null,
@@ -38,6 +33,11 @@ export function harnessAgentLabels(
   ];
 }
 
+/**
+ * Find the active Paseo agent for the Pi session that directly launched a harness worker.
+ * Session files created through Paseo are not named after the Pi session id, so match the
+ * recorded id first, then the file name, then the session file's header.
+ */
 export function harnessParentAgentId(
   parentSessionId: string | undefined,
   records: Iterable<unknown>,
