@@ -691,6 +691,7 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
     onSession?: (message: any) => void,
     onFailure?: (error: Error) => void,
   ): {
+    serverInfo: Promise<{ features?: { terminalTopology?: boolean } }>;
     request: (build: (requestId: string) => Record<string, unknown>) => Promise<any>;
     requestWithId: (requestId: string, message: Record<string, unknown>) => Promise<any>;
     close: () => void;
@@ -2740,31 +2741,33 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
         connection.close();
       }
     };
-    const runImport = () => {
+    const runImport = async () => {
       let args: string[];
+      const connection = openPaseoWs();
       try {
+        if (!connection) throw new Error("Paseo connection unavailable for import placement");
+        const info = await connection.serverInfo;
+        if (!isCurrent()) return;
         args = paseoImportArgs({
           sessionFile,
           cwd,
           host: process.env.PASEO_HOST,
-          topology: process.env.PASEO_TERMINAL_TOPOLOGY === "1",
+          topology: info.features?.terminalTopology === true,
           placement,
         });
       } catch (error) {
         debugLog(String(error));
         retryImport();
         return;
+      } finally {
+        connection?.close();
       }
       runPaseoCli(cli, args, (code, output) => {
         if (!isCurrent()) return;
         debugLog(`paseo import exited ${code}: ${output.slice(0, 500)}`);
         if (code !== 0) {
           void adoptExistingSession();
-          if (
-            process.env.PASEO_TERMINAL_TOPOLOGY === "1" &&
-            retryableWorkspaceImportFailure(code, output)
-          )
-            retryImport();
+          if (retryableWorkspaceImportFailure(code, output)) retryImport();
           return;
         }
         try {

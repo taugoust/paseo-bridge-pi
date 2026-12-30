@@ -1,6 +1,6 @@
 import { topologyKinds } from "@taugoust/pi-terminal/topology";
 
-type Placement = { projected?: boolean; workspaceId?: string };
+type Placement = { workspaceId?: string };
 const kinds = topologyKinds.join("|");
 const projectedWorkspace = new RegExp(`^wks_(?:${kinds})_[a-f0-9]{24}$`);
 
@@ -27,9 +27,7 @@ export function paseoImportArgs(input: {
     "--cwd",
     input.cwd,
     "--json",
-    ...(input.topology || input.placement.projected
-      ? ["--workspace-id", workspaceIdForPlacement(input.placement)]
-      : []),
+    ...(input.topology ? ["--workspace-id", workspaceIdForPlacement(input.placement)] : []),
     ...(input.host ? ["--host", input.host] : []),
   ];
 }

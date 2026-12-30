@@ -13,8 +13,6 @@ import { terminals } from "../plugin/server/terminal.js";
 
 export type RuntimePlacement = {
   presentation?: TerminalPresentation;
-  /** Paseo projects this terminal, so imports name its workspace. */
-  projected?: boolean;
   projectId?: string;
   workspaceId?: string;
   infrastructure?: true;
@@ -44,7 +42,6 @@ export async function resolveRuntimePlacement(
     }
   } else ref = environmentPaneRef(env);
   if (!ref) return {};
-  const projected = env.PASEO_TERMINAL_TOPOLOGY === "1";
   if (ref.backend !== "hc") {
     let pane;
     try {
@@ -59,10 +56,8 @@ export async function resolveRuntimePlacement(
       terminalTopologyId(kind, ref.backend, pane.presentation.socketPath, pane.serverId, part);
     return {
       presentation: pane.presentation,
-      projected,
-      ...(projected
-        ? { projectId: id("prj", pane.sessionId), workspaceId: id("wks", pane.containerId) }
-        : {}),
+      projectId: id("prj", pane.sessionId),
+      workspaceId: id("wks", pane.containerId),
       ...(pane.tags["@pi_infrastructure"] === "1" ? { infrastructure: true } : {}),
     };
   }
@@ -93,9 +88,6 @@ export async function resolveRuntimePlacement(
   }
   return {
     presentation: { backend: "hc", socketPath, address, ...(herdr ? { herdr } : {}) },
-    projected,
-    ...(projected && herdr
-      ? { projectId: herdrProjectId(herdr), workspaceId: herdrWorkspaceId(herdr) }
-      : {}),
+    ...(herdr ? { projectId: herdrProjectId(herdr), workspaceId: herdrWorkspaceId(herdr) } : {}),
   };
 }

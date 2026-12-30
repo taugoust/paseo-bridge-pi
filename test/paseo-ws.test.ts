@@ -19,10 +19,10 @@ class Socket implements PaseoSocket {
   message(message: unknown) {
     this.onmessage?.({ data: JSON.stringify(message) });
   }
-  ack() {
+  ack(features = {}) {
     this.message({
       type: "session",
-      message: { type: "status", payload: { status: "server_info" } },
+      message: { type: "status", payload: { status: "server_info", features } },
     });
   }
   response(requestId: string, extra = {}) {
@@ -87,7 +87,8 @@ test("session requests wait for actual server_info admission, not socket open", 
   socket.onmessage?.({ data: "invalid JSON" });
   await tick();
   assert.deepEqual(socket.sent, [hello]);
-  socket.ack();
+  socket.ack({ terminalTopology: true });
+  assert.equal((await conn.serverInfo).features?.terminalTopology, true);
   await tick();
   assert.equal(socket.sent.length, 2);
   assert.equal(socket.sent[1].message.requestId, "one");

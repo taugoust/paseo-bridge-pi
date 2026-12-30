@@ -101,7 +101,6 @@ test("hc manifest host wins, native Herdr root projects its tab, job links follo
       }),
     );
     const env = {
-      PASEO_TERMINAL_TOPOLOGY: "1",
       PI_TUI_WORKER_MANIFEST: manifest,
       PI_HARNESS_RUNTIME_ID: "runtime",
       TMUX: "/wrong,1,0",
@@ -133,14 +132,14 @@ test("hc manifest host wins, native Herdr root projects its tab, job links follo
     );
     const terminalId = await jobTerminals(jobs)(id);
     const nativeEnv = { HERDR_SOCKET_PATH: alias, HERDR_PANE_ID: "viewer" };
-    const native = await resolveRuntimePlacement({ ...nativeEnv, PASEO_TERMINAL_TOPOLOGY: "1" });
+    const native = await resolveRuntimePlacement(nativeEnv);
     for (const source of [env, nativeEnv])
       assert.deepEqual(
         paseoImportArgs({
           sessionFile: "/s",
           cwd: root,
           topology: false,
-          placement: await resolveRuntimePlacement({ ...source, PASEO_TERMINAL_TOPOLOGY: "0" }),
+          placement: await resolveRuntimePlacement(source),
         }),
         ["import", "--provider", "pi", "/s", "--cwd", root, "--json"],
       );
