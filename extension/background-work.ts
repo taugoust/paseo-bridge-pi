@@ -3,6 +3,8 @@ export const MAX_BACKGROUND_WORK_ITEMS = 20_000;
 export const MAX_BACKGROUND_WORK_MESSAGE_BYTES = 100 * 1024 * 1024;
 const JOB_PAGE_SIZE = 50;
 
+type Job = { jobId: string; status: string; name?: string; fromSubagent?: boolean };
+
 type JobService = {
   protocol: number;
   sessionId: string;
@@ -17,9 +19,10 @@ type JobService = {
     revision?: string;
     state: string;
     sessionId: string;
-    items: Array<{ jobId: string; status: string; name?: string }>;
+    items: Job[];
     nextCursor?: string;
   }>;
+  watches?(input: { sessionId: string }): Promise<Array<{ watchId: string; name: string }>>;
 };
 
 export type PiBackgroundWorkItem = {
@@ -49,10 +52,11 @@ export function capturePiBackgroundWorkServices(input: {
     { protocol?: unknown; jobs?: unknown } | undefined;
   const registryProtocol = registry?.protocol;
   const rawJobs = registry?.jobs as
-    { protocol?: unknown; sessionId?: unknown; list?: unknown } | undefined;
+    { protocol?: unknown; sessionId?: unknown; list?: unknown; watches?: unknown } | undefined;
   const jobsProtocol = rawJobs?.protocol;
   const jobsSessionId = rawJobs?.sessionId;
   const jobsList = rawJobs?.list;
+  const jobsWatches = rawJobs?.watches;
   const jobs =
     registryProtocol === 1 &&
     jobsProtocol === 1 &&
@@ -70,7 +74,8 @@ export function capturePiBackgroundWorkServices(input: {
       registry?.jobs === rawJobs &&
       rawJobs?.protocol === jobsProtocol &&
       rawJobs?.sessionId === jobsSessionId &&
-      rawJobs?.list === jobsList,
+      rawJobs?.list === jobsList &&
+      rawJobs?.watches === jobsWatches,
   };
 }
 
@@ -81,11 +86,18 @@ async function readJobs(
   sessionId: string,
   current: () => boolean,
   previousRevision: string | undefined,
-): Promise<"unchanged" | { available: boolean; items: PiBackgroundWorkItem[]; revision?: string }> {
+  previousItems: PiBackgroundWorkItem[],
+): Promise<{ available: boolean; items: PiBackgroundWorkItem[]; revision?: string }> {
   if (service?.protocol !== 1 || service.sessionId !== sessionId || !service.list)
     return { available: false, items: [] };
   try {
-    const jobs = new Map<string, { jobId: string; status: string; name?: string }>();
+    const watches = service.watches ? await service.watches({ sessionId }) : [];
+    const monitors = watches.map((watch) => ({
+      id: `pi-watch:${watch.watchId}`,
+      kind: "monitor",
+      description: watch.name,
+    }));
+    const jobs = new Map<string, Job>();
     const seen = new Set<string>();
     let cursor: string | undefined;
     let revision: string | undefined;
@@ -97,7 +109,12 @@ async function readJobs(
         ...(cursor ? { cursor } : { previousRevision }),
       });
       if (!current()) throw new StaleBackgroundWorkSnapshot();
-      if (page.unchanged) return "unchanged";
+      if (page.unchanged)
+        return {
+          available: true,
+          items: [...previousItems.filter((item) => item.kind === "shell"), ...monitors],
+          revision: previousRevision,
+        };
       revision ??= page.revision;
       if (
         page?.state !== "available" ||
@@ -131,13 +148,16 @@ async function readJobs(
       }
     } while (cursor);
     const items = [...jobs.values()]
-      .filter((job) => ["starting", "launching", "pending", "running"].includes(job.status))
+      .filter(
+        (job) =>
+          !job.fromSubagent && ["starting", "launching", "pending", "running"].includes(job.status),
+      )
       .map((job) => ({
         id: `pi-job:${job.jobId}`,
-        kind: "background_job",
-        description: typeof job.name === "string" ? job.name : null,
+        kind: "shell",
+        description: job.name ?? null,
       }));
-    return { available: true, items, revision };
+    return { available: true, items: [...items, ...monitors], revision };
   } catch (error) {
     if (error instanceof StaleBackgroundWorkSnapshot) throw error;
     return { available: false, items: [] };
@@ -150,18 +170,24 @@ export async function collectPiBackgroundWork(input: {
   jobs?: JobService;
   isCurrent(): boolean;
   previousRevision?: string;
-}): Promise<PiBackgroundWorkSnapshot | "unchanged" | undefined> {
+  previousItems?: PiBackgroundWorkItem[];
+}): Promise<PiBackgroundWorkSnapshot | undefined> {
   const current = input.isCurrent;
   if (!current()) return undefined;
   let jobs: Awaited<ReturnType<typeof readJobs>>;
   try {
-    jobs = await readJobs(input.jobs, input.sessionId, current, input.previousRevision);
+    jobs = await readJobs(
+      input.jobs,
+      input.sessionId,
+      current,
+      input.previousRevision,
+      input.previousItems ?? [],
+    );
   } catch (error) {
     if (!current() || error instanceof StaleBackgroundWorkSnapshot) return undefined;
     throw error;
   }
   if (!current()) return undefined;
-  if (jobs === "unchanged") return jobs;
   return {
     sessionId: input.sessionId,
     runtimeEpoch: input.runtimeEpoch,
@@ -183,7 +209,8 @@ export function createPiBackgroundWorkRequest(message: string, id: string) {
 export function createPiBackgroundWorkPublisher(input: {
   load(
     previousRevision: string | undefined,
-  ): Promise<PiBackgroundWorkSnapshot | "unchanged" | undefined>;
+    previousItems: PiBackgroundWorkItem[],
+  ): Promise<PiBackgroundWorkSnapshot | undefined>;
   isCurrent?(snapshot: PiBackgroundWorkSnapshot): boolean;
   send(request: ReturnType<typeof createPiBackgroundWorkRequest>): void;
   requestId(): string;
@@ -203,6 +230,7 @@ export function createPiBackgroundWorkPublisher(input: {
   let cancelTimer: (() => void) | undefined;
   let lastMessage: string | undefined;
   let lastRevision: string | undefined;
+  let lastItems: PiBackgroundWorkItem[] = [];
   let flight: { generation: number; promise: Promise<void> } | undefined;
 
   const refresh = async (): Promise<void> => {
@@ -210,12 +238,11 @@ export function createPiBackgroundWorkPublisher(input: {
     const currentGeneration = generation;
     if (flight?.generation === currentGeneration) return flight.promise;
     const current = async () => {
-      const snapshot = await input.load(lastRevision);
+      const snapshot = await input.load(lastRevision, lastItems);
       if (
         !active ||
         generation !== currentGeneration ||
         !snapshot ||
-        snapshot === "unchanged" ||
         (input.isCurrent && !input.isCurrent(snapshot))
       )
         return;
@@ -233,6 +260,7 @@ export function createPiBackgroundWorkPublisher(input: {
         lastMessage = message;
       }
       lastRevision = snapshot.jobsRevision;
+      lastItems = snapshot.items;
     };
     const promise = current();
     const owned = { generation: currentGeneration, promise };
@@ -253,6 +281,7 @@ export function createPiBackgroundWorkPublisher(input: {
       generation++;
       lastMessage = undefined;
       lastRevision = undefined;
+      lastItems = [];
       cancelTimer = schedule(() => void refresh(), intervalMs);
       return refresh();
     },
@@ -262,6 +291,7 @@ export function createPiBackgroundWorkPublisher(input: {
       generation++;
       lastMessage = undefined;
       lastRevision = undefined;
+      lastItems = [];
       cancelTimer?.();
       cancelTimer = undefined;
     },

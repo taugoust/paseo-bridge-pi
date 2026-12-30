@@ -15,13 +15,14 @@ const job = (suffix: string, status: string, name = suffix) => ({
   status,
   name,
 });
-test("background work includes all running job pages", async () => {
+test("composer includes only own running shell jobs across all pages", async () => {
   const pages = [
     [job("a", "starting", "Starting job"), job("b", "running", "Running job"), job("c", "waiting")],
     [
       job("d", "launching", "Launching job"),
       job("e", "pending", "Pending job"),
       job("f", "completed"),
+      { ...job("0", "running"), fromSubagent: true },
     ],
   ];
   let pageIndex = 0;
@@ -46,28 +47,14 @@ test("background work includes all running job pages", async () => {
   });
   assert.ok(snapshot);
   assert.equal(snapshot.jobsAvailable, true);
-  assert.deepEqual(snapshot.items, [
-    {
-      id: `pi-job:${job("a", "starting").jobId}`,
-      kind: "background_job",
-      description: "Starting job",
-    },
-    {
-      id: `pi-job:${job("b", "running").jobId}`,
-      kind: "background_job",
-      description: "Running job",
-    },
-    {
-      id: `pi-job:${job("d", "launching").jobId}`,
-      kind: "background_job",
-      description: "Launching job",
-    },
-    {
-      id: `pi-job:${job("e", "pending").jobId}`,
-      kind: "background_job",
-      description: "Pending job",
-    },
-  ]);
+  assert.deepEqual(
+    snapshot.items,
+    [pages[0][0], pages[0][1], pages[1][0], pages[1][1]].map((job) => ({
+      id: `pi-job:${job.jobId}`,
+      kind: "shell",
+      description: job.name,
+    })),
+  );
   assert.equal(pageIndex, 2);
 });
 
@@ -131,8 +118,9 @@ test("malformed job pagination is not silently truncated and event uses the exac
   });
 });
 
-test("captured registry boundary publishes jobs and suppresses replaced-service reads", async () => {
+test("publisher refreshes monitors despite unchanged shell jobs and suppresses replaced-service reads", async () => {
   const previousRevisions: (string | undefined)[] = [];
+  let watches: { watchId: string; name: string }[] = [];
   const liveJobService = {
     protocol: 1,
     sessionId,
@@ -140,6 +128,9 @@ test("captured registry boundary publishes jobs and suppresses replaced-service 
       previousRevisions.push(previousRevision);
       if (previousRevision === "r1") return { unchanged: true as const, revision: "r1" };
       return { revision: "r1", state: "available", sessionId, items: [job("a", "running")] };
+    },
+    async watches() {
+      return watches;
     },
   };
   const capture = (readRegistry: () => unknown) =>
@@ -151,10 +142,14 @@ test("captured registry boundary publishes jobs and suppresses replaced-service 
   let publishedRegistry: unknown = { protocol: 1, jobs: liveJobService };
   const publishedRequests: any[] = [];
   const clearingPublisher = createPiBackgroundWorkPublisher({
-    load: (previousRevision) => {
-      const sources = capture(() => publishedRegistry);
-      return collectPiBackgroundWork({ sessionId, runtimeEpoch, ...sources, previousRevision });
-    },
+    load: (previousRevision, previousItems) =>
+      collectPiBackgroundWork({
+        sessionId,
+        runtimeEpoch,
+        ...capture(() => publishedRegistry),
+        previousRevision,
+        previousItems,
+      }),
     send: (request) => publishedRequests.push(request),
     requestId: () => `clear-${publishedRequests.length}`,
     schedule: () => () => {},
@@ -162,14 +157,27 @@ test("captured registry boundary publishes jobs and suppresses replaced-service 
   await clearingPublisher.start();
   assert.match(publishedRequests[0].message, /pi-job:/);
   await clearingPublisher.refresh();
-  assert.equal(publishedRequests.length, 1, "an unchanged inventory is not read or republished");
+  assert.equal(publishedRequests.length, 1, "an unchanged inventory is not republished");
+  watches = [{ watchId: `watch-${"b".repeat(24)}`, name: "Build log" }];
+  await clearingPublisher.refresh();
+  const items = JSON.parse(publishedRequests[1].message.split("PI_BACKGROUND_WORK_V1:")[1]).items;
+  assert.deepEqual(
+    items.map((item: any) => [item.id, item.kind]),
+    [
+      [`pi-job:${job("a", "running").jobId}`, "shell"],
+      [`pi-watch:${watches[0].watchId}`, "monitor"],
+    ],
+  );
+  watches = [];
+  await clearingPublisher.refresh();
+  assert.equal(publishedRequests[2].message, publishedRequests[0].message);
   clearingPublisher.stop();
   await clearingPublisher.start();
-  assert.deepEqual(previousRevisions.slice(-3), [undefined, "r1", undefined]);
-  assert.match(publishedRequests[1].message, /pi-job:/, "a reconnect publishes in full");
+  assert.deepEqual(previousRevisions, [undefined, "r1", "r1", "r1", undefined]);
+  assert.match(publishedRequests[3].message, /pi-job:/, "a reconnect publishes in full");
   publishedRegistry = undefined;
   await clearingPublisher.refresh();
-  assert.match(publishedRequests[2].message, /"items":\[\]/);
+  assert.match(publishedRequests[4].message, /"items":\[\]/);
   clearingPublisher.stop();
 
   let resolvePage!: (page: {
@@ -181,11 +189,7 @@ test("captured registry boundary publishes jobs and suppresses replaced-service 
     protocol: 1,
     sessionId,
     list: () =>
-      new Promise<{
-        state: string;
-        sessionId: string;
-        items: ReturnType<typeof job>[];
-      }>((resolve) => {
+      new Promise<Parameters<typeof resolvePage>[0]>((resolve) => {
         resolvePage = resolve;
       }),
   };
