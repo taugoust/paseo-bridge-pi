@@ -11,8 +11,11 @@ type JobsListing = {
 /** Adds the terminal tab of each running job to a jobs page. A tab can change while the job
  * list does not, so each listing (service and page size) remembers the tabs it published on
  * every page of its revision. When a published tab changes, the listing gets a new token, and
- * an unchanged list is answered with the full first page so the reader reads every page again. */
-export function createJobsListing(terminal: (jobId: string) => string | undefined) {
+ * an unchanged list is answered with the full first page so the reader reads every page again.
+ * Each request resolves its tabs through one fresh resolver. */
+export function createJobsListing(
+  terminals: () => (jobId: string) => Promise<string | undefined> | string | undefined,
+) {
   const listings = new WeakMap<object, Map<unknown, JobsListing>>();
   // Tokens never repeat, so a reader holding an older view's token always gets a full page.
   const instance = randomUUID();
@@ -28,16 +31,19 @@ export function createJobsListing(terminal: (jobId: string) => string | undefine
     let listing = byLimit.get(input.limit);
     const current = listing && input.previousRevision === token(listing);
     const reply = await list(current && input.cursor === undefined ? listing!.revision : undefined);
-    let changed = false;
+    const terminal = terminals();
+    // A changed tab retires the token at once, so a concurrent reader of it gets a full page.
     const publish = (jobId: string, tab: string | undefined) => {
-      if (listing!.tabs.has(jobId) && listing!.tabs.get(jobId) !== tab) changed = true;
+      if (listing!.tabs.has(jobId) && listing!.tabs.get(jobId) !== tab)
+        listing!.generation = ++generations;
       listing!.tabs.set(jobId, tab);
     };
     let page: JobsPage;
     if ("unchanged" in reply) {
-      for (const jobId of listing!.tabs.keys()) publish(jobId, terminal(jobId));
-      // A concurrent request may already have published a change this reader has not seen.
-      if (!changed && token(listing!) === input.previousRevision)
+      const jobIds = [...listing!.tabs.keys()];
+      const tabs = await Promise.all(jobIds.map(terminal));
+      jobIds.forEach((jobId, index) => publish(jobId, tabs[index]));
+      if (token(listing!) === input.previousRevision)
         return { unchanged: true, revision: input.previousRevision };
       page = listing!.first;
     } else page = reply;
@@ -51,13 +57,16 @@ export function createJobsListing(terminal: (jobId: string) => string | undefine
       byLimit.set(input.limit, listing);
     }
     const own = listing?.revision === page.revision;
-    const items = page.items.map((item) => {
+    const tabs = await Promise.all(
+      page.items.map((item) =>
+        ["starting", "running"].includes(item.status) ? terminal(item.jobId) : undefined,
+      ),
+    );
+    const items = page.items.map((item, index) => {
       if (!["starting", "running"].includes(item.status)) return item;
-      const terminalId = terminal(item.jobId);
-      if (own) publish(item.jobId, terminalId);
-      return { ...item, terminalId };
+      if (own) publish(item.jobId, tabs[index]);
+      return { ...item, terminalId: tabs[index] };
     });
-    if (changed) listing!.generation = ++generations;
     return { ...page, items, ...(own && { revision: token(listing!) }) };
   };
 }

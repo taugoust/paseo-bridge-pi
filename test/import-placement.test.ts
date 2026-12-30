@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { createServer } from "node:net";
 import { resolveRuntimePlacement } from "../extension/runtime-placement.ts";
-import { jobTerminalId } from "../extension/job-terminal.ts";
+import { jobTerminals } from "../extension/job-terminal.ts";
 import {
   hcTerminalId,
   herdrProjectId,
@@ -40,33 +40,40 @@ test("topology import names the projected workspace; missing identity fails clos
     /workspace identity is unavailable/,
   );
 });
-test("hc manifest host wins, native Herdr root projects its tab, job links survive viewer close", async () => {
+test("hc manifest host wins, native Herdr root projects its tab, job links follow the viewer", async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "bridge-hc-"));
   const socket = path.join(root, "herdr.sock"),
     alias = path.join(root, "alias");
   let tab = "tab-1",
     closed = false;
+  const pane = () => ({
+    workspace_id: "project",
+    tab_id: tab,
+    pane_id: "viewer",
+    terminal_id: "term_1",
+  });
+  // The job viewer is observed as Paseo sees it in the shared VM: a native pane without hc.
+  const replies: Record<string, () => object> = {
+    "pane.get": () =>
+      closed
+        ? { error: { code: "pane_not_found", message: "closed" } }
+        : { result: { pane: pane() } },
+    "session.snapshot": () => ({
+      result: {
+        snapshot: {
+          workspaces: [{ workspace_id: "project", label: "project" }],
+          tabs: [{ tab_id: tab, workspace_id: "project", label: "tab" }],
+          panes: closed ? [] : [pane()],
+        },
+      },
+    }),
+    "layout.export": () => ({ result: { layout: { root: { type: "pane", pane_id: "viewer" } } } }),
+    "pane.process_info": () => ({ result: { process_info: { shell_pid: null } } }),
+  };
   const server = createServer((peer) =>
     peer.once("data", (data) => {
       const request = JSON.parse(String(data));
-      peer.end(
-        JSON.stringify(
-          closed
-            ? { error: { code: "pane_not_found", message: "closed" } }
-            : {
-                result: {
-                  pane: {
-                    workspace_id: "project",
-                    tab_id: tab,
-                    pane_id: "viewer",
-                    terminal_id: "term_1",
-                  },
-                },
-              },
-        ) + "\n",
-      );
-      assert.equal(request.method, "pane.get");
-      assert.equal(request.params.pane_id, "viewer");
+      peer.end(JSON.stringify(replies[request.method]!()) + "\n");
     }),
   );
   await new Promise<void>((resolve) => server.listen(socket, resolve));
@@ -124,8 +131,7 @@ test("hc manifest host wins, native Herdr root projects its tab, job links survi
       path.join(jobs, id, "launch.json"),
       JSON.stringify({ presentation: current.presentation }),
     );
-    const terminalId = jobTerminalId(id, jobs);
-    assert.equal(terminalId, hcTerminalId(current.presentation!));
+    const terminalId = await jobTerminals(jobs)(id);
     const nativeEnv = { HERDR_SOCKET_PATH: alias, HERDR_PANE_ID: "viewer" };
     const native = await resolveRuntimePlacement({ ...nativeEnv, PASEO_TERMINAL_TOPOLOGY: "1" });
     for (const source of [env, nativeEnv])
@@ -142,14 +148,15 @@ test("hc manifest host wins, native Herdr root projects its tab, job links survi
     assert.equal(native.workspaceId, current.workspaceId);
     assert.equal(native.projectId, current.projectId);
     assert.equal(presentationTerminalId(native.presentation!)?.startsWith("trm_herdr_"), true);
+    assert.equal(terminalId, presentationTerminalId(native.presentation!));
     tab = "tab-2";
     const moved = await resolveRuntimePlacement(env, current);
     assert.notEqual(moved.workspaceId, current.workspaceId);
     assert.equal(moved.projectId, current.projectId);
-    assert.equal(hcTerminalId(moved.presentation!), terminalId);
+    assert.equal(hcTerminalId(moved.presentation!), hcTerminalId(current.presentation!));
     closed = true;
     assert.deepEqual(await resolveRuntimePlacement(env, moved), moved);
-    assert.equal(jobTerminalId(id, jobs), terminalId);
+    assert.equal(await jobTerminals(jobs)(id), undefined);
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
     fs.rmSync(root, { recursive: true, force: true });
