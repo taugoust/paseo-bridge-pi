@@ -181,6 +181,11 @@ test("compiled delegated controls cross the real private bridge with session/run
     assert.deepEqual((await invoke("workflows_status", target)).snapshot.delegatedGoals.entries, [
       plain,
     ]);
+    snapshot.delegatedGoals.entries.push({ ...saved, id: randomUUID(), status: "bogus" });
+    const partial = (await invoke("workflows_status", target)).snapshot;
+    assert.deepEqual(partial.delegatedGoals.entries, [plain]);
+    assert.ok(partial.notice);
+    snapshot.delegatedGoals.entries.pop();
     await assert.rejects(
       invoke("workflows_control", {
         ...input,
