@@ -32,9 +32,10 @@ export function createJobsListing(
     const current = listing && input.previousRevision === token(listing);
     const reply = await list(current && input.cursor === undefined ? listing!.revision : undefined);
     const terminal = terminals();
-    let changed = false;
+    // A changed tab retires the token at once, so a concurrent reader of it gets a full page.
     const publish = (jobId: string, tab: string | undefined) => {
-      if (listing!.tabs.has(jobId) && listing!.tabs.get(jobId) !== tab) changed = true;
+      if (listing!.tabs.has(jobId) && listing!.tabs.get(jobId) !== tab)
+        listing!.generation = ++generations;
       listing!.tabs.set(jobId, tab);
     };
     let page: JobsPage;
@@ -42,8 +43,7 @@ export function createJobsListing(
       const jobIds = [...listing!.tabs.keys()];
       const tabs = await Promise.all(jobIds.map(terminal));
       jobIds.forEach((jobId, index) => publish(jobId, tabs[index]));
-      // A concurrent request may already have published a change this reader has not seen.
-      if (!changed && token(listing!) === input.previousRevision)
+      if (token(listing!) === input.previousRevision)
         return { unchanged: true, revision: input.previousRevision };
       page = listing!.first;
     } else page = reply;
@@ -67,7 +67,6 @@ export function createJobsListing(
       if (own) publish(item.jobId, tabs[index]);
       return { ...item, terminalId: tabs[index] };
     });
-    if (changed) listing!.generation = ++generations;
     return { ...page, items, ...(own && { revision: token(listing!) }) };
   };
 }
