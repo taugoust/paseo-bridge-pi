@@ -12,7 +12,7 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 const require = createRequire(compilerPath ? resolve(compilerPath) : import.meta.url);
 
 test(
-  "compiled Worktrees view loads only while empty and keeps repository errors as warnings",
+  "compiled Worktrees view shows the spinner only before the first list and keeps repository errors as warnings",
   { skip: !compilerPath },
   async (t) => {
     const { compilePlugin } = await import(pathToFileURL(resolve(compilerPath)));
@@ -184,6 +184,18 @@ test(
     assert.ok(!tree.some((node) => node.type === "ActivityIndicator"));
     statusResult.snapshot.worktrees = [];
     await options.queryFn();
-    assertLoading(render());
+    tree = render();
+    assert.ok(!tree.some((node) => node.type === "ActivityIndicator"), "loaded once, no spinner");
+    assert.ok(tree.some((node) => node.type === "Icon" && node.props?.name === "TriangleAlert"));
+
+    // A periodic refresh of an empty list keeps the empty state instead of the spinner.
+    statusResult.snapshot.worktreeError = null;
+    for (const worktreeLoading of [true, false, true]) {
+      statusResult.snapshot.worktreeLoading = worktreeLoading;
+      await options.queryFn();
+      tree = render();
+      assert.ok(!tree.some((node) => node.type === "ActivityIndicator"));
+      assert.ok(tree.some((node) => node.props?.children === "No worktrees from this chat"));
+    }
   },
 );

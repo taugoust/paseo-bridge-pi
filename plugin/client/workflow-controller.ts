@@ -25,6 +25,8 @@ type Memory = {
   incomingBinding?: string;
   presentations: [Presentation, Presentation];
   hasSavedGoals?: boolean;
+  /** The worktree list loaded once, so refreshes keep it instead of showing the spinner. */
+  worktreesSettled?: boolean;
   answers: Record<string, string>;
   pending: boolean;
   error?: string;
