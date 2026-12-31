@@ -23,10 +23,6 @@ export function sessionHeaderId(sessionFile: string): string | null {
  * Session files created through Paseo are not named after the Pi session id, so match the
  * recorded id first, then the file name, then the session file's header.
  */
-export function harnessTaskLabels(taskId: string | undefined): string[] {
-  return taskId ? [`paseo.harness-task-id=${taskId}`] : [];
-}
-
 export function harnessParentAgentId(
   parentSessionId: string | undefined,
   records: Iterable<unknown>,
@@ -52,4 +48,28 @@ export function harnessParentAgentId(
   for (const candidate of candidates)
     if (readSessionId(candidate.sessionFile) === sessionId) return candidate.agentId;
   return null;
+}
+
+export function harnessAgentUpdateArgs(
+  agentId: string,
+  parentAgentId: string | null,
+  taskId: string | undefined,
+  hostArgs: string[],
+): string[] {
+  const labels = [
+    ...(parentAgentId && parentAgentId !== agentId
+      ? [`paseo.parent-agent-id=${parentAgentId}`]
+      : []),
+    ...(taskId ? [`paseo.harness-task-id=${taskId}`] : []),
+  ];
+  return labels.length
+    ? [
+        "agent",
+        "update",
+        agentId,
+        ...labels.flatMap((label) => ["--label", label]),
+        "--json",
+        ...hostArgs,
+      ]
+    : [];
 }

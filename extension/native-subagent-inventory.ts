@@ -1,5 +1,6 @@
 const nativeStatus = {
   pending: "running",
+  launching: "running",
   running: "running",
   waiting: "running",
   completed: "completed",
@@ -21,7 +22,7 @@ type Task = {
   title: string;
 };
 
-export const HARNESS_SUBAGENTS_PREFIX = "PI_HARNESS_SUBAGENTS_V2:";
+const HARNESS_SUBAGENTS_PREFIX = "PI_HARNESS_SUBAGENTS_V2:";
 
 export type NativeBinding = {
   taskId: string;
@@ -105,4 +106,41 @@ export async function canonicalNativeBindings(
       };
     }),
   );
+}
+
+export async function reconcileNativeSubagentsOnce(
+  sessionId: string,
+  previousRevision: string | undefined,
+  service: any,
+  delivery: NativeSubagentDelivery,
+  isCurrent: () => boolean,
+  send: (bindings: NativeBinding[]) => void,
+  onError: (error: unknown, taskId: string) => void,
+): Promise<string | undefined> {
+  const rows: Task[] = [];
+  let cursor: string | undefined;
+  let revision: string | undefined;
+  do {
+    const page = await service.list({
+      sessionId,
+      limit: 50,
+      ...(!cursor && previousRevision ? { previousRevision } : {}),
+      ...(cursor ? { cursor } : {}),
+    });
+    if (page.unchanged) return undefined;
+    rows.push(...page.items);
+    if (!cursor) revision = page.revision;
+    cursor = page.nextCursor;
+  } while (cursor);
+  const bindings = await canonicalNativeBindings(
+    rows,
+    (identity) => service.sessionSource({ sessionId, ...identity }),
+    onError,
+  );
+  if (!isCurrent()) return undefined;
+  for (const batch of batchNativeBindings(delivery.changed(bindings))) {
+    send(batch);
+    delivery.markSent(batch);
+  }
+  return revision;
 }
