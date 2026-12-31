@@ -117,15 +117,16 @@ test(
         ],
       });
       b.observer.snapshot({ entries: [{ agent: pi }] });
-      assert.equal(a.registrations.length, 1);
-      assert.equal(b.registrations.length, 1);
+      assert.equal(a.registrations.length, 0, "the pill waits for the operator");
       assert.equal(a.calls.length, 1);
       assert.equal(a.calls[0].contract.name, "permission_gate_status");
       a.calls[0].resolve(good);
       b.calls[0].resolve({ ...good, enabled: false });
       await flush();
-      assert.equal(a.registrations[0].updates.at(-1).label, "Dangerous ask");
-      assert.equal(b.registrations[0].updates.at(-1).label, "Full access");
+      assert.equal(a.registrations.length, 1);
+      assert.equal(b.registrations.length, 1);
+      assert.equal(a.registrations[0].input.button.label, "Dangerous ask");
+      assert.equal(b.registrations[0].input.button.label, "Full access");
       a.observer.update({
         type: "agent_update",
         payload: { kind: "upsert", agent: { ...pi, title: "Streaming" } },
@@ -143,11 +144,10 @@ test(
       );
       a.observer.snapshot({ entries: [{ agent: pi }] });
       const pending = a.calls.at(-1);
-      const last = a.registrations.at(-1);
       a.cleanup();
       pending.resolve(good);
       await flush();
-      assert.equal(last.updates.length, 0, "late result after cleanup must not update the UI");
+      assert.equal(a.registrations.length, 1, "late result after cleanup must not add a pill");
       assert.equal(a.signal.aborted, true);
       assert.equal(b.registrations[0].removed, false);
       const c = fixture();
@@ -157,16 +157,17 @@ test(
       assert.equal(c.registrations.length, 0, "native mode dropdown replaces the fallback pill");
       assert.equal(c.calls.length, 0, "no redundant permission polling when native modes exist");
       c.observer.update({ type: "agent_update", payload: { kind: "upsert", agent: pi } });
-      assert.equal(c.registrations.length, 1, "fallback returns when native modes disappear");
+      assert.equal(c.calls.length, 1, "fallback polls again when native modes disappear");
       c.observer.update({ type: "agent_update", payload: { kind: "upsert", agent: native } });
       c.calls[0].resolve(good);
       await flush();
-      assert.equal(c.registrations[0].removed, true);
-      assert.equal(
-        c.registrations[0].updates.length,
-        0,
-        "late fallback RPC cannot overwrite native mode UI",
-      );
+      assert.equal(c.registrations.length, 0, "late fallback RPC cannot add a pill");
+      const d = fixture();
+      await flush();
+      d.observer.snapshot({ entries: [{ agent: pi }] });
+      d.calls[0].resolve({ available: false, enabled: null, sessionId: null, runtimeEpoch: null });
+      await flush();
+      assert.equal(d.registrations.length, 0, "no pill without a permission operator");
     } finally {
       for (const fixture of fixtures) fixture.cleanup();
     }
