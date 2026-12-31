@@ -69,6 +69,7 @@ import {
   writeHarnessReadOnlyDescriptor,
   removeHarnessReadOnlyDescriptor,
 } from "./permission-gate-operator.js";
+import { pruneOrphanDescriptors } from "./descriptor-prune.js";
 import {
   accountControlsSocketPath,
   removeAccountControlsDescriptor,
@@ -225,6 +226,16 @@ function debugLog(message: string): void {
 // DEBUG is off, so their cause survives after the notification is gone.
 function diagnosticLog(message: string): void {
   appendBridgeLog(debugLogFile, message);
+}
+
+let orphanDescriptorsPruned = false;
+/** Once per process: a Pi killed before it could revoke leaves descriptors behind for good. */
+function pruneOrphanDescriptorsOnce(): void {
+  if (orphanDescriptorsPruned) return;
+  orphanDescriptorsPruned = true;
+  pruneOrphanDescriptors(path.join(os.homedir(), ".pi", "paseo-bridge")).catch((error) =>
+    diagnosticLog(`Orphan descriptor cleanup failed: ${String(error)}`),
+  );
 }
 
 function bridgeShimPath(): string {
@@ -2398,6 +2409,7 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
 
   function startServer(sessionFile: string): void {
     assertNoLiveRuntimeOwner(sessionFile, { ignorePid: process.pid });
+    pruneOrphanDescriptorsOnce();
     // connectSession stops the previous server even on first connection.
     // Its aborted signal belongs to that old lifecycle, never the new server.
     preflightAbortController = new AbortController();
