@@ -120,6 +120,7 @@ function WorkflowsView({
     { hostId: host.id, agentId, workspaceId },
     status,
     section === "worktrees",
+    selectedGoalId,
   );
   const { sourceKey, saved, presentation } = owner;
   const [, update] = useState(0),

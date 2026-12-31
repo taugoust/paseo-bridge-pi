@@ -23,7 +23,8 @@ type Presentation = {
 type Memory = {
   binding?: string;
   incomingBinding?: string;
-  presentations: [Presentation, Presentation];
+  /** One view per inventory scope and inspected Goal, so a list refresh never replaces a detail. */
+  presentations: Map<string, Presentation>;
   hasSavedGoals?: boolean;
   /** The worktree list loaded once, so refreshes keep it instead of showing the spinner. */
   worktreesSettled?: boolean;
@@ -46,8 +47,10 @@ export function workflowOwnerQuery(
     agentId: string;
     workspaceId: string;
     includeWorktrees: boolean;
+    inspectGoalId?: string;
   }) => Promise<WorkflowStatusResult>,
   includeWorktrees = false,
+  inspectGoalId?: string,
 ) {
   const { hostId, agentId, workspaceId } = source;
   const sourceKey = JSON.stringify([hostId, agentId, workspaceId]);
@@ -58,16 +61,15 @@ export function workflowOwnerQuery(
       pending: false,
       sequence: 0,
       worktreeView: "session",
-      presentations: [
-        { sequence: 0, refreshed: 0 },
-        { sequence: 0, refreshed: 0 },
-      ],
+      presentations: new Map(),
       failedAt: 0,
     };
     memories.set(sourceKey, saved);
   }
   const memory = saved,
-    presentation = memory.presentations[Number(includeWorktrees)];
+    view = JSON.stringify([includeWorktrees, inspectGoalId ?? null]);
+  if (!memory.presentations.has(view)) memory.presentations.set(view, { sequence: 0, refreshed: 0 });
+  const presentation = memory.presentations.get(view)!;
   return {
     source,
     sourceKey,
@@ -81,12 +83,17 @@ export function workflowOwnerQuery(
       }
     },
     options: {
-      queryKey: ["pi-workflows", hostId, workspaceId, agentId, includeWorktrees],
+      queryKey: ["pi-workflows", hostId, workspaceId, agentId, includeWorktrees, inspectGoalId],
       queryFn: async () => {
         const sequence = ++memory.sequence;
         presentation.sequence = sequence;
         try {
-          const result = await status({ agentId, workspaceId, includeWorktrees });
+          const result = await status({
+            agentId,
+            workspaceId,
+            includeWorktrees,
+            ...(inspectGoalId ? { inspectGoalId } : {}),
+          });
           if (sequence !== presentation.sequence) return result;
           if (result.available && result.snapshot && result.sessionId && result.runtimeEpoch) {
             const next = JSON.stringify([

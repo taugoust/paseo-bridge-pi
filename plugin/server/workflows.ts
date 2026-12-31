@@ -59,12 +59,17 @@ export function createWorkflowsHandlers(read = readWorkflowsDescriptor, call = c
     understood.get(binding(d))
       ? { ...request, clientCapabilities: { goalManagementV1: true } }
       : request;
-  async function snapshotRequest(d: AccountControlsDescriptor, includeWorktrees = false) {
+  async function snapshotRequest(
+    d: AccountControlsDescriptor,
+    includeWorktrees = false,
+    inspectGoalId?: string,
+  ) {
     const result = await call(d, {
       operation: "snapshot",
       sessionId: d.sessionId,
       serviceEpoch: d.serviceEpoch,
       includeWorktrees,
+      ...(inspectGoalId ? { inspectGoalId } : {}),
       clientCapabilities: { goalManagementV1: true },
     });
     understood.set(binding(d), result?.capabilities?.goalManagementV1 === true);
@@ -138,7 +143,7 @@ export function createWorkflowsHandlers(read = readWorkflowsDescriptor, call = c
         };
       let raw: unknown;
       try {
-        raw = await snapshotRequest(d, input.includeWorktrees === true);
+        raw = await snapshotRequest(d, input.includeWorktrees === true, input.inspectGoalId);
       } catch (error) {
         // A Pi that exited without removing its descriptor leaves no socket, or a dead one.
         const code = (error as NodeJS.ErrnoException).code;
