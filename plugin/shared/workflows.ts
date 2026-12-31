@@ -294,16 +294,23 @@ export const delegatedGoalEntrySchema = z
     piAuto: z
       .object({
         draftId: id.nullable(),
-        checkedAt: z.number().nonnegative().nullable(),
-        vm: z.array(
-          z
-            .object({
-              kind: z.enum(["vm_launch", "vm_identity", "vm_boot"]),
-              key: z.string().max(1024),
-              status: z.enum(["present", "gone", "unknown"]),
-            })
-            .strict(),
-        ),
+        checkedAt: z.number().int().nonnegative().max(8640000000000000).nullable(),
+        // Same bounds as the producer's display view (pae subagent/pi-auto-goal-backend.ts).
+        vm: z
+          .array(
+            z
+              .object({
+                kind: z.enum(["vm_launch", "vm_identity", "vm_boot"]),
+                key: z
+                  .string()
+                  .min(1)
+                  .max(1024)
+                  .regex(/^[^\0\r\n]+$/),
+                status: z.enum(["present", "gone", "unknown"]),
+              })
+              .strict(),
+          )
+          .max(1000),
         summary: z.string().max(1000),
       })
       .strict()
