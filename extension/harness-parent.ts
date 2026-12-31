@@ -49,3 +49,22 @@ export function harnessParentAgentId(
     if (readSessionId(candidate.sessionFile) === sessionId) return candidate.agentId;
   return null;
 }
+
+export function harnessAgentUpdateArgs(
+  agentId: string,
+  parentAgentId: string | null,
+  taskId: string | undefined,
+  hostArgs: string[],
+): string[] {
+  return [
+    "agent",
+    "update",
+    agentId,
+    ...(parentAgentId && parentAgentId !== agentId
+      ? ["--label", `paseo.parent-agent-id=${parentAgentId}`]
+      : []),
+    ...(taskId ? ["--label", `paseo.harness-task-id=${taskId}`] : []),
+    "--json",
+    ...hostArgs,
+  ];
+}
