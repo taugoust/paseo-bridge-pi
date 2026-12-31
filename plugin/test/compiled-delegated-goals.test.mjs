@@ -2515,6 +2515,8 @@ test("overview nests subGoals and progress without hiding child states; graph an
   }));
   subGoals[0].subGoals = [subGoals.pop()];
   const a = { ...entry("master"), subGoals };
+  a.child = { taskId: "task", childId: "child", jobId: "job", attempt: 1 };
+  a.piAuto = { draftId: null, checkedAt: null, vm: [], summary: `vm:${a.id}` };
   a.waiting = `owner:${a.id}`;
   const b = {
     ...entry(subGoals[0].id, "blocked"),
@@ -2522,7 +2524,8 @@ test("overview nests subGoals and progress without hiding child states; graph an
     management: { depends: [a.id] },
   };
   const props = {
-    overview: { compact: false },
+    overview: { compact: false, workerCounts: new Proxy({}, { get: assert.fail }) },
+    renderAgent: assert.fail,
     registry: { version: 1, revision: 1, entries: [a, b] },
     colors,
     identity: "overview",
@@ -2541,6 +2544,7 @@ test("overview nests subGoals and progress without hiding child states; graph an
   assert.equal(byId(`goal-card-${b.id}`), undefined);
   for (const n of [0, 1, 2]) assert.ok(byId(`goal-subgoal-child-${n}`));
   assert.ok(nodes.some((node) => node.type === "Text" && node.props.children === a.waiting));
+  assert.ok(nodes.some((node) => node.type === "Text" && node.props.children === a.piAuto.summary));
   const progress = nodes.find((node) => node.props.accessibilityRole === "progressbar");
   assert.deepEqual(progress.props.accessibilityValue, { min: 0, max: 3, now: 1 });
   byId("goal-view-graph").props.onPress();
@@ -2548,14 +2552,15 @@ test("overview nests subGoals and progress without hiding child states; graph an
   assert.ok(byId(`goal-edge-${a.id}-${b.id}`));
   byId(`goal-select-${a.id}`).props.onPress();
   nodes = h.draw(props);
-  button(nodes, "Start").props.onPress();
+  assert.ok(nodes.some((node) => node.type === "Text" && node.props.children === a.piAuto.summary));
+  button(nodes, "Resume").props.onPress();
   assert.deepEqual(calls, [
-    { operation: "start", action: "goals.start", expectedGoalId: a.id, expectedEntryRevision: 2 },
+    { operation: "start", action: "goals.resume", expectedGoalId: a.id, expectedEntryRevision: 2 },
   ]);
   props.locked = true;
   nodes = h.draw(props);
-  assert.equal(button(nodes, "Start").props.disabled, true);
-  button(nodes, "Start").props.onPress();
+  assert.equal(button(nodes, "Resume").props.disabled, true);
+  button(nodes, "Resume").props.onPress();
   assert.equal(calls.length, 1);
   h.remount();
   props.registry.entries = [b];
