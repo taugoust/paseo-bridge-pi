@@ -84,6 +84,15 @@ export async function reconcileNativeSubagentsOnce(
   }
   const bindings = await Promise.all(
     [...latest.values()].map(async (row): Promise<NativeBinding> => {
+      const delivered = delivery.get(row.taskId);
+      const previous = delivered ? (JSON.parse(delivered) as NativeBinding) : undefined;
+      if (
+        previous?.taskId === row.taskId &&
+        previous.attempt === row.attempt &&
+        previous.status === nativeStatus[row.status] &&
+        previous.sessionFile
+      )
+        return previous;
       const identity = {
         taskId: row.taskId,
         childId: row.childId,

@@ -31,6 +31,7 @@ test("reconciles pagination, unchanged, reconnect, resume, reap, and task labeli
   const listInputs: any[] = [];
   const sent: NativeBinding[][] = [];
   let failNextSend = true;
+  const sourceCalls: string[] = [];
   let status: "running" | "completed" = "running";
   const service = {
     list: async (input: any) => {
@@ -38,6 +39,7 @@ test("reconciles pagination, unchanged, reconnect, resume, reap, and task labeli
       return pages.shift();
     },
     sessionSource: async (identity: any) => {
+      sourceCalls.push(identity.taskId);
       if (identity.taskId === "task-cancelled") throw new Error("manifest unavailable");
       return { ...identity, status, sessionFile: "/retained/session.jsonl" };
     },
@@ -85,12 +87,17 @@ test("reconciles pagination, unchanged, reconnect, resume, reap, and task labeli
   pages.push({ revision: "r2", items: [{ ...resumed, status: "completed" }] });
   await reconcile("r1");
   assert.equal(sent[2][0].status, "completed");
+  const sourceCallsAfterStatusChange = sourceCalls.length;
+  pages.push({ revision: "r3", items: [{ ...resumed, status: "completed" }] });
+  await reconcile("r2");
+  assert.equal(sourceCalls.length, sourceCallsAfterStatusChange);
+  assert.equal(sent.length, 3);
 
   pages.push({
-    revision: "r3",
+    revision: "r4",
     items: [{ ...task, taskId: "task-cancelled", status: "cancelled", reaped: true }],
   });
-  await reconcile("r2");
+  await reconcile("r3");
   assert.deepEqual(
     [sent[3].length, sent[3][0].status, sent[3][0].sessionFile],
     [1, "cancelled", undefined],
