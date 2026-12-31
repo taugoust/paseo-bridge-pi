@@ -89,11 +89,10 @@ export async function reconcileNativeSubagentsOnce(
     if (!cursor) revision = page.revision;
     cursor = page.nextCursor;
   } while (cursor);
-  const latest = new Map<string, Task>();
-  for (const row of rows) {
-    const previous = latest.get(row.taskId);
-    if (!previous || row.attempt >= previous.attempt) latest.set(row.taskId, row);
-  }
+  const attempts = new Map<string, Task[]>();
+  for (const row of rows) attempts.set(row.taskId, [...(attempts.get(row.taskId) ?? []), row]);
+  const newest = (candidates: Task[]) =>
+    candidates.reduce((best, row) => (row.attempt > best.attempt ? row : best));
   const delivered = (taskId: string) => {
     const value = delivery.get(taskId);
     return value && value !== REAPED ? (JSON.parse(value) as NativeBinding) : undefined;
@@ -101,10 +100,15 @@ export async function reconcileNativeSubagentsOnce(
   // A reaped task is never published. Paseo keeps rows across reconnects and daemon restarts,
   // so it is named in `reaped` instead. The delivery map starts empty per attachment, so each
   // attachment names every reaped task once.
-  const live = [...latest.values()].filter((row) => row.reaped !== true);
-  const reaped = [...latest.values()].filter(
-    (row) => row.reaped === true && delivery.get(row.taskId) !== REAPED,
-  );
+  // A task is reaped only once every attempt is. A reaped attempt never hides a live one, even
+  // one with the same attempt number.
+  const live: Task[] = [];
+  const reaped: Task[] = [];
+  for (const [taskId, taskRows] of attempts) {
+    const unreaped = taskRows.filter((row) => row.reaped !== true);
+    if (unreaped.length) live.push(newest(unreaped));
+    else if (delivery.get(taskId) !== REAPED) reaped.push(newest(taskRows));
+  }
   // A row this attachment published keeps its final status even when the task finished and was
   // reaped between two reconciliations.
   const finalBindings = reaped.flatMap((row) => {

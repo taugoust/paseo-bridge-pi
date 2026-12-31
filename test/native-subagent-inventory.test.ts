@@ -197,6 +197,50 @@ test("never publishes reaped tasks and names each once per attachment", async ()
   );
 });
 
+test("a reaped attempt never hides a live attempt of the same task", async () => {
+  const sent: Array<{ bindings: NativeBinding[]; reaped: string[] }> = [];
+  const reconcile = (items: any[]) =>
+    reconcileNativeSubagentsOnce(
+      "session-a",
+      undefined,
+      {
+        list: async () => ({ revision: "r1", items }),
+        sessionSource: async (identity: any) => ({
+          ...identity,
+          status: "running",
+          sessionFile: `/retained/${identity.taskId}-${identity.attempt}`,
+        }),
+      },
+      new Map(),
+      () => true,
+      (bindings, reaped) => sent.push({ bindings, reaped }),
+      () => {},
+    );
+  const summary = () =>
+    sent
+      .splice(0)
+      .map(({ bindings, reaped }) => [bindings.map((b) => `${b.taskId}:${b.attempt}`), reaped]);
+  const done = { ...task, status: "completed" as const };
+  // A newer reaped attempt, and a reaped attempt that reuses the live attempt's number.
+  await reconcile([
+    { ...done, attempt: 1 },
+    { ...task, attempt: 2, reaped: false },
+    { ...done, attempt: 3, reaped: true },
+  ]);
+  assert.deepEqual(summary(), [[["task-a:2"], []]]);
+  await reconcile([
+    { ...task, attempt: 2, reaped: false },
+    { ...done, attempt: 2, reaped: true },
+  ]);
+  assert.deepEqual(summary(), [[["task-a:2"], []]]);
+  // Once every attempt is reaped, the task is.
+  await reconcile([
+    { ...done, attempt: 1, reaped: true },
+    { ...done, attempt: 2, reaped: true },
+  ]);
+  assert.deepEqual(summary(), [[[], ["task-a"]]]);
+});
+
 test("splits native batches at both wire limits", () => {
   assert.deepEqual(
     batchNativeBindings(Array.from({ length: 129 }, (_, i) => binding(i))).map((b) => b.length),
