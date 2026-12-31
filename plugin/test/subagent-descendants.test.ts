@@ -224,3 +224,43 @@ test("cycle and missing/reaped ownership are explicitly partial and bounded", as
   assert.equal(missing.hierarchyPartial, true);
   assert.match(missing.hierarchyMessage, /Historical ancestry is not inferred/);
 });
+test("sibling coordinators are read in parallel so a slow first one doesn't hide the rest", async () => {
+  const { deps } = setup();
+  const coordinators = ["one", "two", "three", "four"].map((id) => task(id));
+  const workers = coordinators.map((row) => task(`${row.taskId}-worker`));
+  const records = [
+    ...coordinators.map((row) => record(row, "root-session", row.taskId)),
+    ...workers.map((row, i) => record(row, `${coordinators[i].taskId}-session`, row.taskId)),
+  ];
+  // Each coordinator read waits until all four have started. One after another, the first
+  // never returns and the budget ends the read with three subtrees unread.
+  let started = 0;
+  let release!: () => void;
+  const allStarted = new Promise<void>((resolve) => (release = resolve));
+  deps.read = async (owner: any) => {
+    const index = coordinators.findIndex((row) => row.taskId === owner.agentId);
+    if (index >= 0) {
+      if (++started === coordinators.length) release();
+      await allStarted;
+    }
+    return {
+      state: "available",
+      sessionId: owner.sessionId,
+      stale: false,
+      items: index >= 0 ? [workers[index]] : [],
+    };
+  };
+  deps.records = async () => records;
+  const result = await readDescendants(
+    { ...page, items: coordinators },
+    source,
+    records,
+    deps,
+    new ReadBudget(1200),
+  );
+  assert.deepEqual(
+    result.items.map((row: any) => row.taskId),
+    ["one", "two", "three", "four", "one-worker", "two-worker", "three-worker", "four-worker"],
+  );
+  assert.equal(result.hierarchyPartial, false);
+});

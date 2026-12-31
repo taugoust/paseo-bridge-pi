@@ -78,15 +78,19 @@ export async function readDescendants(
   const unavailable = () => {
     partial = true;
   };
-  async function visit(rows: any[], owner: TaskSource, depth: number) {
+  // Siblings are read in parallel, so a level costs its slowest read, not the sum of them.
+  // Each subtree is collected apart and appended in row order, keeping preorder storage.
+  let planned = items.length;
+  async function visit(rows: any[], owner: TaskSource, depth: number): Promise<any[]> {
     const latest = new Map<string, any>();
     for (const row of rows)
       if (!latest.has(taskGroupKey(row)) || row.attempt > latest.get(taskGroupKey(row)).attempt)
         latest.set(taskGroupKey(row), row);
+    const reads: Promise<any[]>[] = [];
     for (const row of latest.values()) {
-      if (depth >= 8 || edges.length >= 12 || items.length >= 200) {
+      if (depth >= 8 || edges.length >= 12 || planned >= 200) {
         unavailable();
-        return;
+        break;
       }
       if (row.stale === true || !row.runtimeId) {
         unavailable();
@@ -103,62 +107,86 @@ export async function readDescendants(
         continue;
       }
       visited.add(route.agentId);
-      try {
-        const descriptor = await budget.run(() => dependencies.descriptor(route.agentId!));
-        if (!validateHarnessReadOnlyDescriptor(descriptor, route.agentId)) {
-          unavailable();
-          continue;
-        }
-        const child: TaskSource = {
-          agentId: route.agentId,
-          workspaceId: route.workspaceId,
-          sessionId: descriptor.sessionId,
-          runtimeEpoch: descriptor.runtimeEpoch,
-        };
-        const childRows: any[] = [],
-          cursors = new Set<string>();
-        let cursor: string | undefined;
-        for (let p = 0; ; p++) {
-          const next = await budget.run(() => dependencies.read(child, cursor, budget), true);
-          if (
-            next?.state !== "available" ||
-            next.stale === true ||
-            next.sessionId !== child.sessionId ||
-            !Array.isArray(next.items) ||
-            next.items.length > 50
-          )
-            throw new Error("Unavailable descendant inventory");
-          childRows.push(...next.items);
-          if (childRows.length + items.length > 200) throw new Error("Hierarchy row limit");
-          if (!next.nextCursor) break;
-          cursor = next.nextCursor;
-          if (typeof cursor !== "string" || cursors.has(cursor) || p >= 3)
-            throw new Error("Hierarchy pagination limit");
-          cursors.add(cursor);
-        }
-        // The edge belongs to the launching attempt, never to producer-supplied metadata.
-        const projected = childRows.map((childRow) => ({
-          ...childRow,
-          paseoAgentId: undefined,
-          paseoWorkspaceId: undefined,
-          source: child,
-          parentKey: treeAttemptKey(row),
-          subtreePartial: true,
-        }));
-        edges.push({ row, owner, child });
-        items.push(...projected);
-        await visit(projected, child, depth + 1);
-        row.subtreePartial = projected.some((childRow) => childRow.subtreePartial);
-      } catch {
+      reads.push(subtree(row, owner, route.agentId, route.workspaceId, depth));
+    }
+    return (await Promise.all(reads)).flat();
+  }
+  async function subtree(
+    row: any,
+    owner: TaskSource,
+    agentId: string,
+    workspaceId: string,
+    depth: number,
+  ): Promise<any[]> {
+    try {
+      const descriptor = await budget.run(() => dependencies.descriptor(agentId));
+      if (!validateHarnessReadOnlyDescriptor(descriptor, agentId)) {
         unavailable();
-        if (!budget.remaining()) {
-          exhausted = true;
-          return;
-        }
+        return [];
       }
+      const child: TaskSource = {
+        agentId,
+        workspaceId,
+        sessionId: descriptor.sessionId,
+        runtimeEpoch: descriptor.runtimeEpoch,
+      };
+      const childRows: any[] = [],
+        cursors = new Set<string>();
+      let cursor: string | undefined;
+      for (let p = 0; ; p++) {
+        const next = await budget.run(() => dependencies.read(child, cursor, budget), true);
+        if (
+          next?.state !== "available" ||
+          next.stale === true ||
+          next.sessionId !== child.sessionId ||
+          !Array.isArray(next.items) ||
+          next.items.length > 50
+        )
+          throw new Error("Unavailable descendant inventory");
+        childRows.push(...next.items);
+        if (childRows.length + planned > 200) throw new Error("Hierarchy row limit");
+        if (!next.nextCursor) break;
+        cursor = next.nextCursor;
+        if (typeof cursor !== "string" || cursors.has(cursor) || p >= 3)
+          throw new Error("Hierarchy pagination limit");
+        cursors.add(cursor);
+      }
+      // The edge belongs to the launching attempt, never to producer-supplied metadata.
+      const projected = childRows.map((childRow) => ({
+        ...childRow,
+        paseoAgentId: undefined,
+        paseoWorkspaceId: undefined,
+        source: child,
+        parentKey: treeAttemptKey(row),
+        subtreePartial: true,
+      }));
+      // Parallel siblings reserve rows when their read lands, so the cap still holds.
+      if (planned + projected.length > 200) throw new Error("Hierarchy row limit");
+      planned += projected.length;
+      edges.push({ row, owner, child });
+      const nested = await visit(projected, child, depth + 1);
+      row.subtreePartial = projected.some((childRow) => childRow.subtreePartial);
+      // Each projected row is followed by its own descendants.
+      const below = new Map<string, any[]>();
+      for (const item of nested) {
+        const list = below.get(item.parentKey) ?? [];
+        list.push(item);
+        below.set(item.parentKey, list);
+      }
+      const ordered: any[] = [];
+      const place = (item: any) => {
+        ordered.push(item);
+        for (const childItem of below.get(treeAttemptKey(item)) ?? []) place(childItem);
+      };
+      for (const item of projected) place(item);
+      return ordered;
+    } catch {
+      unavailable();
+      if (!budget.remaining()) exhausted = true;
+      return [];
     }
   }
-  if (!partial) await visit(direct, source, 0);
+  if (!partial) items.push(...(await visit(direct, source, 0)));
   // Reopen only records relevant to exposed rows from the shared snapshot,
   // revalidating every edge and public route hint after traversal. Scale its
   // budget to the number of edges, with a cap; a timeout is uncertainty, not
