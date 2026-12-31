@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { spawn } from "node:child_process";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -24,11 +25,22 @@ test("descriptors whose socket is gone are removed, live and unrelated ones stay
     await write("workflows", "live.accounts.json", descriptor(live));
     await write("subagents", "dead.accounts.json", descriptor(join(base, "gone.sock.sub")));
     await write("managed-archive", "dead.accounts.json", descriptor(join(base, "gone.archive")));
+    // A killed Pi leaves its socket file behind with nothing listening.
+    const stale = join(base, "stale.sock");
+    const listener = spawn(process.execPath, [
+      "-e",
+      `require("node:net").createServer().listen(${JSON.stringify(stale)}, () => console.log("up"))`,
+    ]);
+    await new Promise((resolve) => listener.stdout.once("data", resolve));
+    listener.kill("SIGKILL");
+    await new Promise((resolve) => listener.once("exit", resolve));
+    await write("", "stale.json", descriptor(stale));
+    assert.ok((await stat(stale)).isSocket());
     // Not a descriptor we can judge, and an in-flight temporary file: both stay.
     await write("", "partial.json", "{");
     await write("", "dead.json.123.abc.tmp", descriptor(join(base, "gone.sock")));
 
-    assert.equal(pruneOrphanDescriptors(base), 4);
+    assert.equal(await pruneOrphanDescriptors(base), 5);
     assert.deepEqual((await readdir(join(base, "operators"))).sort(), [
       "dead.json.123.abc.tmp",
       "live.readonly.json",
@@ -39,7 +51,7 @@ test("descriptors whose socket is gone are removed, live and unrelated ones stay
     assert.deepEqual(await readdir(join(base, "subagents", "operators")), []);
     assert.deepEqual(await readdir(join(base, "managed-archive", "operators")), []);
     // A base without descriptor directories is fine.
-    assert.equal(pruneOrphanDescriptors(join(base, "missing")), 0);
+    assert.equal(await pruneOrphanDescriptors(join(base, "missing")), 0);
   } finally {
     server.close();
     await rm(base, { recursive: true, force: true });

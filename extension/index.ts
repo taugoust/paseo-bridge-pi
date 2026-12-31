@@ -233,11 +233,9 @@ let orphanDescriptorsPruned = false;
 function pruneOrphanDescriptorsOnce(): void {
   if (orphanDescriptorsPruned) return;
   orphanDescriptorsPruned = true;
-  try {
-    pruneOrphanDescriptors(path.join(os.homedir(), ".pi", "paseo-bridge"));
-  } catch (error) {
-    diagnosticLog(`Orphan descriptor cleanup failed: ${String(error)}`);
-  }
+  pruneOrphanDescriptors(path.join(os.homedir(), ".pi", "paseo-bridge")).catch((error) =>
+    diagnosticLog(`Orphan descriptor cleanup failed: ${String(error)}`),
+  );
 }
 
 function bridgeShimPath(): string {
