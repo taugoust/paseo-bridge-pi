@@ -291,6 +291,38 @@ export const delegatedGoalEntrySchema = z
       .strict()
       .optional(),
     story: goalStorySchema.optional(),
+    piAuto: z
+      .object({
+        draftId: id.nullable(),
+        checkedAt: z.number().int().nonnegative().max(8640000000000000).nullable(),
+        // Same bounds as the producer's display view (pae subagent/pi-auto-goal-backend.ts).
+        vm: z
+          .array(
+            z
+              .object({
+                kind: z.enum(["vm_launch", "vm_identity", "vm_boot"]),
+                key: z
+                  .string()
+                  .min(1)
+                  .max(1024)
+                  .regex(/^[^\0\r\n]+$/),
+                status: z.enum(["present", "gone", "unknown"]),
+              })
+              .strict(),
+          )
+          .max(1000),
+        summary: z.string().max(1000),
+      })
+      .strict()
+      .optional(),
+    denialBudget: z
+      .object({
+        total: z.number().int().nonnegative(),
+        consecutive: z.number().int().nonnegative(),
+        stopped: z.boolean(),
+      })
+      .strict()
+      .optional(),
     observation: z
       .object({
         state: z.enum(["current", "unavailable"]),
@@ -394,6 +426,7 @@ export const worktreeRemovalPreviewSchema = z
     lossFingerprint: z.string().min(1).max(256),
   })
   .strict();
+export const maxDelegatedGoalEntries = 1000;
 export const workflowSnapshotSchema = z
   .object({
     protocol: z.literal(1),
@@ -414,7 +447,9 @@ export const workflowSnapshotSchema = z
       .object({
         version: z.literal(1),
         revision: z.number().int().nonnegative(),
-        entries: z.array(delegatedGoalEntrySchema).max(1000),
+        entries: z.array(delegatedGoalEntrySchema).max(maxDelegatedGoalEntries),
+        /** Saved Goals the bridge could not show (malformed or past the limit). */
+        skipped: z.number().int().positive().optional(),
       })
       .strict()
       .optional(),

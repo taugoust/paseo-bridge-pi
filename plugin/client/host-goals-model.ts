@@ -65,6 +65,7 @@ export function mergeHostGoals(rows: readonly GoalOwnerRow[]) {
     entries,
     byGoal,
     failures,
+    skipped: rows.reduce((sum, row) => sum + (row.snapshot?.delegatedGoals?.skipped ?? 0), 0),
     loading: rows.filter((row) => row.loading).map((row) => row.owner),
     loadedOwners: rows.filter((row) => loaded.has(row.owner.id)).map((row) => row.owner),
     owners: rows
@@ -76,6 +77,10 @@ export function mergeHostGoals(rows: readonly GoalOwnerRow[]) {
   };
 }
 
+/** The bridge skips saved Goals its view cannot show. Say so instead of hiding them silently. */
+export function skippedGoalsNotice(skipped: number | undefined) {
+  return skipped ? `${skipped} saved Goal${skipped === 1 ? "" : "s"} could not be shown.` : null;
+}
 export function routeHostGoal(
   fields: Record<string, unknown>,
   owners: ReadonlyMap<string, GoalOwner>,

@@ -412,7 +412,7 @@ export function GoalsOverview({
               <Metadata colors={colors}>{timeAgo(new Date(activity.at).toISOString())}</Metadata>
             ) : null}
           </View>
-          {!graph && (goal.child || goal.prs?.length) ? (
+          {!graph && (goal.piAuto || goal.child || goal.prs?.length) ? (
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
               {goal.prs?.map((pr) => (
                 <Text
@@ -442,6 +442,7 @@ export function GoalsOverview({
                   ? `Coordinator + ${workerCounts[goal.id] === undefined ? "workers unknown" : `${workerCounts[goal.id]} ${workerCounts[goal.id] === 1 ? "worker" : "workers"}`}`
                   : "No coordinator"}
               </Metadata>
+              {goal.piAuto ? <Metadata colors={colors}>{goal.piAuto.summary}</Metadata> : null}
             </View>
           ) : null}
         </Pressable>

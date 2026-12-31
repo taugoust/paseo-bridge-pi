@@ -19,6 +19,7 @@ import {
   limitOwnerReads,
   hostGoalRefetchInterval,
   hostGoalOwnerFailure,
+  skippedGoalsNotice,
 } from "./host-goals-model";
 import { GoalsOverview } from "./goals-overview";
 import { GoalDetailsBody } from "./workflows";
@@ -251,6 +252,11 @@ export function contributeHostGoals(
                 ))}
               </ScrollView>
             </View>
+          ) : null}
+          {merged.skipped ? (
+            <Metadata colors={colors} alert>
+              {skippedGoalsNotice(merged.skipped)}
+            </Metadata>
           ) : null}
           {state.catalogue.ready && !merged.loading.length && !merged.entries.length ? (
             <Metadata colors={colors}>No saved Goals available on this host.</Metadata>
