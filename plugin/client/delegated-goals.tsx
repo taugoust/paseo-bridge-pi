@@ -1138,6 +1138,10 @@ function DelegatedGoalsDocument({
         </View>
         {actions}
       </View>
+      {/* Pi Auto runs its coordinator as an ordinary subagent; the VM summary sits beside it. */}
+      {!goal.assigned && goal.piAuto ? (
+        <Metadata colors={colors}>{goal.piAuto.summary}</Metadata>
+      ) : null}
       {selectedGoalId && !goal.assigned ? (
         goal.child ? (
           renderAgent?.(goal)

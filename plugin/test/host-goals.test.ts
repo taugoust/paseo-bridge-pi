@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   goalOwnerCandidates,
   mergeHostGoals,
+  skippedGoalsNotice,
   routeHostGoal,
   limitOwnerReads,
   type GoalOwner,
@@ -146,6 +147,20 @@ test("failed owners are named, retained data remains visible, and ambiguous IDs 
     [b, failed],
   );
   assert.ok(merged.owners.includes(failed));
+  assert.equal(merged.skipped, 0);
+  const partial = snapshot("sc", [goal("gc")]);
+  partial.delegatedGoals = { ...partial.delegatedGoals!, skipped: 2 };
+  const skipped = mergeHostGoals([
+    {
+      owner: a,
+      snapshot: { ...partial, delegatedGoals: { ...partial.delegatedGoals, skipped: 1 } },
+      loading: false,
+    },
+    { owner: b, snapshot: partial, loading: false },
+  ]);
+  assert.equal(skipped.skipped, 3);
+  assert.equal(skippedGoalsNotice(skipped.skipped), "3 saved Goals could not be shown.");
+  assert.equal(skippedGoalsNotice(1), "1 saved Goal could not be shown.");
   const duplicate = mergeHostGoals([
     { owner: a, snapshot: snapshot("sa", [goal("same")]), loading: false },
     { owner: b, snapshot: snapshot("sb", [goal("same")]), loading: false },
@@ -331,6 +346,25 @@ test("Work and Goals retain independent concurrent reads but share the owner con
       assert.equal(workflowOwnerView(view, { isError: false }).snapshot, snapshots[i]),
     );
   }
+});
+test("a Goal detail reads its own full story and a list refresh never replaces it", async () => {
+  const source = { hostId: "detail", agentId: "owner", workspaceId: "workspace" };
+  const id = "11111111-1111-4111-8111-111111111111";
+  const asked: (string | undefined)[] = [];
+  const full = snapshot("session", [goal("full")]);
+  const listed = snapshot("session", [goal("listed")]);
+  const read = async (target: { inspectGoalId?: string }) => {
+    asked.push(target.inspectGoalId);
+    return result(target.inspectGoalId ? full : listed);
+  };
+  const detail = workflowOwnerQuery(source, read, false, id);
+  const list = workflowOwnerQuery(source, read, false);
+  assert.notDeepEqual(detail.options.queryKey, list.options.queryKey);
+  await detail.options.queryFn();
+  await list.options.queryFn();
+  assert.deepEqual(asked, [id, undefined]);
+  assert.equal(workflowOwnerView(detail, { isError: false }).snapshot, full);
+  assert.equal(workflowOwnerView(list, { isError: false }).snapshot, listed);
 });
 test("host discovery limits concurrent owner reads and releases queued work", async () => {
   const limit = limitOwnerReads(2),

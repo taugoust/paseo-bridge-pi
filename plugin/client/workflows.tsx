@@ -24,7 +24,7 @@ import { GoalAgent } from "./goal-agent";
 import { GoalReview } from "./goal-review";
 import { GoalQuestionAttachments } from "./goal-question-attachments";
 import { workflowOwnerQuery, workflowOwnerView, workflowOwnerPost } from "./workflow-controller";
-import { hostGoalRefetchInterval } from "./host-goals-model";
+import { hostGoalRefetchInterval, skippedGoalsNotice } from "./host-goals-model";
 import {
   workflowsStatusRpc,
   workflowsControlRpc,
@@ -120,6 +120,7 @@ function WorkflowsView({
     { hostId: host.id, agentId, workspaceId },
     status,
     section === "worktrees",
+    selectedGoalId,
   );
   const { sourceKey, saved, presentation } = owner;
   const [, update] = useState(0),
@@ -525,7 +526,9 @@ function WorkflowsView({
       ) : null}
       {lastGoodData.showConnectionError ? (
         <Text style={{ color: colors.statusWarning }}>
-          Workflow connection unavailable. Retrying automatically.
+          {query.error instanceof Error && query.error.message
+            ? `Goals unavailable: ${query.error.message}. Retrying automatically.`
+            : "Workflow connection unavailable. Retrying automatically."}
         </Text>
       ) : null}
       {!query.isPending && !lastGoodData.value && !query.isError && presentation.unavailable ? (
@@ -581,6 +584,11 @@ function WorkflowsView({
           {snapshot.notice ? (
             <Text selectable accessibilityRole="alert" style={{ color: colors.foregroundMuted }}>
               {snapshot.notice}
+            </Text>
+          ) : null}
+          {section === "goal" && snapshot.delegatedGoals?.skipped ? (
+            <Text selectable accessibilityRole="alert" style={{ color: colors.foregroundMuted }}>
+              {skippedGoalsNotice(snapshot.delegatedGoals.skipped)}
             </Text>
           ) : null}
           {dialog ? (

@@ -95,6 +95,8 @@ test("compiled delegated controls cross the real private bridge with session/run
           noProgressTurns: 0,
           summary: null,
           waiting: null,
+          piAuto: { draftId: null, checkedAt: null, vm: [], summary: "VM fixture" },
+          denialBudget: { total: 3, consecutive: 1, stopped: false },
           stopProof: { privateRuntimeEvidence: true },
         });
         snapshot.delegatedGoals.revision++;
@@ -166,16 +168,46 @@ test("compiled delegated controls cross the real private bridge with session/run
       },
     };
     const result = await invoke("workflows_control", input);
-    assert.equal(result.snapshot.delegatedGoals.entries.length, 1);
-    assert.equal(result.snapshot.delegatedGoals.entries[0].status, "paused");
-    assert.equal(result.snapshot.delegatedGoals.entries[0].child, null);
-    assert.equal(Object.hasOwn(result.snapshot.delegatedGoals.entries[0], "stopProof"), false);
-    assert.deepEqual(snapshot.delegatedGoals.entries[0].stopProof, {
-      privateRuntimeEvidence: true,
-    });
+    const saved = snapshot.delegatedGoals.entries[0];
+    const { stopProof, ...view } = saved;
+    assert.deepEqual(result.snapshot.delegatedGoals.entries, [view]);
+    assert.deepEqual(stopProof, { privateRuntimeEvidence: true });
     assert.equal(result.snapshot.goal, null);
     assert.equal(result.snapshot.idle, false);
     assert.equal(Object.hasOwn(received.at(-1), "clientCapabilities"), false);
+    const { piAuto, denialBudget, ...plain } = view;
+    delete saved.piAuto;
+    delete saved.denialBudget;
+    assert.deepEqual((await invoke("workflows_status", target)).snapshot.delegatedGoals.entries, [
+      plain,
+    ]);
+    // Records that are not objects, or fail the schema, are skipped one by one and counted.
+    snapshot.delegatedGoals.entries.push(
+      { ...saved, id: randomUUID(), status: "bogus" },
+      null,
+      "not a Goal",
+      [saved],
+    );
+    snapshot.notice = "Producer notice";
+    let partial = (await invoke("workflows_status", target)).snapshot;
+    assert.deepEqual(partial.delegatedGoals.entries, [plain]);
+    assert.equal(partial.delegatedGoals.skipped, 4);
+    assert.equal(partial.notice, "Producer notice");
+    snapshot.notice = null;
+    // Past the schema limit the rest is counted as skipped instead of failing the view.
+    snapshot.delegatedGoals.entries = [
+      saved,
+      ...Array.from({ length: 1001 }, () => ({ ...saved, id: randomUUID() })),
+    ];
+    partial = (await invoke("workflows_status", target)).snapshot;
+    assert.equal(partial.delegatedGoals.entries.length, 1000);
+    assert.deepEqual(partial.delegatedGoals.entries[0], plain);
+    assert.equal(partial.delegatedGoals.skipped, 2);
+    snapshot.delegatedGoals.entries = [saved];
+    assert.equal(
+      Object.hasOwn((await invoke("workflows_status", target)).snapshot.delegatedGoals, "skipped"),
+      false,
+    );
     await assert.rejects(
       invoke("workflows_control", {
         ...input,
@@ -188,7 +220,8 @@ test("compiled delegated controls cross the real private bridge with session/run
           objective: "Do not apply this rejected edit",
         },
       }),
-      /request failed/,
+      // The Pi's own refusal reaches Paseo instead of a generic failure.
+      /Metadata edit rejected by the core service/,
     );
     assert.equal(
       snapshot.delegatedGoals.entries[0].text,
