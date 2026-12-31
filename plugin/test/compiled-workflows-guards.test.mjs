@@ -93,6 +93,8 @@ test(
         async () => descriptor,
         async (_d, r) => {
           requests.push(r);
+          if (rejectSnapshot === "gone")
+            throw Object.assign(Error("ENOENT: lstat"), { code: "ENOENT" });
           if (rejectSnapshot) throw Error("Snapshot unavailable");
           if (r.operation !== "snapshot") {
             mutations++;
@@ -148,6 +150,9 @@ test(
       const count = requests.length;
       await assert.rejects(handlers.status(target, context));
       assert.equal(requests.length, count + 1);
+      // A chat whose Pi exited reports that, not a broken connection.
+      rejectSnapshot = "gone";
+      await assert.rejects(handlers.status(target, context), /Pi isn't running in this chat/);
       rejectSnapshot = false;
       const recordedOwner = {
         ownerSessionId: "session",

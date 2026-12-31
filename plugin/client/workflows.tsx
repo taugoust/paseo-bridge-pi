@@ -120,6 +120,7 @@ function WorkflowsView({
     { hostId: host.id, agentId, workspaceId },
     status,
     section === "worktrees",
+    selectedGoalId,
   );
   const { sourceKey, saved, presentation } = owner;
   const [, update] = useState(0),
@@ -525,7 +526,9 @@ function WorkflowsView({
       ) : null}
       {lastGoodData.showConnectionError ? (
         <Text style={{ color: colors.statusWarning }}>
-          Workflow connection unavailable. Retrying automatically.
+          {query.error instanceof Error && query.error.message
+            ? `Goals unavailable: ${query.error.message}. Retrying automatically.`
+            : "Workflow connection unavailable. Retrying automatically."}
         </Text>
       ) : null}
       {!query.isPending && !lastGoodData.value && !query.isError && presentation.unavailable ? (
