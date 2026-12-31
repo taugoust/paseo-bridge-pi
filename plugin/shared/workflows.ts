@@ -854,7 +854,14 @@ export const workflowRequestSchema = z
 const target = { agentId: id, workspaceId: id };
 export const workflowsStatusRpc = defineRpc({
   name: "workflows_status",
-  input: z.object({ ...target, includeWorktrees: z.boolean().optional() }).strict(),
+  input: z
+    .object({
+      ...target,
+      includeWorktrees: z.boolean().optional(),
+      // The Goal whose full story the caller shows. List rows carry summaries.
+      inspectGoalId: z.string().uuid().optional(),
+    })
+    .strict(),
   output: z
     .object({
       available: z.boolean(),

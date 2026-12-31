@@ -347,6 +347,25 @@ test("Work and Goals retain independent concurrent reads but share the owner con
     );
   }
 });
+test("a Goal detail reads its own full story and a list refresh never replaces it", async () => {
+  const source = { hostId: "detail", agentId: "owner", workspaceId: "workspace" };
+  const id = "11111111-1111-4111-8111-111111111111";
+  const asked: (string | undefined)[] = [];
+  const full = snapshot("session", [goal("full")]);
+  const listed = snapshot("session", [goal("listed")]);
+  const read = async (target: { inspectGoalId?: string }) => {
+    asked.push(target.inspectGoalId);
+    return result(target.inspectGoalId ? full : listed);
+  };
+  const detail = workflowOwnerQuery(source, read, false, id);
+  const list = workflowOwnerQuery(source, read, false);
+  assert.notDeepEqual(detail.options.queryKey, list.options.queryKey);
+  await detail.options.queryFn();
+  await list.options.queryFn();
+  assert.deepEqual(asked, [id, undefined]);
+  assert.equal(workflowOwnerView(detail, { isError: false }).snapshot, full);
+  assert.equal(workflowOwnerView(list, { isError: false }).snapshot, listed);
+});
 test("host discovery limits concurrent owner reads and releases queued work", async () => {
   const limit = limitOwnerReads(2),
     releases: (() => void)[] = [],

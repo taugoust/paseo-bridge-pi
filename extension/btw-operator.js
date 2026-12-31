@@ -26,6 +26,7 @@ export function btwDescriptorPath(baseDir, agentId) {
     `${createHash("sha256").update(agentId).digest("hex")}.accounts.json`,
   );
 }
+const SPECIFIC_ERROR_WIRES = new Set(["managed_archive", "workflows"]);
 export function createBtwEndpoint(
   pipePath,
   callbacks,
@@ -89,8 +90,8 @@ export function createBtwEndpoint(
           )
             throw new Error("Stale identity");
           if (failed) {
-            // Managed archive reap blockers reach Paseo. Other wires stay generic.
-            if (wireType === "managed_archive" && failure instanceof Error)
+            // Managed archive reap blockers and workflow failures reach Paseo. BTW stays generic.
+            if (SPECIFIC_ERROR_WIRES.has(wireType) && failure instanceof Error)
               refusal = failure.message.slice(0, 1024);
             throw failure;
           }

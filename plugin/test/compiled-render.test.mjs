@@ -95,7 +95,8 @@ test(
           }),
         },
       },
-      rpc: async () => ({ available: false, enabled: null }),
+      // The pill only appears for sessions with a permission operator.
+      rpc: async () => ({ available: true, enabled: true }),
       addWorkspacePanel: () => () => {},
       addCommandCenterItem: () => () => {},
       addSidebarHeaderItem: () => () => {},
@@ -114,6 +115,8 @@ test(
       observer.snapshot({
         entries: [{ agent: { id: "agent", workspaceId: "workspace", provider: "pi" } }],
       });
+      // The pill is added after the permission status RPC resolves.
+      await new Promise((resolve) => setImmediate(resolve));
       const Content = contribution.button.behavior.Content;
       for (const state of ["loading", "unavailable", "error", "on", "off"]) {
         query = {

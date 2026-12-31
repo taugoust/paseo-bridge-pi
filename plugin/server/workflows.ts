@@ -59,12 +59,17 @@ export function createWorkflowsHandlers(read = readWorkflowsDescriptor, call = c
     understood.get(binding(d))
       ? { ...request, clientCapabilities: { goalManagementV1: true } }
       : request;
-  async function snapshotRequest(d: AccountControlsDescriptor, includeWorktrees = false) {
+  async function snapshotRequest(
+    d: AccountControlsDescriptor,
+    includeWorktrees = false,
+    inspectGoalId?: string,
+  ) {
     const result = await call(d, {
       operation: "snapshot",
       sessionId: d.sessionId,
       serviceEpoch: d.serviceEpoch,
       includeWorktrees,
+      ...(inspectGoalId ? { inspectGoalId } : {}),
       clientCapabilities: { goalManagementV1: true },
     });
     understood.set(binding(d), result?.capabilities?.goalManagementV1 === true);
@@ -136,10 +141,18 @@ export function createWorkflowsHandlers(read = readWorkflowsDescriptor, call = c
           runtimeEpoch: null,
           snapshot: null,
         };
+      let raw: unknown;
+      try {
+        raw = await snapshotRequest(d, input.includeWorktrees === true, input.inspectGoalId);
+      } catch (error) {
+        // A Pi that exited without removing its descriptor leaves no socket, or a dead one.
+        const code = (error as NodeJS.ErrnoException).code;
+        if (code === "ENOENT" || code === "ECONNREFUSED")
+          throw new Error("Pi isn't running in this chat. Open the chat to start it");
+        throw error;
+      }
       let snapshot = archiveLegacyClearedGoal(
-        workflowSnapshotSchema.parse(
-          workflowUiPayload(await snapshotRequest(d, input.includeWorktrees === true)),
-        ),
+        workflowSnapshotSchema.parse(workflowUiPayload(raw)),
         input.agentId,
       );
       if (input.includeWorktrees !== true)

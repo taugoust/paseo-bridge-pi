@@ -220,7 +220,8 @@ test("compiled delegated controls cross the real private bridge with session/run
           objective: "Do not apply this rejected edit",
         },
       }),
-      /request failed/,
+      // The Pi's own refusal reaches Paseo instead of a generic failure.
+      /Metadata edit rejected by the core service/,
     );
     assert.equal(
       snapshot.delegatedGoals.entries[0].text,

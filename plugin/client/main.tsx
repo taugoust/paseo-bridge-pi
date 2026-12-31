@@ -20,7 +20,7 @@ type Agent = {
   archivedAt?: string | null;
   availableModes?: { id: string }[];
 };
-type Entry = { agent: Agent; registration: PluginButtonRegistration; sequence: number };
+type Entry = { agent: Agent; registration: PluginButtonRegistration | null; sequence: number };
 
 export function contributeClient(client: PluginClientContext) {
   const entries = new Map<string, Entry>();
@@ -30,48 +30,49 @@ export function contributeClient(client: PluginClientContext) {
     const entry = entries.get(agentId);
     if (!entry) return;
     entry.sequence++;
-    entry.registration.remove();
+    entry.registration?.remove();
     entries.delete(agentId);
   };
   const refreshLabel = async (entry: Entry) => {
     const sequence = ++entry.sequence;
-    try {
-      const status = await client.rpc(permissionGateStatusRpc, {
+    const status = await client
+      .rpc(permissionGateStatusRpc, {
         agentId: entry.agent.id,
         workspaceId: entry.agent.workspaceId!,
-      });
-      if (
-        !mayApplyAsyncResult({
-          stopped,
-          aborted: lifetime.signal.aborted,
-          sequence,
-          currentSequence: entry.sequence,
-          current: entries.get(entry.agent.id),
-          expected: entry,
-        })
-      )
-        return;
-      entry.registration.update({
-        label: gateLabel(status),
-        title: status.available ? gateLabel(status) : "Access mode unavailable · press to retry",
-      });
-    } catch {
-      if (
-        !mayApplyAsyncResult({
-          stopped,
-          aborted: lifetime.signal.aborted,
-          sequence,
-          currentSequence: entry.sequence,
-          current: entries.get(entry.agent.id),
-          expected: entry,
-        })
-      )
-        return;
-      entry.registration.update({
-        label: "Access unavailable",
-        title: "Access mode unavailable · press to retry",
-      });
+      })
+      .catch(() => null);
+    if (
+      !mayApplyAsyncResult({
+        stopped,
+        aborted: lifetime.signal.aborted,
+        sequence,
+        currentSequence: entry.sequence,
+        current: entries.get(entry.agent.id),
+        expected: entry,
+      })
+    )
+      return;
+    const available = status?.available === true;
+    // Sessions without the permission operator (e.g. supervised by AgentSH) get no pill.
+    if (!available && !entry.registration) return;
+    const button = {
+      label: available ? gateLabel(status!) : "Access unavailable",
+      title: available ? gateLabel(status!) : "Access mode unavailable · press to retry",
+    };
+    if (entry.registration) {
+      entry.registration.update(button);
+      return;
     }
+    entry.registration = client.addComposerPill({
+      id: "permission-gate",
+      workspaceId: entry.agent.workspaceId!,
+      agentId: entry.agent.id,
+      button: {
+        ...button,
+        icon: "Shield",
+        behavior: { kind: "popover", Content: PermissionGatePopover },
+      },
+    });
   };
   const register = (agent: Agent) => {
     if (
@@ -91,18 +92,7 @@ export function contributeClient(client: PluginClientContext) {
       return;
     }
     remove(agent.id);
-    const registration = client.addComposerPill({
-      id: "permission-gate",
-      workspaceId: agent.workspaceId,
-      agentId: agent.id,
-      button: {
-        title: "Access mode · checking",
-        icon: "Shield",
-        label: "Access · …",
-        behavior: { kind: "popover", Content: PermissionGatePopover },
-      },
-    });
-    const entry: Entry = { agent, registration, sequence: 0 };
+    const entry: Entry = { agent, registration: null, sequence: 0 };
     entries.set(agent.id, entry);
     void refreshLabel(entry);
   };
