@@ -63,6 +63,39 @@ function structuredShellErrorResult(result: unknown): string | null {
   return content;
 }
 
+/** Older pae bundles publish no masker, so text then passes through unchanged. */
+function maskKnownSecrets(text: string): string {
+  const registry = (globalThis as Record<string, unknown>).__paeObservabilityV1 as
+    | { maskKnownSecrets?: (text: string) => string }
+    | undefined;
+  return registry?.maskKnownSecrets?.(text) ?? text;
+}
+
+function maskStrings(value: unknown): unknown {
+  if (typeof value === "string") return maskKnownSecrets(value);
+  if (Array.isArray(value)) return value.map(maskStrings);
+  if (!isRecord(value)) return value;
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, maskStrings(item)]));
+}
+
+function isToolMessage(value: unknown): boolean {
+  if (!isRecord(value)) return false;
+  return (
+    value.role === "toolResult" ||
+    (Array.isArray(value.content) &&
+      value.content.some((part) => isRecord(part) && part.type === "toolCall"))
+  );
+}
+
+/** Mask tool-call and tool-result text in a live event or a history message before Paseo. */
+export function maskToolMirror<T>(value: T): T {
+  const toolEvent =
+    isRecord(value) && typeof value.type === "string" && value.type.startsWith("tool_execution");
+  const tool =
+    toolEvent || isToolMessage(value) || (isRecord(value) && isToolMessage(value.message));
+  return tool ? (maskStrings(value) as T) : value;
+}
+
 /**
  * Unwrap failed Pi text-block results, including Bash results that duplicate
  * readable output in structuredContent. Preserve unrelated structured failures.

@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { normalizePiEventForPaseo } from "../extension/tool-result-normalization.ts";
+import {
+  maskToolMirror,
+  normalizePiEventForPaseo,
+} from "../extension/tool-result-normalization.ts";
 
 function failed(result: unknown) {
   return {
@@ -86,4 +89,29 @@ test("preserves non-text and empty failed results", () => {
   const emptyEvent = failed({ content: [], details: {} });
   assert.equal(normalizePiEventForPaseo(imageEvent), imageEvent);
   assert.equal(normalizePiEventForPaseo(emptyEvent), emptyEvent);
+});
+
+test("tool-call and tool-result text is masked by pae's registry, and prose is left alone", () => {
+  const registry = globalThis as Record<string, unknown>;
+  const text = (value: string) => [{ type: "text", text: value }];
+  const toolEnd = {
+    type: "tool_execution_end",
+    result: { content: text("x fixture-token") },
+  };
+  const toolResult = { role: "toolResult", content: text("fixture-token") };
+  const prose = {
+    type: "message_end",
+    message: { role: "assistant", content: text("fixture-token") },
+  };
+  assert.deepEqual(maskToolMirror(toolEnd), toolEnd);
+  registry.__paeObservabilityV1 = {
+    maskKnownSecrets: (value: string) => value.replaceAll("fixture-token", "***"),
+  };
+  try {
+    assert.deepEqual(maskToolMirror(toolEnd).result, { content: text("x ***") });
+    assert.deepEqual(maskToolMirror(toolResult).content, text("***"));
+    assert.equal(maskToolMirror(prose), prose);
+  } finally {
+    delete registry.__paeObservabilityV1;
+  }
 });
