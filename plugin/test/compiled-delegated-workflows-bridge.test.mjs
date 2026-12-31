@@ -181,11 +181,33 @@ test("compiled delegated controls cross the real private bridge with session/run
     assert.deepEqual((await invoke("workflows_status", target)).snapshot.delegatedGoals.entries, [
       plain,
     ]);
-    snapshot.delegatedGoals.entries.push({ ...saved, id: randomUUID(), status: "bogus" });
-    const partial = (await invoke("workflows_status", target)).snapshot;
+    // Records that are not objects, or fail the schema, are skipped one by one and counted.
+    snapshot.delegatedGoals.entries.push(
+      { ...saved, id: randomUUID(), status: "bogus" },
+      null,
+      "not a Goal",
+      [saved],
+    );
+    snapshot.notice = "Producer notice";
+    let partial = (await invoke("workflows_status", target)).snapshot;
     assert.deepEqual(partial.delegatedGoals.entries, [plain]);
-    assert.ok(partial.notice);
-    snapshot.delegatedGoals.entries.pop();
+    assert.equal(partial.delegatedGoals.skipped, 4);
+    assert.equal(partial.notice, "Producer notice");
+    snapshot.notice = null;
+    // Past the schema limit the rest is counted as skipped instead of failing the view.
+    snapshot.delegatedGoals.entries = [
+      saved,
+      ...Array.from({ length: 1001 }, () => ({ ...saved, id: randomUUID() })),
+    ];
+    partial = (await invoke("workflows_status", target)).snapshot;
+    assert.equal(partial.delegatedGoals.entries.length, 1000);
+    assert.deepEqual(partial.delegatedGoals.entries[0], plain);
+    assert.equal(partial.delegatedGoals.skipped, 2);
+    snapshot.delegatedGoals.entries = [saved];
+    assert.equal(
+      Object.hasOwn((await invoke("workflows_status", target)).snapshot.delegatedGoals, "skipped"),
+      false,
+    );
     await assert.rejects(
       invoke("workflows_control", {
         ...input,

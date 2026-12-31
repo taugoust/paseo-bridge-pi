@@ -426,6 +426,7 @@ export const worktreeRemovalPreviewSchema = z
     lossFingerprint: z.string().min(1).max(256),
   })
   .strict();
+export const maxDelegatedGoalEntries = 1000;
 export const workflowSnapshotSchema = z
   .object({
     protocol: z.literal(1),
@@ -446,7 +447,9 @@ export const workflowSnapshotSchema = z
       .object({
         version: z.literal(1),
         revision: z.number().int().nonnegative(),
-        entries: z.array(delegatedGoalEntrySchema).max(1000),
+        entries: z.array(delegatedGoalEntrySchema).max(maxDelegatedGoalEntries),
+        /** Saved Goals the bridge could not show (malformed or past the limit). */
+        skipped: z.number().int().positive().optional(),
       })
       .strict()
       .optional(),

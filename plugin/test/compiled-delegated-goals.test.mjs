@@ -2523,10 +2523,13 @@ test("overview nests subGoals and progress without hiding child states; graph an
     parent: a.id,
     management: { depends: [a.id] },
   };
+  // A native Goal with no coordinator next to the Pi Auto one.
+  const c = entry("native");
+  const agent = (goal) => ({ type: "Text", props: { children: `agent:${goal.id}` } });
   const props = {
-    overview: { compact: false, workerCounts: new Proxy({}, { get: assert.fail }) },
-    renderAgent: assert.fail,
-    registry: { version: 1, revision: 1, entries: [a, b] },
+    overview: { compact: false, workerCounts: { [a.id]: 2 } },
+    renderAgent: (goal) => (goal.child ? agent(goal) : null),
+    registry: { version: 1, revision: 1, entries: [a, b, c] },
     colors,
     identity: "overview",
     locked: false,
@@ -2544,7 +2547,11 @@ test("overview nests subGoals and progress without hiding child states; graph an
   assert.equal(byId(`goal-card-${b.id}`), undefined);
   for (const n of [0, 1, 2]) assert.ok(byId(`goal-subgoal-child-${n}`));
   assert.ok(nodes.some((node) => node.type === "Text" && node.props.children === a.waiting));
-  assert.ok(nodes.some((node) => node.type === "Text" && node.props.children === a.piAuto.summary));
+  const shown = (text) =>
+    nodes.some((node) => node.type === "Text" && node.props.children === text);
+  // Pi Auto shows its VM summary next to its coordinator and workers, not instead of them.
+  assert.ok(shown(a.piAuto.summary));
+  assert.ok(shown("Coordinator + 2 workers"));
   const progress = nodes.find((node) => node.props.accessibilityRole === "progressbar");
   assert.deepEqual(progress.props.accessibilityValue, { min: 0, max: 3, now: 1 });
   byId("goal-view-graph").props.onPress();
@@ -2552,7 +2559,8 @@ test("overview nests subGoals and progress without hiding child states; graph an
   assert.ok(byId(`goal-edge-${a.id}-${b.id}`));
   byId(`goal-select-${a.id}`).props.onPress();
   nodes = h.draw(props);
-  assert.ok(nodes.some((node) => node.type === "Text" && node.props.children === a.piAuto.summary));
+  assert.ok(shown(a.piAuto.summary));
+  assert.ok(shown(`agent:${a.id}`));
   button(nodes, "Resume").props.onPress();
   assert.deepEqual(calls, [
     { operation: "start", action: "goals.resume", expectedGoalId: a.id, expectedEntryRevision: 2 },
@@ -2562,6 +2570,21 @@ test("overview nests subGoals and progress without hiding child states; graph an
   assert.equal(button(nodes, "Resume").props.disabled, true);
   button(nodes, "Resume").props.onPress();
   assert.equal(calls.length, 1);
+  h.remount();
+  props.locked = false;
+  nodes = h.draw(props);
+  byId(`goal-view-graph`).props.onPress();
+  nodes = h.draw(props);
+  byId(`goal-select-${c.id}`).props.onPress();
+  nodes = h.draw(props);
+  assert.equal(shown(`agent:${c.id}`), false);
+  button(nodes, "Start").props.onPress();
+  assert.deepEqual(calls.at(-1), {
+    operation: "start",
+    action: "goals.start",
+    expectedGoalId: c.id,
+    expectedEntryRevision: 2,
+  });
   h.remount();
   props.registry.entries = [b];
   assert.ok(h.draw(props).some((node) => node.props.testID === `goal-card-${b.id}`));

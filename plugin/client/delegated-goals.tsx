@@ -1115,7 +1115,7 @@ function DelegatedGoalsDocument({
             {owner}
             {goal.assigned && goal.endedAt ? ` · ${time(goal.endedAt)}` : ""}
           </Metadata>
-          {goal.assigned || selectedGoalId || goal.piAuto ? null : renderAgent?.(goal)}
+          {goal.assigned || selectedGoalId ? null : renderAgent?.(goal)}
         </View>
         {goal.waiting ? (
           <Text
@@ -1138,9 +1138,11 @@ function DelegatedGoalsDocument({
         </View>
         {actions}
       </View>
+      {/* Pi Auto runs its coordinator as an ordinary subagent; the VM summary sits beside it. */}
       {!goal.assigned && goal.piAuto ? (
         <Metadata colors={colors}>{goal.piAuto.summary}</Metadata>
-      ) : selectedGoalId && !goal.assigned ? (
+      ) : null}
+      {selectedGoalId && !goal.assigned ? (
         goal.child ? (
           renderAgent?.(goal)
         ) : (

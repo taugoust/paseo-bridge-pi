@@ -438,12 +438,11 @@ export function GoalsOverview({
                 <Metadata colors={colors}>{goal.prs.find((pr) => pr.branch)!.branch}</Metadata>
               ) : null}
               <Metadata colors={colors}>
-                {goal.piAuto
-                  ? goal.piAuto.summary
-                  : goal.child
-                    ? `Coordinator + ${workerCounts[goal.id] === undefined ? "workers unknown" : `${workerCounts[goal.id]} ${workerCounts[goal.id] === 1 ? "worker" : "workers"}`}`
-                    : "No coordinator"}
+                {goal.child
+                  ? `Coordinator + ${workerCounts[goal.id] === undefined ? "workers unknown" : `${workerCounts[goal.id]} ${workerCounts[goal.id] === 1 ? "worker" : "workers"}`}`
+                  : "No coordinator"}
               </Metadata>
+              {goal.piAuto ? <Metadata colors={colors}>{goal.piAuto.summary}</Metadata> : null}
             </View>
           ) : null}
         </Pressable>

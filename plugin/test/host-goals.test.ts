@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   goalOwnerCandidates,
   mergeHostGoals,
+  skippedGoalsNotice,
   routeHostGoal,
   limitOwnerReads,
   type GoalOwner,
@@ -146,6 +147,20 @@ test("failed owners are named, retained data remains visible, and ambiguous IDs 
     [b, failed],
   );
   assert.ok(merged.owners.includes(failed));
+  assert.equal(merged.skipped, 0);
+  const partial = snapshot("sc", [goal("gc")]);
+  partial.delegatedGoals = { ...partial.delegatedGoals!, skipped: 2 };
+  const skipped = mergeHostGoals([
+    {
+      owner: a,
+      snapshot: { ...partial, delegatedGoals: { ...partial.delegatedGoals, skipped: 1 } },
+      loading: false,
+    },
+    { owner: b, snapshot: partial, loading: false },
+  ]);
+  assert.equal(skipped.skipped, 3);
+  assert.equal(skippedGoalsNotice(skipped.skipped), "3 saved Goals could not be shown.");
+  assert.equal(skippedGoalsNotice(1), "1 saved Goal could not be shown.");
   const duplicate = mergeHostGoals([
     { owner: a, snapshot: snapshot("sa", [goal("same")]), loading: false },
     { owner: b, snapshot: snapshot("sb", [goal("same")]), loading: false },
