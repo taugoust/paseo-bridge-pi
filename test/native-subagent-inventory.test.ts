@@ -88,7 +88,7 @@ test("reconciles pagination, unchanged, reconnect, resume, reap, and task labeli
 
   pages.push({
     revision: "r3",
-    items: [{ ...task, taskId: "task-cancelled", status: "cancelled" }],
+    items: [{ ...task, taskId: "task-cancelled", status: "cancelled", reaped: true }],
   });
   await reconcile("r2");
   assert.deepEqual(

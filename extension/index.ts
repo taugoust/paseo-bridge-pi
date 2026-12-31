@@ -491,8 +491,15 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
   const nativeSubagentDelivery = new Map<string, string>();
   const nativeSubagentSourceErrors = new Set<string>();
   let nativeSubagentRevision: string | undefined;
+  let nativeSubagentFlight: Promise<void> | undefined;
   let nativeSubagentLastError: string | undefined;
-  async function reconcileNativeSubagents(): Promise<void> {
+  function reconcileNativeSubagents(): Promise<void> {
+    if (nativeSubagentFlight) return Promise.resolve();
+    return (nativeSubagentFlight = reconcileNativeSubagentsOnce()
+      .then(() => (nativeSubagentLastError = undefined))
+      .finally(() => (nativeSubagentFlight = undefined)));
+  }
+  async function reconcileNativeSubagentsOnce(): Promise<void> {
     if (!remoteUiConnected() || lifecycleClosed || !latestCtx) return;
     const epoch = sessionEpoch;
     const sessionId = latestCtx.sessionManager.getSessionId();
@@ -2666,19 +2673,21 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
   /** Shows a harness worker as a child of its parent chat in Paseo's subagent pill. */
   function labelHarnessParent(agentId: string): void {
     if (labelledParentFor === agentId) return;
+    const parentAgentId = readHarnessParentAgentId();
+    const hasParentLabel = Boolean(parentAgentId && parentAgentId !== agentId);
     const args = harnessAgentUpdateArgs(
       agentId,
-      readHarnessParentAgentId(),
+      parentAgentId,
       process.env.PI_HARNESS_TASK_ID?.trim(),
       process.env.PASEO_HOST ? ["--host", process.env.PASEO_HOST] : [],
     );
     if (!args.includes("--label")) return;
     const cli = resolvePaseoCli();
     if (!cli) return;
-    labelledParentFor = agentId;
+    if (hasParentLabel) labelledParentFor = agentId;
     runPaseoCli(cli, args, (code, output) => {
       debugLog(`parent label for ${agentId} exited ${code}: ${output.slice(0, 200)}`);
-      if (code !== 0) labelledParentFor = null;
+      if (code !== 0 && hasParentLabel) labelledParentFor = null;
     });
   }
 
@@ -2968,19 +2977,16 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
           publishHarnessReadOnlyDescriptor();
           publishAccountControlsDescriptor();
           startCanonicalNameSync();
-          if (!placement.infrastructure && !currentAgentId)
-            await registerWithPaseo(currentSessionFile, latestCtx.cwd, placement);
-          if (epoch !== sessionEpoch || lifecycleClosed) return;
-          await tagAgentPane(placement);
-          try {
-            await reconcileNativeSubagents();
-            nativeSubagentLastError = undefined;
-          } catch (error) {
+          void reconcileNativeSubagents().catch((error) => {
             const message = String(error);
             if (message !== nativeSubagentLastError)
               diagnosticLog(`Native subagent inventory failed: ${message}`);
             nativeSubagentLastError = message;
-          }
+          });
+          if (!placement.infrastructure && !currentAgentId)
+            await registerWithPaseo(currentSessionFile, latestCtx.cwd, placement);
+          if (epoch !== sessionEpoch || lifecycleClosed) return;
+          await tagAgentPane(placement);
         } catch (error) {
           debugLog(`placement sampling failed: ${String(error)}`);
         } finally {
