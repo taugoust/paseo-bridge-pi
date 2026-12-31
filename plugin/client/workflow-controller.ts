@@ -68,8 +68,15 @@ export function workflowOwnerQuery(
   }
   const memory = saved,
     view = JSON.stringify([includeWorktrees, inspectGoalId ?? null]);
-  if (!memory.presentations.has(view))
-    memory.presentations.set(view, { sequence: 0, refreshed: 0 });
+  if (!memory.presentations.has(view)) {
+    // A Goal detail shows the list's data, with summary stories, until its own read lands.
+    const listed = memory.presentations.get(JSON.stringify([includeWorktrees, null]));
+    memory.presentations.set(view, {
+      sequence: 0,
+      refreshed: 0,
+      ...(listed?.lastGood ? { lastGood: listed.lastGood } : {}),
+    });
+  }
   const presentation = memory.presentations.get(view)!;
   return {
     source,
