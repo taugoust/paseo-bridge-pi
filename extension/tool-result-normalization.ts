@@ -92,7 +92,11 @@ export function maskToolMirror<T>(value: T): T {
     isRecord(value) && typeof value.type === "string" && value.type.startsWith("tool_execution");
   const tool =
     toolEvent || isToolMessage(value) || (isRecord(value) && isToolMessage(value.message));
-  return tool ? (maskStrings(value) as T) : value;
+  if (tool) return maskStrings(value) as T;
+  // agent_end carries the whole run as a messages array.
+  if (isRecord(value) && Array.isArray(value.messages))
+    return { ...value, messages: value.messages.map(maskToolMirror) } as T;
+  return value;
 }
 
 /**

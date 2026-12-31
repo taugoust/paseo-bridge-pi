@@ -115,3 +115,35 @@ test("tool-call and tool-result text is masked by pae's registry, and prose is l
     delete registry.__paeObservabilityV1;
   }
 });
+
+test("agent_end masks tool-call arguments in its messages and leaves prose alone", () => {
+  const registry = globalThis as Record<string, unknown>;
+  const secret = "REGISTERED-SECRET-123";
+  const call = {
+    role: "assistant",
+    content: [
+      {
+        type: "toolCall",
+        id: "call-1",
+        name: "bash",
+        arguments: { command: `curl -u x:${secret} https://example.test` },
+      },
+    ],
+  };
+  const prose = { role: "user", content: [{ type: "text", text: secret }] };
+  const agentEnd = { type: "agent_end", messages: [call, prose] };
+  registry.__paeObservabilityV1 = {
+    maskKnownSecrets: (value: string) => value.replaceAll(secret, "***"),
+  };
+  try {
+    const masked = maskToolMirror(agentEnd);
+    assert.equal(masked.type, "agent_end");
+    assert.deepEqual(masked.messages[0].content[0].arguments, {
+      command: "curl -u x:*** https://example.test",
+    });
+    assert.equal(masked.messages[1], prose);
+    assert.equal(JSON.stringify(agentEnd).includes(secret), true);
+  } finally {
+    delete registry.__paeObservabilityV1;
+  }
+});
