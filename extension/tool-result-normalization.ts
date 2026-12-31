@@ -66,8 +66,7 @@ function structuredShellErrorResult(result: unknown): string | null {
 /** Older pae bundles publish no masker, so text then passes through unchanged. */
 function maskKnownSecrets(text: string): string {
   const registry = (globalThis as Record<string, unknown>).__paeObservabilityV1 as
-    | { maskKnownSecrets?: (text: string) => string }
-    | undefined;
+    { maskKnownSecrets?: (text: string) => string } | undefined;
   return registry?.maskKnownSecrets?.(text) ?? text;
 }
 
