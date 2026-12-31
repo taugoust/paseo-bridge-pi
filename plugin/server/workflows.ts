@@ -136,10 +136,18 @@ export function createWorkflowsHandlers(read = readWorkflowsDescriptor, call = c
           runtimeEpoch: null,
           snapshot: null,
         };
+      let raw: unknown;
+      try {
+        raw = await snapshotRequest(d, input.includeWorktrees === true);
+      } catch (error) {
+        // A Pi that exited without removing its descriptor leaves no socket, or a dead one.
+        const code = (error as NodeJS.ErrnoException).code;
+        if (code === "ENOENT" || code === "ECONNREFUSED")
+          throw new Error("Pi isn't running in this chat. Open the chat to start it");
+        throw error;
+      }
       let snapshot = archiveLegacyClearedGoal(
-        workflowSnapshotSchema.parse(
-          workflowUiPayload(await snapshotRequest(d, input.includeWorktrees === true)),
-        ),
+        workflowSnapshotSchema.parse(workflowUiPayload(raw)),
         input.agentId,
       );
       if (input.includeWorktrees !== true)

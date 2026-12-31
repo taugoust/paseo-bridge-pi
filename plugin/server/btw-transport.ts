@@ -93,7 +93,8 @@ export function callBtwOnce(
               throw new Error("Invalid BTW response");
             if (!result.success)
               throw new Error(
-                wireType === "managed_archive" && typeof result.error === "string"
+                (wireType === "managed_archive" || wireType === "workflows") &&
+                  typeof result.error === "string"
                   ? result.error.slice(0, 1024)
                   : "BTW request failed. Refresh status before retrying",
               );
