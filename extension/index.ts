@@ -512,12 +512,12 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
       service,
       nativeSubagentDelivery,
       () => epoch === sessionEpoch,
-      (bindings) =>
+      (bindings, reaped) =>
         send({
           type: "extension_ui_request",
           id: crypto.randomUUID(),
           method: "paseo_native_subagents",
-          message: serializeNativeBindings(bindings),
+          message: serializeNativeBindings(bindings, reaped),
         }),
       (error, taskId) => {
         const key = JSON.stringify([sessionId, taskId, String(error)]);

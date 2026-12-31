@@ -19,6 +19,8 @@ type Task = {
   runtimeId: string | null;
   attempt: number;
   status: HarnessStatus;
+  /** Pane cleanup lifecycle, independent of status. A reaped task leaves Paseo's view. */
+  reaped?: boolean;
   title: string;
 };
 
@@ -34,8 +36,18 @@ export type NativeBinding = {
   sessionFile?: string;
 };
 
-export function serializeNativeBindings(bindings: NativeBinding[]): string {
-  return `${HARNESS_SUBAGENTS_PREFIX}${JSON.stringify({ version: 2, bindings })}`;
+/** Delivery marker for a task Paseo was told is reaped. */
+const REAPED = "reaped";
+
+/** `reaped` lists task IDs whose workers were reaped; Paseo archives their rows. Paseo
+ * releases without reaped support reject a payload with that key, so it goes in its own
+ * message with empty `bindings` and those releases drop only that message. */
+export function serializeNativeBindings(bindings: NativeBinding[], reaped: string[] = []): string {
+  return `${HARNESS_SUBAGENTS_PREFIX}${JSON.stringify({
+    version: 2,
+    bindings,
+    ...(reaped.length ? { reaped } : {}),
+  })}`;
 }
 
 export function batchNativeBindings(bindings: NativeBinding[]): NativeBinding[][] {
@@ -59,7 +71,7 @@ export async function reconcileNativeSubagentsOnce(
   service: any,
   delivery: Map<string, string>,
   isCurrent: () => boolean,
-  send: (bindings: NativeBinding[]) => void,
+  send: (bindings: NativeBinding[], reaped: string[]) => void,
   onError: (error: unknown, taskId: string) => void,
 ): Promise<string | undefined> {
   const rows: Task[] = [];
@@ -82,10 +94,28 @@ export async function reconcileNativeSubagentsOnce(
     const previous = latest.get(row.taskId);
     if (!previous || row.attempt >= previous.attempt) latest.set(row.taskId, row);
   }
-  const bindings = await Promise.all(
-    [...latest.values()].map(async (row): Promise<NativeBinding> => {
-      const delivered = delivery.get(row.taskId);
-      const previous = delivered ? (JSON.parse(delivered) as NativeBinding) : undefined;
+  const delivered = (taskId: string) => {
+    const value = delivery.get(taskId);
+    return value && value !== REAPED ? (JSON.parse(value) as NativeBinding) : undefined;
+  };
+  // A reaped task is never published. Paseo keeps rows across reconnects and daemon restarts,
+  // so it is named in `reaped` instead. The delivery map starts empty per attachment, so each
+  // attachment names every reaped task once.
+  const live = [...latest.values()].filter((row) => row.reaped !== true);
+  const reaped = [...latest.values()].filter(
+    (row) => row.reaped === true && delivery.get(row.taskId) !== REAPED,
+  );
+  // A row this attachment published keeps its final status even when the task finished and was
+  // reaped between two reconciliations.
+  const finalBindings = reaped.flatMap((row) => {
+    const previous = delivered(row.taskId);
+    return previous?.attempt === row.attempt && previous.status !== nativeStatus[row.status]
+      ? [{ ...previous, status: nativeStatus[row.status] }]
+      : [];
+  });
+  const liveBindings = await Promise.all(
+    live.map(async (row): Promise<NativeBinding> => {
+      const previous = delivered(row.taskId);
       if (
         previous?.taskId === row.taskId &&
         previous.attempt === row.attempt &&
@@ -116,12 +146,17 @@ export async function reconcileNativeSubagentsOnce(
     }),
   );
   if (!isCurrent()) return undefined;
-  const changed = bindings.filter(
+  const changed = [...liveBindings, ...finalBindings].filter(
     (binding) => delivery.get(binding.taskId) !== JSON.stringify(binding),
   );
   for (const batch of batchNativeBindings(changed)) {
-    send(batch);
+    send(batch, []);
     for (const binding of batch) delivery.set(binding.taskId, JSON.stringify(binding));
+  }
+  for (let i = 0; i < reaped.length; i += 128) {
+    const batch = reaped.slice(i, i + 128).map((row) => row.taskId);
+    send([], batch);
+    for (const taskId of batch) delivery.set(taskId, REAPED);
   }
   return revision;
 }
