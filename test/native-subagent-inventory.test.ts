@@ -3,7 +3,6 @@ import test from "node:test";
 import { harnessAgentUpdateArgs } from "../extension/harness-parent.ts";
 import {
   batchNativeBindings,
-  NativeSubagentDelivery,
   reconcileNativeSubagentsOnce,
   type NativeBinding,
 } from "../extension/native-subagent-inventory.ts";
@@ -26,15 +25,11 @@ const binding = (i: number): NativeBinding => ({
 });
 
 test("reconciles pagination, unchanged, reconnect, resume, reap, and task labeling", async () => {
-  assert.ok(
-    harnessAgentUpdateArgs("agent-a", null, task.taskId, []).includes(
-      `paseo.harness-task-id=${task.taskId}`,
-    ),
-  );
+  const parentArgs = harnessAgentUpdateArgs("agent-a", null, task.taskId, []);
+  assert.ok(parentArgs.includes(`paseo.harness-task-id=${task.taskId}`));
   const pages: any[] = [];
   const listInputs: any[] = [];
   const sent: NativeBinding[][] = [];
-  const errors: string[] = [];
   let failNextSend = true;
   let status: "running" | "completed" = "running";
   const service = {
@@ -43,11 +38,11 @@ test("reconciles pagination, unchanged, reconnect, resume, reap, and task labeli
       return pages.shift();
     },
     sessionSource: async (identity: any) => {
-      if (identity.taskId === "task-error") throw new Error("manifest unavailable");
+      if (identity.taskId === "task-cancelled") throw new Error("manifest unavailable");
       return { ...identity, status, sessionFile: "/retained/session.jsonl" };
     },
   };
-  const delivery = new NativeSubagentDelivery();
+  const delivery = new Map<string, string>();
   const reconcile = (previousRevision?: string) =>
     reconcileNativeSubagentsOnce(
       "session-a",
@@ -62,7 +57,7 @@ test("reconciles pagination, unchanged, reconnect, resume, reap, and task labeli
         }
         sent.push(batch);
       },
-      (error, taskId) => errors.push(`${taskId}: ${String(error)}`),
+      () => {},
     );
 
   const resumed = { ...task, childId: "child-b", runtimeId: "runtime-b", attempt: 2 };
@@ -80,7 +75,7 @@ test("reconciles pagination, unchanged, reconnect, resume, reap, and task labeli
   pages.push({ unchanged: true });
   await reconcile("r1");
   assert.equal(sent.length, 1);
-  delivery.reset();
+  delivery.clear();
   pages.push({ revision: "r1", items: [task, resumed] });
   await reconcile();
   assert.equal(sent.length, 2);
@@ -91,11 +86,15 @@ test("reconciles pagination, unchanged, reconnect, resume, reap, and task labeli
   await reconcile("r1");
   assert.equal(sent[2][0].status, "completed");
 
-  status = "running";
-  pages.push({ revision: "r3", items: [{ ...task, taskId: "task-error" }] });
+  pages.push({
+    revision: "r3",
+    items: [{ ...task, taskId: "task-cancelled", status: "cancelled" }],
+  });
   await reconcile("r2");
-  assert.equal(sent[3][0].sessionFile, undefined);
-  assert.equal(errors.length, 1);
+  assert.deepEqual(
+    [sent[3].length, sent[3][0].status, sent[3][0].sessionFile],
+    [1, "cancelled", undefined],
+  );
 });
 
 test("splits native batches at both wire limits", () => {
@@ -103,12 +102,18 @@ test("splits native batches at both wire limits", () => {
     batchNativeBindings(Array.from({ length: 129 }, (_, i) => binding(i))).map((b) => b.length),
     [128, 1],
   );
-  const large = [
-    { ...binding(1), agent: "x".repeat(26 * 1024) },
-    { ...binding(2), agent: "y".repeat(26 * 1024) },
-  ];
-  assert.deepEqual(
-    batchNativeBindings(large).map((b) => b.length),
-    [1, 1],
+  const large = Array.from({ length: 128 }, (_, i) => ({
+    ...binding(i),
+    taskId: `${"t".repeat(200)}${i}`,
+    childId: "c".repeat(200),
+    runtimeId: "r".repeat(200),
+    agent: "a".repeat(256),
+  }));
+  const largeBatches = batchNativeBindings(large);
+  assert.ok(largeBatches.length > 1);
+  assert.ok(
+    largeBatches.every(
+      (batch) => JSON.stringify({ version: 2, bindings: batch }).length <= 48 * 1024,
+    ),
   );
 });

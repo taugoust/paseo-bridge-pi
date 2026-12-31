@@ -56,20 +56,15 @@ export function harnessAgentUpdateArgs(
   taskId: string | undefined,
   hostArgs: string[],
 ): string[] {
-  const labels = [
+  return [
+    "agent",
+    "update",
+    agentId,
     ...(parentAgentId && parentAgentId !== agentId
-      ? [`paseo.parent-agent-id=${parentAgentId}`]
+      ? ["--label", `paseo.parent-agent-id=${parentAgentId}`]
       : []),
-    ...(taskId ? [`paseo.harness-task-id=${taskId}`] : []),
+    ...(taskId ? ["--label", `paseo.harness-task-id=${taskId}`] : []),
+    "--json",
+    ...hostArgs,
   ];
-  return labels.length
-    ? [
-        "agent",
-        "update",
-        agentId,
-        ...labels.flatMap((label) => ["--label", label]),
-        "--json",
-        ...hostArgs,
-      ]
-    : [];
 }
