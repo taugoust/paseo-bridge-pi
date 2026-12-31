@@ -30,22 +30,8 @@ export type NativeBinding = {
   runtimeId: string | null;
   status: NativeStatus;
   agent: string;
-  task?: string;
   sessionFile?: string;
 };
-
-function normalizeBindingText(agent: string, task: string): { agent: string; task?: string } {
-  const cleanAgent =
-    agent
-      .replace(/[\u0000-\u001f\u007f-\u009f]/g, "")
-      .trim()
-      .slice(0, 256) || "Worker";
-  const cleanTask = task
-    .replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, "")
-    .trim()
-    .slice(0, 4096);
-  return { agent: cleanAgent, ...(cleanTask ? { task: cleanTask } : {}) };
-}
 
 export function serializeNativeBindings(bindings: NativeBinding[]): string {
   return `${HARNESS_SUBAGENTS_PREFIX}${JSON.stringify({ version: 2, bindings })}`;
@@ -114,7 +100,7 @@ export async function canonicalNativeBindings(
       return {
         ...identity,
         status: nativeStatus[source.status],
-        ...normalizeBindingText(source.title ?? row.title, row.title),
+        agent: source.title ?? row.title,
         ...(source.sessionFile ? { sessionFile: source.sessionFile } : {}),
       };
     }),

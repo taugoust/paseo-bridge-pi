@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { harnessTaskLabels } from "../extension/harness-parent.ts";
 import {
   batchNativeBindings,
   canonicalNativeBindings,
@@ -15,73 +16,69 @@ const task = {
   status: "running" as const,
   title: "Worker",
 };
-const binding = (i: number, task = "Worker"): NativeBinding => ({
+const binding = (i: number): NativeBinding => ({
   taskId: `task-${i}`,
   childId: `child-${i}`,
   runtimeId: `runtime-${i}`,
   attempt: 1,
   status: "running",
   agent: "Worker",
-  task,
 });
 
-test("coalesces resumes, retains status on source failure, and delivers changes exactly once", async () => {
+test("reconciles task identity, reconnect, resume, reap, and source failure", async () => {
+  assert.deepEqual(harnessTaskLabels(task.taskId), [`paseo.harness-task-id=${task.taskId}`]);
+  const delivery = new NativeSubagentDelivery();
+  const source = async (identity: {
+    taskId: string;
+    childId: string;
+    attempt: number;
+    runtimeId: string | null;
+  }) => ({
+    ...identity,
+    status: "running" as const,
+    sessionFile: "/retained/session.jsonl",
+  });
+  const [first] = await canonicalNativeBindings([task], source, () =>
+    assert.fail("source should resolve"),
+  );
+  assert.deepEqual(delivery.changed([first]), [first]);
+  assert.deepEqual(delivery.changed([first]), [first]); // Failed send remains eligible.
+  delivery.markSent([first]);
+  assert.deepEqual(delivery.changed([first]), []);
+  delivery.reset();
+  assert.deepEqual(delivery.changed([first]), [first]);
   const resumed = { ...task, childId: "child-b", runtimeId: "runtime-b", attempt: 2 };
-  const [current] = await canonicalNativeBindings(
-    [task, resumed],
+  const [current] = await canonicalNativeBindings([task, resumed], source, () =>
+    assert.fail("source should resolve"),
+  );
+  assert.equal(current.attempt, 2);
+  assert.deepEqual(delivery.changed([current]), [current]);
+  delivery.markSent([current]);
+  const [reaped] = await canonicalNativeBindings(
+    [{ ...resumed, status: "completed" }],
     async (identity) => ({
       ...identity,
-      status: "waiting",
+      status: "completed",
       sessionFile: "/retained/session.jsonl",
     }),
     () => assert.fail("source should resolve"),
   );
-  assert.equal(current.attempt, 2);
-  assert.equal(current.status, "running");
-  assert.equal(current.sessionFile, "/retained/session.jsonl");
-  const errors: string[] = [];
+  assert.deepEqual(delivery.changed([reaped]), [reaped]);
+  delivery.markSent([reaped]);
+  assert.deepEqual(delivery.changed([reaped]), []);
+  let sourceErrorLogged = false;
   const [unavailable] = await canonicalNativeBindings(
     [task],
     async () => {
       throw new Error("manifest unavailable");
     },
-    (error, taskId) => errors.push(`${taskId}: ${String(error)}`),
+    (error) => {
+      sourceErrorLogged = error instanceof Error;
+    },
   );
+  assert.equal(sourceErrorLogged, true);
   assert.equal(unavailable.status, "running");
   assert.equal(unavailable.sessionFile, undefined);
-  assert.equal(errors.length, 1);
-
-  const delivery = new NativeSubagentDelivery();
-  assert.equal(delivery.changed([current]).length, 1);
-  assert.equal(delivery.changed([current]).length, 1); // Failed send remains eligible.
-  delivery.markSent([current]);
-  assert.equal(delivery.changed([current]).length, 0);
-  delivery.reset();
-  assert.equal(delivery.changed([current]).length, 1);
-  const reap = { ...current, status: "completed" as const };
-  assert.equal(delivery.changed([reap]).length, 1);
-  delivery.markSent([reap]);
-  assert.equal(delivery.changed([reap]).length, 0);
-});
-
-test("normalizes text and omits an empty optional task", async () => {
-  const taskText = ` \tline\twith\nnewline\u0000 ${"x".repeat(4100)}`;
-  const [safe] = await canonicalNativeBindings(
-    [{ ...task, title: taskText }],
-    async () => ({ status: "running", title: ` \u0001${"A".repeat(300)}\u007f ` }),
-    () => assert.fail("source should resolve"),
-  );
-  assert.equal(safe.agent, "A".repeat(256));
-  assert.ok(safe.task!.length <= 4096);
-  assert.match(safe.task!, /line\twith\nnewline/);
-  assert.doesNotMatch(safe.task!, /\u0000/);
-  const [empty] = await canonicalNativeBindings(
-    [{ ...task, title: " \u0000 " }],
-    async () => ({ status: "running", title: "\u0007 " }),
-    () => assert.fail("source should resolve"),
-  );
-  assert.equal(empty.agent, "Worker");
-  assert.equal(empty.task, undefined);
 });
 
 test("splits native batches at both wire limits", () => {
@@ -89,10 +86,12 @@ test("splits native batches at both wire limits", () => {
     batchNativeBindings(Array.from({ length: 129 }, (_, i) => binding(i))).map((b) => b.length),
     [128, 1],
   );
+  const large = [
+    { ...binding(1), agent: "x".repeat(26 * 1024) },
+    { ...binding(2), agent: "y".repeat(26 * 1024) },
+  ];
   assert.deepEqual(
-    batchNativeBindings([binding(1, "x".repeat(26 * 1024)), binding(2, "y".repeat(26 * 1024))]).map(
-      (b) => b.length,
-    ),
+    batchNativeBindings(large).map((b) => b.length),
     [1, 1],
   );
 });
