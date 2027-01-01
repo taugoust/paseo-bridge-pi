@@ -485,6 +485,12 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
   let importRetryAt = 0;
   let currentAgentId: string | null = null;
   let lastSecurityModeStatus: string | undefined;
+  const securityModeDependencies = {
+    context: () => latestCtx,
+    transport: () => transport,
+    service: () => (globalThis as Record<string, any>).__PAE_PERMISSION_GATE_OPERATOR_V1__,
+    accessService: () => (globalThis as Record<string, any>).__PAE_AGENTSH_ACCESS_OPERATOR_V1__,
+  };
   let lastBackgroundWorkAvailability: boolean | undefined;
   let backgroundWorkLifecycle = 0;
   // Values Paseo just applied through the bridge; used to break the echo
@@ -1341,11 +1347,7 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
           return;
         case "get_security_mode":
         case "set_security_mode": {
-          const result = handleSecurityModeRequest(cmd, {
-            context: () => latestCtx,
-            transport: () => transport,
-            service: () => (globalThis as Record<string, any>).__PAE_PERMISSION_GATE_OPERATOR_V1__,
-          });
+          const result = handleSecurityModeRequest(cmd, securityModeDependencies);
           if ("error" in result) send(failure(id, type, result.error));
           else send(success(id, type, result.data));
           return;
@@ -1510,22 +1512,12 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
     if (!activeTransport?.connected || !ctx || currentSessionFile !== activeTransport.sessionFile)
       return;
     const sessionId = ctx.sessionManager.getSessionId();
-    const identityPrefix = `${sessionId}:${activeTransport.operatorEpoch}:`;
-    let signature: string;
-    try {
-      const service = (globalThis as Record<string, any>).__PAE_PERMISSION_GATE_OPERATOR_V1__;
-      if (service?.version !== 1 || typeof service.status !== "function")
-        signature = `${identityPrefix}unavailable`;
-      else {
-        const state = service.status(sessionId);
-        signature =
-          state?.sessionId === sessionId && typeof state.enabled === "boolean"
-            ? `${identityPrefix}available:${state.enabled}`
-            : `${identityPrefix}unavailable`;
-      }
-    } catch {
-      signature = `${identityPrefix}unavailable`;
-    }
+    const status = handleSecurityModeRequest(
+      { id: "hint", type: "get_security_mode" },
+      securityModeDependencies,
+    );
+    let signature = `${sessionId}:${activeTransport.operatorEpoch}:`;
+    signature += status.success ? `available:${status.data.modeId}` : "unavailable";
     signature += JSON.stringify(featureSnapshot(sessionId));
     if (signature === lastSecurityModeStatus) return;
     lastSecurityModeStatus = signature;
@@ -2653,6 +2645,9 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
     startCanonicalNameSync();
     canonicalNameSync?.changed();
   });
+  const unsubscribeAccessMode = pi.events.on("agentsh:access-mode-changed", () =>
+    publishSecurityModeChangeHint(),
+  );
   pi.on("session_info_changed", () => {
     startCanonicalNameSync();
     canonicalNameSync?.changed();
@@ -3036,6 +3031,7 @@ export default function piPaseoBridge(pi: ExtensionAPI) {
     latestCtx = null;
     unsubscribeReaping();
     unsubscribeCanonicalName();
+    unsubscribeAccessMode();
     if (placementTimer) clearInterval(placementTimer);
     placementTimer = undefined;
     await paneTagPending;

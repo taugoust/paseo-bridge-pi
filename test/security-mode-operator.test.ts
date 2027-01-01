@@ -5,6 +5,11 @@ import {
   permissionModeId,
 } from "../extension/security-mode-operator.js";
 
+const permissionModes = [
+  { id: "pi-prompts-on", label: "Dangerous ask" },
+  { id: "pi-prompts-off", label: "Full access" },
+];
+
 function fixture() {
   const ctx = { sessionManager: { getSessionId: () => "session-a" } };
   const active = { connected: true, operatorEpoch: "epoch-a" };
@@ -31,6 +36,7 @@ function fixture() {
     context: () => context,
     transport: () => transport,
     service: () => (available ? service : undefined),
+    accessService: () => undefined,
   };
   return {
     dependencies,
@@ -55,7 +61,12 @@ test("status reports actual state without agent descriptor and binds to live ses
     handleSecurityModeRequest({ id: "1", type: "get_security_mode" }, f.dependencies),
     {
       success: true,
-      data: { sessionId: "session-a", runtimeEpoch: "epoch-a", modeId: "pi-prompts-on" },
+      data: {
+        sessionId: "session-a",
+        runtimeEpoch: "epoch-a",
+        modeId: "pi-prompts-on",
+        availableModes: permissionModes,
+      },
     },
   );
   assert.equal(permissionModeId(false), "pi-prompts-off");
@@ -75,7 +86,12 @@ test("only an explicit set changes mode, and response is status readback", () =>
   );
   assert.deepEqual(result, {
     success: true,
-    data: { sessionId: "session-a", runtimeEpoch: "epoch-a", modeId: "pi-prompts-off" },
+    data: {
+      sessionId: "session-a",
+      runtimeEpoch: "epoch-a",
+      modeId: "pi-prompts-off",
+      availableModes: permissionModes,
+    },
   });
   assert.equal(f.enabled(), false);
   assert.equal(f.calls(), 2);
@@ -175,4 +191,70 @@ test("runtime/context changes during status read invalidate response", () => {
     handleSecurityModeRequest({ id: "7", type: "get_security_mode" }, deps).success,
     false,
   );
+});
+
+test("the permission gate also accepts a modeId set request", () => {
+  const f = fixture();
+  const set = (id: string, modeId: string) =>
+    handleSecurityModeRequest(
+      { id, type: "set_security_mode", modeId, sessionId: "session-a", runtimeEpoch: "epoch-a" },
+      f.dependencies,
+    );
+  assert.equal(set("11", "pi-prompts-off").success, true);
+  assert.equal(f.enabled(), false);
+  const calls = f.calls();
+  assert.equal(set("12", "agentsh-full").success, false);
+  assert.equal(f.calls(), calls);
+});
+
+test("the AgentSH access operator wins and advertises its own modes", () => {
+  const f = fixture();
+  const modes = [
+    { id: "agentsh-ask", label: "Always ask", description: "Ask" },
+    { id: "agentsh-auto", label: "Auto" },
+    { id: "agentsh-full", label: "Full access" },
+  ];
+  let modeId = "agentsh-auto";
+  const applied: string[] = [];
+  const access = {
+    version: 1,
+    modes,
+    status: (sessionId: string) => ({ sessionId, modeId }),
+    applyMode(sessionId: string, next: string) {
+      applied.push(next);
+      modeId = next;
+      return { sessionId, modeId };
+    },
+  };
+  const deps = { ...f.dependencies, accessService: () => access };
+  const request = (extra: Record<string, unknown>) =>
+    handleSecurityModeRequest(
+      {
+        id: "13",
+        type: "set_security_mode",
+        sessionId: "session-a",
+        runtimeEpoch: "epoch-a",
+        ...extra,
+      },
+      deps,
+    );
+  assert.deepEqual(handleSecurityModeRequest({ id: "14", type: "get_security_mode" }, deps), {
+    success: true,
+    data: {
+      sessionId: "session-a",
+      runtimeEpoch: "epoch-a",
+      modeId: "agentsh-auto",
+      availableModes: modes,
+    },
+  });
+  assert.equal(request({ modeId: "agentsh-full" }).success, true);
+  assert.equal(modeId, "agentsh-full");
+  for (const extra of [
+    { enabled: true },
+    { modeId: "pi-prompts-on" },
+    { modeId: "agentsh-ask", sessionId: "old" },
+  ])
+    assert.equal(request(extra).success, false);
+  assert.deepEqual(applied, ["agentsh-full"]);
+  assert.equal(f.calls(), 0);
 });
