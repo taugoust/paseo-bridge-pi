@@ -14,12 +14,13 @@
   ],
   "pi": {
     "extensions": [
-      "./extension"
+      "./paseo-bridge-pi"
     ]
   },
   "files": [
     "shim",
     "extension",
+    "paseo-bridge-pi",
     "plugin",
     "scripts",
     "docs",

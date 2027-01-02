@@ -13,6 +13,7 @@ test("installed package contains its advertised extension, shim, plugin and scri
   for (const entry of manifest.files) assert.ok(existsSync(join(artifact, entry)), entry);
   for (const entry of [
     "extension/index.ts",
+    "paseo-bridge-pi/index.ts",
     "extension/bridge-settings.ts",
     "shim/pi-paseo-shim.js",
     "plugin/paseo-plugin.json",

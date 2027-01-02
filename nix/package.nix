@@ -16,7 +16,7 @@ stdenvNoCC.mkDerivation {
   installPhase = ''
     runHook preInstall
     mkdir -p "$out"
-    cp -r extension shim plugin scripts docs nix package.json README.md "$out/"
+    cp -r extension paseo-bridge-pi shim plugin scripts docs nix package.json README.md "$out/"
     mkdir -p "$out/node_modules/@taugoust"
     ln -s ${piTerminal} "$out/node_modules/@taugoust/pi-terminal"
     ${lib.optionalString (pi-agent-extensions != null) ''
