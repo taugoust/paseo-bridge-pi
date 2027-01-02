@@ -82,6 +82,6 @@ pkgs.runCommand "paseo-bridge-pi-pure-helpers"
       plugin/test/private-account-json.test.ts \
       plugin/test/worktree-checkout-stats.test.ts plugin/test/worktree-diff-stats.test.ts \
       plugin/test/worktree-groups.test.ts \
-      test/turn-end-frame.test.ts test/turn-visibility.test.ts
+      test/security-mode-operator.test.ts test/turn-end-frame.test.ts test/turn-visibility.test.ts
     touch "$out"
   ''
